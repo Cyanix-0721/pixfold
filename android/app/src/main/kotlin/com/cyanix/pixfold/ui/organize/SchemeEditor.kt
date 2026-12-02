@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.organize
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -147,6 +148,11 @@ fun SchemeSummaryBar(
     val toggleCd = stringResource(
         if (expanded) R.string.a_scheme_toggle_collapse_cd else R.string.a_scheme_toggle_expand_cd,
     )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "scheme-summary-chevron",
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -178,13 +184,12 @@ fun SchemeSummaryBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            // 复用既有箭头资源:展开时朝上(提示"点它收起"),折叠时朝下
+            // 单箭头平滑旋转 0°↔180°：展开朝上(提示"点它收起")，折叠朝下
             Icon(
-                painter = painterResource(
-                    if (expanded) R.drawable.ic_arrow_drop_up else R.drawable.ic_arrow_drop_down,
-                ),
+                painter = painterResource(R.drawable.ic_arrow_drop_down),
                 contentDescription = null, // 语义由整行的 contentDescription 统一播报
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
     }
@@ -234,7 +239,7 @@ fun SchemeEditor(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -245,6 +250,9 @@ fun SchemeEditor(
                     ),
                     style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 FilledTonalButton(
                     onClick = { onChange(addComponent(state, NameComponentKind.CustomText)) },
@@ -273,26 +281,27 @@ fun SchemeEditor(
             }
 
             // ---- 全局选项:根目录名 / 起始序号 / 补零 / 扩展名策略 / 自动清洗 ----
+            OutlinedTextField(
+                value = scheme.rootDirName,
+                onValueChange = { onChange(setRootDirNameOnScheme(state, it)) },
+                label = { Text(rootDirLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(TAG_SCHEME_ROOT_DIR),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = scheme.rootDirName,
-                    onValueChange = { onChange(setRootDirNameOnScheme(state, it)) },
-                    label = { Text(rootDirLabel) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .widthInChars(12)
-                        .testTag(TAG_SCHEME_ROOT_DIR),
-                )
                 NumberField(
                     label = indexStartLabel,
                     value = scheme.indexStart,
                     tag = TAG_SCHEME_INDEX_START,
                     min = 1,
                     onValue = { onChange(updateScheme(state, scheme.copy(indexStart = it))) },
+                    modifier = Modifier.weight(1f),
                 )
                 NumberField(
                     label = indexPaddingLabel,
@@ -300,6 +309,7 @@ fun SchemeEditor(
                     tag = TAG_SCHEME_INDEX_PADDING,
                     min = 1,
                     onValue = { onChange(updateScheme(state, scheme.copy(indexPadding = it))) },
+                    modifier = Modifier.weight(1f),
                 )
             }
 
@@ -323,7 +333,11 @@ fun SchemeEditor(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.testTag(TAG_ROOT_DIR_FOLLOW_LABEL),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(TAG_ROOT_DIR_FOLLOW_LABEL),
                 )
                 TextButton(
                     onClick = { onChange(clearRootDirNameOverride(state)) },
@@ -342,13 +356,15 @@ fun SchemeEditor(
                 ExtPolicyField(
                     value = scheme.extPolicy,
                     onValue = { onChange(updateScheme(state, scheme.copy(extPolicy = it))) },
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.weight(1f))
 
                 Text(
                     text = stringResource(R.string.a_scheme_sanitize),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 SanitizeInfoButton(
                     scheme = scheme,
@@ -458,7 +474,7 @@ private fun SanitizeInfoButton(
                                 },
                                 singleLine = true,
                                 modifier = Modifier
-                                    .widthInChars(6)
+                                    .weight(1f)
                                     .testTag(TAG_SCHEME_REPLACEMENT)
                                     .semantics { contentDescription = replaceCd },
                             )
@@ -562,8 +578,8 @@ private fun ComponentRow(
                     value = component.kind,
                     index = index,
                     onValue = { kind -> onChange(updateComponent(state, index) { it.copy(kind = kind) }) },
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = { onChange(removeComponent(state, index)) },
                     shapes = ButtonDefaults.shapes(),
@@ -571,77 +587,84 @@ private fun ComponentRow(
                     modifier = Modifier
                         .testTag(compRemoveTag(index))
                         .semantics { contentDescription = removeCd },
-                ) { Text(stringResource(R.string.a_scheme_comp_remove)) }
+                ) {
+                    Text(
+                        text = stringResource(R.string.a_scheme_comp_remove),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
 
-            // 第二行:分隔符 + 文本(按需)+ 大小写 + 顺序
+            // 第二行:分隔符 + 大小写 + 上下移动（权重自适应 361dp @ 1.3x 不溢出）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OutlinedTextField(
                     value = component.separatorBefore,
                     onValueChange = { sep ->
                         onChange(updateComponent(state, index) { it.copy(separatorBefore = sep) })
                     },
-                    label = { Text(sepLabel) },
+                    label = { Text(sepLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier
-                        .widthInChars(7)
+                        .weight(0.9f)
                         .testTag(compSepTag(index)),
                 )
-
-                // 文本:仅 Prefix / CustomText 有意义
-                if (component.kind == NameComponentKind.Prefix ||
-                    component.kind == NameComponentKind.CustomText
-                ) {
-                    OutlinedTextField(
-                        value = component.text,
-                        onValueChange = { t -> onChange(updateComponent(state, index) { it.copy(text = t) }) },
-                        label = { Text(textLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .widthInChars(9)
-                            .testTag(compTextTag(index)),
-                    )
-                }
 
                 CaseField(
                     value = component.casePolicy,
                     index = index,
                     onValue = { p -> onChange(updateComponent(state, index) { it.copy(casePolicy = p) }) },
+                    modifier = Modifier.weight(1.1f),
                 )
 
-                Spacer(Modifier.weight(1f))
-
                 // 顺序可调:均为 ≥48dp 触控目标(IconButton 默认 48dp)
-                IconButton(
-                    onClick = { onChange(moveComponent(state, index, -1)) },
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .testTag(compMoveUpTag(index))
-                        .semantics { contentDescription = upCd },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_drop_up),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onChange(moveComponent(state, index, -1)) },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .testTag(compMoveUpTag(index))
+                            .semantics { contentDescription = upCd },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_drop_up),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onChange(moveComponent(state, index, +1)) },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .testTag(compMoveDownTag(index))
+                            .semantics { contentDescription = downCd },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_drop_down),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = { onChange(moveComponent(state, index, +1)) },
-                    shapes = IconButtonDefaults.shapes(),
+            }
+
+            // 按需第三行:文本输入(仅 Prefix / CustomText 有意义)，独占整行避免在窄屏下与大小写/顺序按钮抢宽度
+            if (component.kind == NameComponentKind.Prefix ||
+                component.kind == NameComponentKind.CustomText
+            ) {
+                OutlinedTextField(
+                    value = component.text,
+                    onValueChange = { t -> onChange(updateComponent(state, index) { it.copy(text = t) }) },
+                    label = { Text(textLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
                     modifier = Modifier
-                        .testTag(compMoveDownTag(index))
-                        .semantics { contentDescription = downCd },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_drop_down),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                        .fillMaxWidth()
+                        .testTag(compTextTag(index)),
+                )
             }
         }
     }
@@ -650,7 +673,12 @@ private fun ComponentRow(
 /** 组件类型下拉。用 ExposedDropdownMenuBox 以符合 M3。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KindField(value: NameComponentKind, index: Int, onValue: (NameComponentKind) -> Unit) {
+private fun KindField(
+    value: NameComponentKind,
+    index: Int,
+    onValue: (NameComponentKind) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     // 领域枚举只带 TextKey(语言无关),解析在 UI 层 —— 见 TextKey / Msg 的设计注释
     val currentLabel = textOf(value.textKey)
@@ -658,16 +686,18 @@ private fun KindField(value: NameComponentKind, index: Int, onValue: (NameCompon
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
+        modifier = modifier,
     ) {
         OutlinedTextField(
             value = currentLabel,
             onValueChange = {},
             readOnly = true,
-            label = { Text(fieldLabel) },
+            singleLine = true,
+            label = { Text(fieldLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
+                .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .widthInChars(12)
                 .testTag(compKindTag(index)),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -686,20 +716,30 @@ private fun KindField(value: NameComponentKind, index: Int, onValue: (NameCompon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CaseField(value: CasePolicy, index: Int, onValue: (CasePolicy) -> Unit) {
+private fun CaseField(
+    value: CasePolicy,
+    index: Int,
+    onValue: (CasePolicy) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = textOf(value.textKey)
     val fieldLabel = stringResource(R.string.a_scheme_case_label)
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
+    ) {
         OutlinedTextField(
             value = currentLabel,
             onValueChange = {},
             readOnly = true,
-            label = { Text(fieldLabel) },
+            singleLine = true,
+            label = { Text(fieldLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
+                .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .widthInChars(9)
                 .testTag("scheme-comp-case-$index"),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -718,20 +758,29 @@ private fun CaseField(value: CasePolicy, index: Int, onValue: (CasePolicy) -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExtPolicyField(value: ExtPolicy, onValue: (ExtPolicy) -> Unit) {
+private fun ExtPolicyField(
+    value: ExtPolicy,
+    onValue: (ExtPolicy) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = textOf(value.textKey)
     val fieldLabel = stringResource(R.string.a_scheme_ext_label)
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
+    ) {
         OutlinedTextField(
             value = currentLabel,
             onValueChange = {},
             readOnly = true,
-            label = { Text(fieldLabel) },
+            singleLine = true,
+            label = { Text(fieldLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
+                .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .widthInChars(12)
                 .testTag(TAG_SCHEME_EXT_POLICY),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -756,6 +805,7 @@ private fun NumberField(
     tag: String,
     min: Int,
     onValue: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = value.toString(),
@@ -763,13 +813,8 @@ private fun NumberField(
             val n = text.filter { it.isDigit() }.toIntOrNull()
             if (n != null && n >= min) onValue(n)
         },
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
-        modifier = Modifier
-            .widthInChars(8)
-            .testTag(tag),
+        modifier = modifier.testTag(tag),
     )
 }
-
-/** 给 OutlinedTextField 一个与字符数相关的固定宽度,避免占满整行又保持可用。 */
-private fun Modifier.widthInChars(chars: Int): Modifier = this.width((chars * 9 + 32).dp)

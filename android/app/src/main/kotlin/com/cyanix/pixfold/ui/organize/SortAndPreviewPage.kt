@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.organize
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -589,6 +591,11 @@ private fun RuleSummaryBar(
     val toggleCd = stringResource(
         if (expanded) R.string.a_rule_summary_collapse_cd else R.string.a_rule_summary_expand_cd,
     )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "rule-summary-chevron",
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -631,13 +638,12 @@ private fun RuleSummaryBar(
                     )
                 }
             }
-            // 复用既有箭头资源:展开时朝上(提示"点它收起"),折叠时朝下
+            // 单箭头平滑旋转 0°↔180°：展开朝上(提示"点它收起")，折叠朝下
             Icon(
-                painter = painterResource(
-                    if (expanded) R.drawable.ic_arrow_drop_up else R.drawable.ic_arrow_drop_down,
-                ),
+                painter = painterResource(R.drawable.ic_arrow_drop_down),
                 contentDescription = null, // 语义由整行的 contentDescription 统一播报
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
     }

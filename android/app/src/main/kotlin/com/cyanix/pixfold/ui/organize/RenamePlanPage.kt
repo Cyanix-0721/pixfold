@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -16,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +55,7 @@ import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.components.TaskProgressBar
 import com.cyanix.pixfold.ui.plan.ConfirmDialog
 import com.cyanix.pixfold.ui.plan.PlanHeader
+import com.cyanix.pixfold.ui.plan.PlanItemUnit
 import com.cyanix.pixfold.ui.plan.planLineTag
 import com.cyanix.pixfold.ui.plan.planRowTag
 import com.cyanix.pixfold.ui.plan.planSkipTag
@@ -153,7 +159,11 @@ fun RenamePlanPage(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    PlanHeader(counts = plan.counts, dangers = dangers.toList())
+                    PlanHeader(
+                        counts = plan.counts,
+                        dangers = dangers.toList(),
+                        unit = PlanItemUnit.Image,
+                    )
 
                     // ---- 危险动作开关(默认关闭) ----
                     PixFoldSectionCard(
@@ -241,10 +251,19 @@ fun RenamePlanPage(
                         FilledTonalButton(
                             onClick = back,
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                             modifier = Modifier
                                 .testTag(TAG_STEP_BACK)
                                 .semantics { contentDescription = backCd },
-                        ) { Text(stringResource(R.string.a_plan_back)) }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.a_plan_back))
+                        }
                     }
                 },
                 trailing = {

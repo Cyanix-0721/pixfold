@@ -67,7 +67,15 @@ fun planLineTag(index: Int, line: Int) = "plan-row-$index-line-$line"
 fun planSkipTag(index: Int) = "plan-row-$index-skip"
 
 /**
- * 计划预览头部:卷数 / 跳过数 + 危险动作清单(验收第 15 项)。
+ * 计划头部的计数单位：工作流 B（打包）按「卷」计数，工作流 A（图片重命名）按「张图片 / 项」计数。
+ */
+enum class PlanItemUnit {
+    Volume,
+    Image,
+}
+
+/**
+ * 计划预览头部:卷数 / 图片数 / 跳过数 + 危险动作清单(验收第 15 项)。
  *
  * **为什么把危险动作也列在这里**:验收第 16 项要求"默认关闭"并且用户能看出
  * 自己选了什么危险动作。若只在确认框里才出现,用户在计划页就看不出
@@ -78,10 +86,19 @@ fun PlanHeader(
     counts: PlanCounts,
     dangers: List<DangerAction>,
     modifier: Modifier = Modifier,
+    unit: PlanItemUnit = PlanItemUnit.Volume,
 ) {
+    val titleRes = when (unit) {
+        PlanItemUnit.Volume -> R.plurals.plan_summary_title
+        PlanItemUnit.Image -> R.plurals.plan_image_summary_title
+    }
+    val skippedRes = when (unit) {
+        PlanItemUnit.Volume -> R.string.plan_summary_skipped
+        PlanItemUnit.Image -> R.string.plan_image_summary_skipped
+    }
     val summaryText =
-        pluralStringResource(R.plurals.plan_summary_title, counts.total, counts.total, counts.runnable) +
-            if (counts.skipped > 0) stringResource(R.string.plan_summary_skipped, counts.skipped) else ""
+        pluralStringResource(titleRes, counts.total, counts.total, counts.runnable) +
+            if (counts.skipped > 0) stringResource(skippedRes, counts.skipped) else ""
 
     PixFoldSectionCard(
         modifier = modifier
@@ -95,7 +112,7 @@ fun PlanHeader(
         ) {
             Text(
                 text = summaryText,
-                style = MaterialTheme.typography.titleLargeEmphasized,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag(TAG_PLAN_SUMMARY),
             )

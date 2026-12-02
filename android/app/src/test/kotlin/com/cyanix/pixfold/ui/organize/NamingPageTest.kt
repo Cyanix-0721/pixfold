@@ -215,7 +215,7 @@ class NamingPageTest {
 
         expandEditor()
         rule.onNodeWithTag(TAG_SCHEME_ROOT_DIR).performTextReplacement("新根名")
-        assertField(firstId, "新根名_001.jpg")
+        assertFieldAfterScroll(firstId, "新根名_001.jpg")
     }
 
     @Test
@@ -224,7 +224,7 @@ class NamingPageTest {
         val firstId = trip.images.first().id
         expandEditor()
         rule.onNodeWithTag(TAG_SCHEME_INDEX_PADDING).performTextReplacement("5")
-        assertField(firstId, "旅行照片_00001.jpg")
+        assertFieldAfterScroll(firstId, "旅行照片_00001.jpg")
     }
 
     @Test
@@ -237,7 +237,7 @@ class NamingPageTest {
         // 关掉第 0 个组件(RootDir)-> 只剩序号
         rule.onNodeWithTag(compToggleTag(0)).performClick()
         // RootDir 被停用后,ImageIndex 成为首个输出组件 -> 不出分隔符
-        assertField(firstId, "001.jpg")
+        assertFieldAfterScroll(firstId, "001.jpg")
     }
 
     @Test
@@ -247,7 +247,7 @@ class NamingPageTest {
         expandEditor()
         // 第 1 个组件(ImageIndex)的前置分隔符
         rule.onNodeWithTag(compSepTag(1)).performTextReplacement("-")
-        assertField(firstId, "旅行照片-001.jpg")
+        assertFieldAfterScroll(firstId, "旅行照片-001.jpg")
     }
 
     @Test
@@ -259,7 +259,7 @@ class NamingPageTest {
         // 把第 1 个组件(ImageIndex)上移到首位
         rule.onNodeWithTag(compMoveUpTag(1)).performClick()
         // ImageIndex 成首个输出组件(不出分隔符),RootDir 的 separatorBefore 默认 "_"
-        assertField(firstId, "001_旅行照片.jpg")
+        assertFieldAfterScroll(firstId, "001_旅行照片.jpg")
     }
 
     @Test
@@ -273,12 +273,12 @@ class NamingPageTest {
         expandEditor()
         rule.onNodeWithTag(TAG_SCHEME_ADD).performClick()
         // 新组件默认是 CustomText(空文本)-> 空组件整体跳过,名字不变
-        assertField(firstId, "根.jpg")
+        assertFieldAfterScroll(firstId, "根.jpg")
         // 给它填文本才生效。本用例初始只有 1 个组件 -> 新组件下标为 1。
         rule.onNodeWithTag(TAG_PROPOSAL_LIST)
             .performScrollToNode(androidx.compose.ui.test.hasTestTag(compTextTag(1)))
         rule.onNodeWithTag(compTextTag(1)).performTextInput("X")
-        assertField(firstId, "根_X.jpg")
+        assertFieldAfterScroll(firstId, "根_X.jpg")
     }
 
     @Test
