@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -46,6 +47,7 @@ import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.components.PixFoldEmptyState
+import com.cyanix.pixfold.ui.components.PixFoldSectionCard
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.text.textOf
@@ -176,27 +178,48 @@ fun LibraryPage(
                 onOpenList = onOpenWorkspaceList,
             )
         }
-        Text(
-            text = stringResource(R.string.lib_root, state.rootPath),
-            style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
-        )
-        Text(
-            text = pluralStringResource(
-                R.plurals.lib_summary,
-                seriesCount,
-                seriesCount,
-                state.volumeCount,
-                state.includedCount,
-                state.pendingCount,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        PixFoldSectionCard(
             modifier = Modifier
-                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
-                .testTag(TAG_LIBRARY_SUMMARY),
-        )
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_folder_open),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.lib_root, state.rootPath),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.lib_summary,
+                            seriesCount,
+                            seriesCount,
+                            state.volumeCount,
+                            state.includedCount,
+                            state.pendingCount,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(TAG_LIBRARY_SUMMARY),
+                    )
+                }
+            }
+        }
 
         // 结构警告条:常驻在摘要与列表之间 —— 它说的是「这个工作区的目录层级有问题」,
         // 卷列表再长也不能把警告滚没(与工作区条同一理由,见 HANDBOOK §4「从属层」)。
@@ -361,8 +384,14 @@ private fun VolumeRow(
     val updateCd = stringResource(R.string.update_meta_action_cd)
     val itemColors = if (selected) {
         ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            supportingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            trailingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            selectedSupportingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            selectedTrailingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     } else {
         pixFoldSegmentedColors()
@@ -415,7 +444,10 @@ private fun VolumeRow(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
                     text = volume.dirPath,
                     style = if (selected) {
@@ -424,7 +456,7 @@ private fun VolumeRow(
                         MaterialTheme.typography.bodyMedium
                     },
                     color = if (selected) {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.onSecondaryContainer
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
@@ -433,10 +465,10 @@ private fun VolumeRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (selected) {
-                    Text(
+                    PixFoldStatusPill(
                         text = stringResource(R.string.lib_volume_current),
-                        style = MaterialTheme.typography.labelSmallEmphasized,
-                        color = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
@@ -451,7 +483,11 @@ private fun VolumeRow(
                     volume.titleSug.source,
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag(volumeSuggestionTag(volume.id)),

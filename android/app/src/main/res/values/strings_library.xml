@@ -14,7 +14,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- ============ Step container (LibrarySteps) ============ -->
-    <string name="b_step_back">← Back</string>
+    <string name="b_step_back">Back</string>
     <string name="b_step_back_cd">Back</string>
     <string name="b_step_label_library">Library</string>
     <string name="b_step_label_metadata">Metadata</string>
@@ -71,7 +71,7 @@
     <string name="lib_volume_cd">Volume %1$s%2$s</string>
     <string name="lib_volume_cd_selected">\u0020(currently selected)</string>
     <string name="lib_include_cd">Include volume %1$s</string>
-    <string name="lib_volume_current">\u0020· current</string>
+    <string name="lib_volume_current">Current</string>
     <plurals name="lib_volume_suggestion">
         <item quantity="one">%1$d page · suggested Title "%2$s" (%3$s)</item>
         <item quantity="other">%1$d pages · suggested Title "%2$s" (%3$s)</item>
