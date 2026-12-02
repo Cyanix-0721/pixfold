@@ -44,18 +44,22 @@ import com.cyanix.pixfold.ui.components.SingleSelectChipRow
 import com.cyanix.pixfold.ui.components.TAG_PACK_PROGRESS_DIALOG
 import com.cyanix.pixfold.ui.components.TwoLevelChipRows
 import com.cyanix.pixfold.ui.components.TwoLevelGroup
+import com.cyanix.pixfold.ui.library.CbzUpdateProgressDialog
 import com.cyanix.pixfold.ui.library.LibraryPage
 import com.cyanix.pixfold.ui.library.MetadataPage
 import com.cyanix.pixfold.ui.library.PackPreviewPage
+import com.cyanix.pixfold.ui.library.TAG_UPDATE_PROGRESS_DIALOG
 import com.cyanix.pixfold.ui.organize.NamingPage
 import com.cyanix.pixfold.ui.organize.RenamePlanPage
 import com.cyanix.pixfold.ui.organize.SortAndPreviewPage
+import com.cyanix.pixfold.ui.organize.TAG_RULE_SUMMARY_TOGGLE
 import com.cyanix.pixfold.ui.organize.TAG_SCHEME_TOGGLE
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO
 import com.cyanix.pixfold.ui.plan.TAG_UNDO_SCOPE_DIALOG
 import com.cyanix.pixfold.ui.preview.ImagePreview
 import com.cyanix.pixfold.ui.preview.PreviewRename
+import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
 import com.cyanix.pixfold.ui.workspace.TAG_WORKSPACE_DIALOG
 import com.cyanix.pixfold.ui.workspace.WorkspaceListDialog
@@ -64,6 +68,11 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.mikepenz.aboutlibraries.Libs
+import com.mikepenz.aboutlibraries.entity.Developer
+import com.mikepenz.aboutlibraries.entity.Library
+import com.mikepenz.aboutlibraries.entity.License
+import com.mikepenz.aboutlibraries.entity.Scm
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -425,6 +434,107 @@ class VisualRegressionSnapshotTest {
     }
 
     @Test
+    fun licensesPage_dark() {
+        val apache = License(
+            name = "Apache-2.0",
+            url = "https://www.apache.org/licenses/LICENSE-2.0",
+            year = null,
+            spdxId = "Apache-2.0",
+            licenseContent = null,
+            hash = "apache-2.0",
+        )
+        val mit = License(
+            name = "MIT",
+            url = "https://opensource.org/licenses/MIT",
+            year = null,
+            spdxId = "MIT",
+            licenseContent = null,
+            hash = "mit",
+        )
+        val mockLibs = Libs(
+            libraries = listOf(
+                Library(
+                    uniqueId = "androidx.compose.material3:material3",
+                    artifactVersion = "1.5.0-rc01",
+                    name = "Compose Material 3",
+                    description = null,
+                    website = "https://developer.android.com/jetpack/androidx/releases/compose-material3",
+                    developers = listOf(Developer(name = "The Android Open Source Project", organisationUrl = null)),
+                    organization = null,
+                    scm = Scm(connection = null, developerConnection = null, url = "https://cs.android.com"),
+                    licenses = setOf(apache),
+                    funding = emptySet(),
+                    tag = null,
+                    targets = emptySet(),
+                ),
+                Library(
+                    uniqueId = "com.materialkolor:material-color-utilities",
+                    artifactVersion = "2.1.20",
+                    name = "Material Color Utilities",
+                    description = null,
+                    website = "https://github.com/jordond/material-kolor",
+                    developers = listOf(Developer(name = "Jordon de Hoog", organisationUrl = null)),
+                    organization = null,
+                    scm = null,
+                    licenses = setOf(apache, mit),
+                    funding = emptySet(),
+                    tag = null,
+                    targets = emptySet(),
+                ),
+                Library(
+                    uniqueId = "io.coil-kt.coil3:coil-compose",
+                    artifactVersion = "3.4.0",
+                    name = "Coil Compose",
+                    description = null,
+                    website = "https://coil-kt.github.io/coil/",
+                    developers = listOf(Developer(name = "Coil Contributors", organisationUrl = null)),
+                    organization = null,
+                    scm = null,
+                    licenses = setOf(apache),
+                    funding = emptySet(),
+                    tag = null,
+                    targets = emptySet(),
+                ),
+                Library(
+                    uniqueId = "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+                    artifactVersion = "1.10.2",
+                    name = "Kotlinx Coroutines",
+                    description = null,
+                    website = "https://github.com/Kotlin/kotlinx.coroutines",
+                    developers = listOf(Developer(name = "JetBrains Team", organisationUrl = null)),
+                    organization = null,
+                    scm = null,
+                    licenses = setOf(apache),
+                    funding = emptySet(),
+                    tag = null,
+                    targets = emptySet(),
+                ),
+            ),
+            licenses = setOf(apache, mit),
+        )
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Dark,
+                    accent = AccentChoice.Default,
+                    pureBlack = false,
+                ),
+            ) {
+                LicensesScreen(
+                    onBack = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    librariesOverride = mockLibs,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage(
+            filePath = snapshotPath("licenses_page_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
     fun workspaceListDialog_dark() {
         val listings = listOf(
             WorkspaceListing(
@@ -558,6 +668,23 @@ class VisualRegressionSnapshotTest {
 
     @Test
     fun sortPage_dark() {
+        renderSortPageDark(expandRuleEditor = false)
+        rule.onRoot().captureRoboImage(
+            filePath = snapshotPath("sort_page_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun sortPageExpanded_dark() {
+        renderSortPageDark(expandRuleEditor = true)
+        rule.onRoot().captureRoboImage(
+            filePath = snapshotPath("sort_page_expanded_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    private fun renderSortPageDark(expandRuleEditor: Boolean) {
         rule.setContent {
             PixFoldNativeTestHost(
                 settings = PixFoldSettings(
@@ -574,10 +701,10 @@ class VisualRegressionSnapshotTest {
             }
         }
         rule.waitForIdle()
-        rule.onRoot().captureRoboImage(
-            filePath = snapshotPath("sort_page_dark"),
-            roborazziOptions = roborazziOptions,
-        )
+        if (expandRuleEditor) {
+            rule.onNodeWithTag(TAG_RULE_SUMMARY_TOGGLE).performClick()
+            rule.waitForIdle()
+        }
     }
 
     @Test
@@ -746,6 +873,32 @@ class VisualRegressionSnapshotTest {
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_PACK_PROGRESS_DIALOG).captureRoboImage(
             filePath = snapshotPath("pack_progress_dialog_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun cbzUpdateProgressDialog_dark() {
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Dark,
+                    accent = AccentChoice.Default,
+                    pureBlack = false,
+                ),
+            ) {
+                CbzUpdateProgressDialog(
+                    done = 18,
+                    total = 42,
+                    cancelling = false,
+                    volumeName = "[Cior (Ken-1)] 彼女がボクの知らないところで 第01卷.cbz",
+                    onCancel = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_UPDATE_PROGRESS_DIALOG).captureRoboImage(
+            filePath = snapshotPath("cbz_update_progress_dark"),
             roborazziOptions = roborazziOptions,
         )
     }

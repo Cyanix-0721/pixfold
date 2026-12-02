@@ -58,6 +58,7 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
         "settingsScreen_colorSpec2025",
         "settingsScreen_light",
         "settingsScreen_pureBlack",
+        "licensesPage_dark",
         "workspaceListDialog_dark",
     ),
     "chips": (
@@ -66,6 +67,7 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "workflows": (
         "sortPage_dark",
+        "sortPageExpanded_dark",
         "namingPage_dark",
         "namingPage_expanded_dark",
         "libraryPage_dark",
@@ -84,6 +86,7 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
         "undoScopeDialog_dark",
         "undoScopeDialog_pureBlack",
         "packProgressDialog_dark",
+        "cbzUpdateProgressDialog_dark",
     ),
 }
 
@@ -117,11 +120,14 @@ SNAPSHOT_ENTRIES: tuple[dict[str, object], ...] = (
     {"id": "settings_color_spec_2025", "file": "settings_color_spec_2025.png", "title": "设置 · M3E 2025 色板", "group": "settings", "groups": ["settings"], "method": "settingsScreen_colorSpec2025"},
     {"id": "settings_light", "file": "settings_light.png", "title": "设置 · 浅色", "group": "settings", "groups": ["settings"], "method": "settingsScreen_light"},
     {"id": "settings_pure_black", "file": "settings_pure_black.png", "title": "设置 · 纯黑", "group": "settings", "groups": ["settings"], "method": "settingsScreen_pureBlack"},
+    {"id": "licenses_page_dark", "file": "licenses_page_dark.png", "title": "开源许可页 · 深色", "group": "settings", "groups": ["settings"], "method": "licensesPage_dark"},
     {"id": "workspace_list_dialog_dark", "file": "workspace_list_dialog_dark.png", "title": "工作区列表弹窗 · 深色", "group": "settings", "groups": ["settings", "dialogs"], "method": "workspaceListDialog_dark"},
     {"id": "dialog_undo_scope_dark", "file": "dialog_undo_scope_dark.png", "title": "撤销范围弹窗 · 深色", "group": "dialogs", "groups": ["dialogs"], "method": "undoScopeDialog_dark"},
     {"id": "dialog_undo_scope_pure_black", "file": "dialog_undo_scope_pure_black.png", "title": "撤销范围弹窗 · 纯黑", "group": "dialogs", "groups": ["dialogs"], "method": "undoScopeDialog_pureBlack"},
     {"id": "pack_progress_dialog_dark", "file": "pack_progress_dialog_dark.png", "title": "双波浪打包进度弹窗 · 深色", "group": "dialogs", "groups": ["dialogs"], "method": "packProgressDialog_dark"},
+    {"id": "cbz_update_progress_dark", "file": "cbz_update_progress_dark.png", "title": "工作流C · 写回进度弹窗", "group": "dialogs", "groups": ["dialogs"], "method": "cbzUpdateProgressDialog_dark"},
     {"id": "sort_page_dark", "file": "sort_page_dark.png", "title": "工作流A · 排序页", "group": "workflows", "groups": ["workflows"], "method": "sortPage_dark"},
+    {"id": "sort_page_expanded_dark", "file": "sort_page_expanded_dark.png", "title": "工作流A · 排序页（展开规则）", "group": "workflows", "groups": ["workflows"], "method": "sortPageExpanded_dark"},
     {"id": "naming_page_dark", "file": "naming_page_dark.png", "title": "工作流A · 命名页（折叠）", "group": "workflows", "groups": ["workflows"], "method": "namingPage_dark"},
     {"id": "naming_page_expanded_dark", "file": "naming_page_expanded_dark.png", "title": "工作流A · 命名页（展开编辑器）", "group": "workflows", "groups": ["workflows"], "method": "namingPage_expanded_dark"},
     {"id": "library_page_dark", "file": "library_page_dark.png", "title": "工作流B · 书架页", "group": "workflows", "groups": ["workflows"], "method": "libraryPage_dark"},
