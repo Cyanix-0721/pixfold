@@ -108,6 +108,7 @@
     <string name="preview_next">Next</string>
     <string name="preview_page_label">Page %1$d of %2$d</string>
     <string name="preview_zoom_cd">Zoom %1$s</string>
+    <string name="preview_zoom_reset_cd">Tap to reset zoom</string>
     <string name="preview_image_cd">Image %1$s</string>
     <string name="preview_rename">Rename</string>
     <string name="preview_rename_title">Rename image</string>
@@ -148,6 +149,7 @@
     <string name="workspace_section_granted">Persistent access</string>
     <string name="workspace_section_stale">Path remembered only</string>
     <string name="workspace_section_stale_hint">Tap to re-grant access.</string>
+    <string name="workspace_drag_hint">Long-press a folder to reorder</string>
     <string name="workspace_list_add">Add folder…</string>
     <string name="workspace_list_adding">Adding folder…</string>
     <string name="workspace_in_use">In use</string>

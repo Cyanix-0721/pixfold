@@ -51,6 +51,9 @@ const val TAG_WORKSPACE_ADD = "workspace-list-add"
 /** 弹窗内「添加文件夹…」加载中指示器 tag。 */
 const val TAG_WORKSPACE_ADD_LOADING = "workspace-list-add-loading"
 
+/** 存在可重排分区（任一分区 ≥2 条）时的长按排序提示 tag。 */
+const val TAG_WORKSPACE_DRAG_HINT = "workspace-drag-hint"
+
 /**
  * 列表正文的高度上限。
  *
@@ -185,13 +188,25 @@ fun WorkspaceListDialog(
                     )
                 }
             }
+            val canReorder = granted.size >= 2 || stale.size >= 2
+            if (canReorder) {
+                Text(
+                    text = stringResource(R.string.workspace_drag_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .testTag(TAG_WORKSPACE_DRAG_HINT),
+                )
+            }
             FilledTonalButton(
                 onClick = onAdd,
                 enabled = !isAdding,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp)
+                    .padding(top = if (canReorder) 8.dp else 12.dp)
                     .testTag(TAG_WORKSPACE_ADD),
             ) {
                 if (isAdding) {
@@ -256,10 +271,12 @@ private fun WorkspaceRow(
         pixFoldSegmentedColors()
     }
 
+    val baseShapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+
     PixFoldSegmentedItem(
         selected = isCurrent,
         onClick = { onOpen(treeUri) },
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        shapes = baseShapes.copy(selectedShape = baseShapes.shape),
         colors = colors,
         contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         modifier = Modifier

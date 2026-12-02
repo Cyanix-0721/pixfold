@@ -114,7 +114,7 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(contentInsets)
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
         // 标题行:标题左对齐,设置入口在右上角。
         // 设置是**次要入口**,故用色调图标按钮而非等宽卡片 —— 不与两条工作流入口抢视觉重量。
@@ -143,7 +143,7 @@ fun HomeScreen(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         val canStart = canStartWorkflow(workspaceState)
         WorkflowEntry(
             title = organizeTitle,
@@ -157,7 +157,7 @@ fun HomeScreen(
             enabled = canStart,
             onBoundsChange = onOrganizeCardBounds,
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         WorkflowEntry(
             title = libraryTitle,
             subtitle = librarySubtitle,
@@ -210,7 +210,7 @@ fun HomeScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.weight(0.45f))
+            Spacer(modifier = Modifier.weight(0.2f))
         }
     }
 }
@@ -330,7 +330,7 @@ private fun WorkflowEntry(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = WORKFLOW_CARD_MIN_HEIGHT)
-                .padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 24.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 22.dp, bottom = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

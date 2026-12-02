@@ -90,6 +90,7 @@
     <string name="preview_next">下一页</string>
     <string name="preview_page_label">第 %1$d / %2$d 页</string>
     <string name="preview_zoom_cd">缩放 %1$s</string>
+    <string name="preview_zoom_reset_cd">点击复位缩放</string>
     <string name="preview_image_cd">图片 %1$s</string>
     <string name="preview_rename">重命名</string>
     <string name="preview_rename_title">重命名图片</string>
@@ -99,7 +100,7 @@
     <string name="preview_renamed">将重命名为 %1$s</string>
 
     <!-- ============ 工作区(D2a · SAF 只读) ============ -->
-    <string name="workspace_current">当前工作区:%1$s</string>
+    <string name="workspace_current">当前工作区：%1$s</string>
     <string name="workspace_current_cd">当前工作区 %1$s,点按管理工作区文件夹</string>
     <string name="workspace_pick">选择文件夹</string>
     <string name="workspace_pick_cd">选择一个文件夹读取图片</string>
@@ -124,6 +125,7 @@
     <string name="workspace_section_granted">已持久授权</string>
     <string name="workspace_section_stale">只记住了路径</string>
     <string name="workspace_section_stale_hint">点按可重新授权。</string>
+    <string name="workspace_drag_hint">长按条目可上下拖动排序</string>
     <string name="workspace_list_add">添加文件夹…</string>
     <string name="workspace_list_adding">正在添加文件夹…</string>
     <string name="workspace_in_use">使用中</string>

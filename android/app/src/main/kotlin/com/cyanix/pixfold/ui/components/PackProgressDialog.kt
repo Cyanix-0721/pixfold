@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -146,128 +150,140 @@ fun PackProgressDialog(
         Stroke(width = with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
     }
 
-    PixFoldAlertDialog(
+    PixFoldDialogShell(
         onDismissRequest = { /* 模态：点外部不关，只能等结束或主动取消 */ },
-        modifier = modifier.testTag(TAG_PACK_PROGRESS_DIALOG),
+        modifier = modifier,
+        tag = TAG_PACK_PROGRESS_DIALOG,
+        // 模态：点外部 / 返回键都不关，只能等任务结束或主动取消。
+        dismissOnOutside = false,
         title = {
             Text(
                 text = stringResource(
                     if (cancelling) R.string.pack_progress_cancelling else R.string.pack_progress_title,
                 ),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
             )
         },
-        text = {
-            Column(
-                // ⚠️ `fillMaxWidth` 不是排版偏好，是**居中生效的前提**。
-                // `PixFoldDialogShell` 的正文 `Column` 是 wrap-content 宽度，
-                // 只写 `horizontalAlignment = CenterHorizontally` 时整个 Column
-                // 仍然贴左，只是在它自己那点宽度内把内容居中 —— 真机上表现为
-                // 「圆圈和名称没有居中显示」（`User said (m15456)`）。
-                // 检验方式见 `PackProgressDialogTest`：比较圆环中心与对话框中心。
+        buttons = {
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    // 沿用 `TAG_TASK_PROGRESS`：既有测试用它表达「进度区出现了」，
-                    // 弹窗换形态不该让那批断言的语义失效。
-                    modifier = Modifier.testTag(TAG_TASK_PROGRESS),
+                FilledTonalButton(
+                    onClick = { confirming = true },
+                    shapes = ButtonDefaults.shapes(),
+                    enabled = !cancelling,
+                    modifier = Modifier
+                        .widthIn(min = 128.dp)
+                        .testTag(TAG_TASK_CANCEL),
                 ) {
-                    // 外环（大圈 136dp）：当前这一卷的**页**进度（M3E 波浪圆环）。
-                    // 页进度变化细密（一卷可上千页），放在周长更长的外圈读数更平滑。
-                    CircularWavyProgressIndicator(
-                        progress = {
-                            if (pageDone == null || pageTotal == null || pageTotal <= 0) {
-                                // 不确定态：不知道就别画假的百分比。
-                                0f
-                            } else {
-                                (pageDone.toFloat() / pageTotal).coerceIn(0f, 1f)
-                            }
-                        },
-                        modifier = Modifier
-                            .size(136.dp)
-                            .testTag(TAG_PACK_PROGRESS_OUTER),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        stroke = outerStroke,
-                        trackStroke = outerTrackStroke,
-                        wavelength = 18.dp,
-                    )
-                    // 内环（小圈 96dp）：整批的**卷**进度，与外环留出 ~20dp 径向间距避免波峰重叠。
-                    CircularWavyProgressIndicator(
-                        progress = { progress.fraction },
-                        modifier = Modifier
-                            .size(96.dp)
-                            .testTag(TAG_PACK_PROGRESS_INNER),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        stroke = innerStroke,
-                        trackStroke = innerTrackStroke,
-                        wavelength = 16.dp,
-                    )
-                    // 中心读数：**两层合并**的百分比，不是只按卷算。
-                    // 只按卷算的话，一卷 1599 页的整个过程中数字一直是 0%，
-                    // 直到整卷写完才跳到 25% —— 环在涨、数字不动，用户以为卡死
-                    // （`User said (m17028)`：「内圈的百分比根据双层共同计算取值吧，
-                    // 不如外圈没转完进度一直 0」）。
-                    Text(
-                        text = "${progress.percentWithPage(pageDone, pageTotal)}%",
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag(TAG_PACK_PROGRESS_PERCENT),
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = stringResource(
-                        R.string.pack_progress_volumes,
-                        progress.processed,
-                        progress.total,
-                    ),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (pageDone != null && pageTotal != null && pageTotal > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.pack_progress_pages, pageDone, pageTotal),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!volumeLabel.isNullOrEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = volumeLabel,
-                        modifier = Modifier.testTag(TAG_PACK_PROGRESS_VOLUME),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                if (progress.failed > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.pack_progress_failed, progress.failed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text(stringResource(R.string.pack_progress_cancel))
                 }
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = { confirming = true },
-                shapes = ButtonDefaults.shapes(),
-                enabled = !cancelling,
-                modifier = Modifier.testTag(TAG_TASK_CANCEL),
+    ) {
+        Column(
+            // ⚠️ `fillMaxWidth` 不是排版偏好，是**居中生效的前提**。
+            // `PixFoldDialogShell` 的正文 `Column` 是 wrap-content 宽度，
+            // 只写 `horizontalAlignment = CenterHorizontally` 时整个 Column
+            // 仍然贴左，只是在它自己那点宽度内把内容居中 —— 真机上表现为
+            // 「圆圈和名称没有居中显示」（`User said (m15456)`）。
+            // 检验方式见 `PackProgressDialogTest`：比较圆环中心与对话框中心。
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                // 沿用 `TAG_TASK_PROGRESS`：既有测试用它表达「进度区出现了」，
+                // 弹窗换形态不该让那批断言的语义失效。
+                modifier = Modifier.testTag(TAG_TASK_PROGRESS),
             ) {
-                Text(stringResource(R.string.pack_progress_cancel))
+                // 外环（大圈 136dp）：当前这一卷的**页**进度（M3E 波浪圆环）。
+                // 页进度变化细密（一卷可上千页），放在周长更长的外圈读数更平滑。
+                CircularWavyProgressIndicator(
+                    progress = {
+                        if (pageDone == null || pageTotal == null || pageTotal <= 0) {
+                            // 不确定态：不知道就别画假的百分比。
+                            0f
+                        } else {
+                            (pageDone.toFloat() / pageTotal).coerceIn(0f, 1f)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(136.dp)
+                        .testTag(TAG_PACK_PROGRESS_OUTER),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    stroke = outerStroke,
+                    trackStroke = outerTrackStroke,
+                    wavelength = 18.dp,
+                )
+                // 内环（小圈 96dp）：整批的**卷**进度，与外环留出 ~20dp 径向间距避免波峰重叠。
+                CircularWavyProgressIndicator(
+                    progress = { progress.fraction },
+                    modifier = Modifier
+                        .size(96.dp)
+                        .testTag(TAG_PACK_PROGRESS_INNER),
+                    color = MaterialTheme.colorScheme.tertiary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    stroke = innerStroke,
+                    trackStroke = innerTrackStroke,
+                    wavelength = 16.dp,
+                )
+                // 中心读数：**两层合并**的百分比，不是只按卷算。
+                // 只按卷算的话，一卷 1599 页的整个过程中数字一直是 0%，
+                // 直到整卷写完才跳到 25% —— 环在涨、数字不动，用户以为卡死
+                // （`User said (m17028)`：「内圈的百分比根据双层共同计算取值吧，
+                // 不如外圈没转完进度一直 0」）。
+                Text(
+                    text = "${progress.percentWithPage(pageDone, pageTotal)}%",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag(TAG_PACK_PROGRESS_PERCENT),
+                )
             }
-        },
-        // 模态：点外部 / 返回键都不关，只能等任务结束或主动取消。
-        dismissOnOutside = false,
-    )
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(
+                    R.string.pack_progress_volumes,
+                    progress.processed,
+                    progress.total,
+                ),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (pageDone != null && pageTotal != null && pageTotal > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.pack_progress_pages, pageDone, pageTotal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!volumeLabel.isNullOrEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = volumeLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .testTag(TAG_PACK_PROGRESS_VOLUME),
+                    style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (progress.failed > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.pack_progress_failed, progress.failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
 }
