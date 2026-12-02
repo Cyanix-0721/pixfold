@@ -1,8 +1,8 @@
 # D4 Material 3 Expressive UI 全面升级笔记（U1–U4，2026-11-24）
 
 > **性质**：调研与实证笔记（非产品权威；产品决策唯一权威仍以 [`docs/product/HANDBOOK.md`](../product/HANDBOOK.md) 为准）。
-> **分支与范围**：阶段分支 `d4/m3e-ui-polish`（基于 `dev` 的 M1–M9 合并基线 `d1dc9a3`；已以合并提交 `60b6016` 合回 `dev` 并删除），按 **U1 → U2 → U3 → U4** 四个切片完成 PixFold Android 原生 Compose UI 的 Material 3 Expressive（`material3 1.5.0-rc01`）全面打磨。
-> **真机核对状态（重要）**：**真机核对待补（顺延至另一台机器与 M1–M9 一并真机核对）** —— 本轮 U1–U4 全部通过纯 JVM `@GraphicsMode(NATIVE)` 布局/无障碍守卫、Roborazzi 25 张黄金图视觉回归与定向语义变异验证，**尚未在真机上实测**，顺延至另一台机器与 M1–M9（`d4/opt-and-non-adb-tests`）一并真机联合核对（详见 §5）。
+> **分支与范围**：阶段分支 `d4/m3e-ui-polish`（基于 `dev` 的 M1–M9 合并基线 `d1dc9a3`；已以合并提交 `60b6016` 合回 `dev` 并删除）完成 U1–U4 全面升级；后续 D4a UI 两轮精细打磨阶段分支 `d4/ui-polish-m3e`（`f5ef38e`..`2c578b3`）亦已以合并提交 `9e216a4` 合回 `dev` 并删除。
+> **真机核对状态（重要）**：**⚠️ 尚未进行真机测试（U1–U4 与 D4a 两轮精细打磨均未上机实测）** —— ① U1–U4 全部通过纯 JVM `@GraphicsMode(NATIVE)` 布局/无障碍守卫、Roborazzi 25 张黄金图与定向语义变异验证，顺延至另一台机器与 M1–M9 一并真机联合核对；② **D4a 第一、二轮精细打磨（`d4/ui-polish-m3e`，`9e216a4`）亦尚未在真机上测试（未授权连接 PJX110）**，当前仅完成离线五道闸门（`:domain:test` 993/0、`:app:testDebugUnitTest` 1,189/0、`:app:lintDebug` 0 告警、`:app:verifyRoborazziDebug` 30 张黄金图全过、`:app:assembleDebug` 39,344,557 B）、`:app:compileReleaseKotlin`、Python 13/13 单测与定向变异 M1–M4 验证（详见 §5）。
 
 ---
 
@@ -79,7 +79,9 @@
 - [ ] **`ImagePreview` 顶部胶囊与底部 `HorizontalFloatingToolbar` 全面屏适配**：核对挖孔状态栏与底部手势条 insets 下顶部文件名胶囊、48dp tonal 关闭按钮与底部活力浮动工具栏（上一页 / 页码 / 重命名 / 下一页）无遮挡、无边缘手势误触，且双击 2× 缩放与双指平移零掉帧、清晰无糊。
 - [ ] **`UndoScopeDialog` / `ConfirmDialog` `SoftBurst` 徽章与背景高斯模糊**：实测触发覆盖撤销警告与删除源目录二次确认时，居中 56dp `SoftBurst` 警示徽章排版、三档按钮视觉重量区分与底层 12dp 高斯模糊观感。
 
-### C. D4a UI 精细打磨（`d4/ui-polish-m3e`，2026-12-02 · 待真机核对）
+### C. D4a UI 精细打磨（`d4/ui-polish-m3e` 已合并 `dev` @ `9e216a4` 并删除 · ⚠️ 尚未进行真机测试）
+
+> **⚠️ 未真机测试说明（2026-12-02）**：第一轮与第二轮 D4a UI 精细打磨已合入 `dev`（`9e216a4`）并准备推送同步远端，但**两轮改动均尚未在真实 Android 设备（PJX110）上进行真机测试**；所有结论当前仅依据离线五道闸门（30 张 Roborazzi 黄金图、1,189 项 UI/组件单测、993 项领域单测、lint 0 告警）、Release Kotlin 编译、Python 单测与定向语义变异验证，下列条目须后续获得真机授权后逐项实测勾选：
 - [ ] **`ImagePreview` 单击沉浸态 + 弹性双击缩放 + 48dp 复位胶囊（60/120Hz）**：真机实测单击图片隐藏/恢复顶底浮层、双击 `1×↔2×` 弹性缩放与拖拽平移流畅度，以及缩放 `> 1.05×` 出现的复位胶囊点击归位与系统边缘手势共存表现。
 - [ ] **`DialogBlurHost` 弹窗模糊与压暗平滑过渡**：在真实 ColorOS RenderEffect 下核对打开/关闭弹窗时 `fastEffectsSpec()` 驱动的 `0dp↔12dp` 模糊与 `0↔0.12` 压暗过渡是否丝滑无闪烁。
 - [ ] **整理页一体化集合底托、旋转箭头与回顶按钮动效**：实测 `CollectionChipRows` 展开/收起切换至单行当前集合摘要、`RuleSummaryBar`/`SchemeSummaryBar` 箭头旋转、以及 `ScrollToTopButton`（`ic_arrow_upward`）弹性缩放淡入/120ms 退场手感。
