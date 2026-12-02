@@ -6,11 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -25,6 +29,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -294,7 +300,7 @@ fun MetadataPage(
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         TextFieldRow(
                             field = MetaField.Title,
@@ -408,10 +414,19 @@ fun MetadataPage(
                         FilledTonalButton(
                             onClick = back,
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                             modifier = Modifier
                                 .testTag(TAG_B_STEP_BACK)
                                 .semantics { contentDescription = backCd },
-                        ) { Text(stringResource(R.string.b_step_back)) }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.b_step_back))
+                        }
                     }
                 },
                 trailing = {
@@ -494,10 +509,19 @@ private fun MetadataEmptyState(
                     FilledTonalButton(
                         onClick = onBack,
                         shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         modifier = Modifier
                             .testTag(TAG_B_STEP_BACK)
                             .semantics { contentDescription = backCd },
-                    ) { Text(stringResource(R.string.b_step_back)) }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.b_step_back))
+                    }
                 },
             )
         }
@@ -536,7 +560,7 @@ private fun VolumeHeader(volume: ComicVolume, onToggleIncluded: (Boolean) -> Uni
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = volume.dirPath,
@@ -550,19 +574,34 @@ private fun VolumeHeader(volume: ComicVolume, onToggleIncluded: (Boolean) -> Uni
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = volume.included,
-                    onCheckedChange = onToggleIncluded,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = pixFoldSurfaceBorder(),
+            ) {
+                Row(
                     modifier = Modifier
-                        .testTag(volumeIncludedTag(volume.id))
-                        .semantics { contentDescription = includeCd },
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                        .fillMaxWidth()
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = volume.included,
+                        onCheckedChange = onToggleIncluded,
+                        modifier = Modifier
+                            .testTag(volumeIncludedTag(volume.id))
+                            .semantics { contentDescription = includeCd },
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
             if (volume.outputExists) {
                 Surface(
@@ -660,17 +699,21 @@ private fun TextFieldRow(
                 enabled = field in volume.overridden,
             )
         }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(R.string.meta_suggestion_prefix, suggestionText),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag(metaSuggestionTag(field)),
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .testTag(metaSuggestionTag(field)),
         )
         if (extraHint != null) {
             Text(
                 text = extraHint,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
             )
         }
     }
@@ -723,6 +766,7 @@ private fun VolumeNumberRow(
                 enabled = MetaField.Volume in volume.overridden,
             )
         }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(
                 R.string.meta_suggestion_prefix,
@@ -734,7 +778,9 @@ private fun VolumeNumberRow(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag(metaSuggestionTag(MetaField.Volume)),
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .testTag(metaSuggestionTag(MetaField.Volume)),
         )
     }
 }
@@ -804,6 +850,7 @@ private fun LanguageRow(
             )
         }
 
+        Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(
                 R.string.meta_suggestion_prefix,
@@ -815,7 +862,9 @@ private fun LanguageRow(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag(metaSuggestionTag(MetaField.Language)),
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .testTag(metaSuggestionTag(MetaField.Language)),
         )
     }
 }

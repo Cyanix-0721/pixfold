@@ -1,5 +1,7 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -113,6 +118,16 @@ fun DialogBlurHost(
     blurRadius: Dp = 12.dp,
     content: @Composable () -> Unit,
 ) {
+    val animatedBlur by animateDpAsState(
+        targetValue = if (controller.hasOpenDialog) blurRadius else 0.dp,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "dialogBlur",
+    )
+    val animatedScrimAlpha by animateFloatAsState(
+        targetValue = if (controller.hasOpenDialog) 0.12f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "dialogScrim",
+    )
     CompositionLocalProvider(LocalDialogBlur provides controller) {
         // ⚠️ **树结构必须恒定**，只能让修饰符变。
         //
@@ -123,11 +138,12 @@ fun DialogBlurHost(
         // 两条既有测试（`AppLanguageTest` 的语言选择、`AppNavigationTest` 的预览重命名）
         // 正是这么红的。
         //
-        // 现在：Box 恒定存在，模糊与压暗通过「修饰符是否为空 / alpha 是否为 0」表达。
+        // 现在：Box 恒定存在，模糊半径与压暗 alpha 走 M3E `fastEffectsSpec()` 平滑过渡；
+        // 归零时不挂 `.blur(...)`，避免无弹窗时的额外离屏开销。
         Box(modifier = modifier.fillMaxSize()) {
             Box(
-                modifier = if (controller.hasOpenDialog) {
-                    Modifier.fillMaxSize().blur(blurRadius)
+                modifier = if (animatedBlur > 0.dp) {
+                    Modifier.fillMaxSize().blur(animatedBlur)
                 } else {
                     Modifier.fillMaxSize()
                 },
@@ -140,10 +156,10 @@ fun DialogBlurHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        if (controller.hasOpenDialog) {
-                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.12f)
+                        if (animatedScrimAlpha > 0f) {
+                            MaterialTheme.colorScheme.scrim.copy(alpha = animatedScrimAlpha)
                         } else {
-                            androidx.compose.ui.graphics.Color.Transparent
+                            Color.Transparent
                         },
                     ),
             )
@@ -280,7 +296,11 @@ fun PixFoldDialogShell(
                     CompositionLocalProvider(
                         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
                     ) {
-                        ProvideTextStyle(MaterialTheme.typography.headlineSmallEmphasized) {
+                        ProvideTextStyle(
+                            MaterialTheme.typography.headlineSmallEmphasized.copy(
+                                lineBreak = LineBreak.Heading,
+                            ),
+                        ) {
                             title()
                         }
                     }
@@ -369,8 +389,12 @@ fun PixFoldDialog(
             {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                        lineBreak = LineBreak.Heading,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = if (heroBadge != null) TextAlign.Center else TextAlign.Unspecified,
+                    modifier = if (heroBadge != null) Modifier.fillMaxWidth() else Modifier,
                 )
             }
         },

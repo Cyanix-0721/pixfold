@@ -2,6 +2,7 @@ package com.cyanix.pixfold.ui.organize
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,14 +11,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,14 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ImageCollection
@@ -43,6 +54,7 @@ import com.cyanix.pixfold.domain.source.groupCollections
 import com.cyanix.pixfold.ui.components.ChipRowTags
 import com.cyanix.pixfold.ui.components.TwoLevelChipRows
 import com.cyanix.pixfold.ui.components.TwoLevelGroup
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
 /** 1 级芯片(series 或单本)的 testTag 生成器 —— 只用于 series,单本沿用 [collectionTag]。 */
 fun groupTag(key: String) = "collection-group-$key"
@@ -59,7 +71,13 @@ const val TAG_COLLECTION_BOOK_ALL = "collection-book-all"
 /** 集合瀑布流底部的可下拉/上拉收起小横条 testTag。 */
 const val TAG_COLLECTION_WATERFALL_HANDLE = "collection-waterfall-handle"
 
-private val WATERFALL_HANDLE_HEIGHT = 24.dp
+/** 集合瀑布流展开态拉手居中横条的 testTag。 */
+const val TAG_COLLECTION_WATERFALL_PILL = "collection-waterfall-pill"
+
+/** 集合瀑布流收起态时展示「当前选中集合」的单行摘要标签 testTag。 */
+const val TAG_COLLECTION_COLLAPSED_LABEL = "collection-collapsed-label"
+
+private val WATERFALL_HANDLE_HEIGHT = 28.dp
 private val WATERFALL_DRAG_THRESHOLD = 16.dp
 
 /**
@@ -113,71 +131,91 @@ fun CollectionChipRows(
         onWaterfallExpandedChange?.invoke(next)
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-        ) {
-            TwoLevelChipRows(
-                groups = groups,
-                activeItemId = activeId,
-                idOf = { it.id },
-                onSelect = onSelect,
-                topTags = ChipRowTags(
-                    selectorTag = TAG_COLLECTION_ROW,
-                    chipTag = ::groupTag,
-                    allEntryTag = TAG_COLLECTION_GROUP_ALL,
-                ),
-                childTags = ChipRowTags(
-                    selectorTag = TAG_COLLECTION_BOOK_ROW,
-                    chipTag = ::collectionTag,
-                    allEntryTag = TAG_COLLECTION_BOOK_ALL,
-                ),
-                singleTopChipTag = ::collectionTag,
-                topChipDescription = { group ->
-                    if (group.isSeries) {
-                        stringResource(R.string.a_series_cd, group.name)
-                    } else {
-                        stringResource(R.string.a_collection_cd, group.name)
-                    }
-                },
-                topChipLabel = { group ->
-                    stringResource(
-                        R.string.a_collection_chip,
-                        group.name,
-                        group.members.sumOf { it.images.size },
-                    )
-                },
-                topAllEntryText = { n -> pluralsAllEntry(n) },
-                childChipDescription = { collection -> stringResource(R.string.a_collection_cd, collection.name) },
-                childChipLabel = { collection ->
-                    stringResource(
-                        R.string.a_collection_chip,
-                        collection.name,
-                        collection.images.size,
-                    )
-                },
-                childAllEntryText = { n -> pluralsAllEntry(n) },
-                modifier = Modifier.fillMaxWidth(),
+    val activeCollection = collections.firstOrNull { it.id == activeId } ?: collections.firstOrNull()
+    val activeDisplayName = activeCollection?.let { c ->
+        if (c.seriesName.isNotEmpty()) "${c.seriesName} / ${c.name}" else c.name
+    }.orEmpty()
+    val activeChipText = activeCollection?.let { c ->
+        stringResource(R.string.a_collection_chip, activeDisplayName, c.images.size)
+    }.orEmpty()
+    val collapsedSummary = stringResource(R.string.a_chips_collapsed_current, activeChipText)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = pixFoldSurfaceBorder(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
+                TwoLevelChipRows(
+                    groups = groups,
+                    activeItemId = activeId,
+                    idOf = { it.id },
+                    onSelect = onSelect,
+                    topTags = ChipRowTags(
+                        selectorTag = TAG_COLLECTION_ROW,
+                        chipTag = ::groupTag,
+                        allEntryTag = TAG_COLLECTION_GROUP_ALL,
+                    ),
+                    childTags = ChipRowTags(
+                        selectorTag = TAG_COLLECTION_BOOK_ROW,
+                        chipTag = ::collectionTag,
+                        allEntryTag = TAG_COLLECTION_BOOK_ALL,
+                    ),
+                    singleTopChipTag = ::collectionTag,
+                    topChipDescription = { group ->
+                        if (group.isSeries) {
+                            stringResource(R.string.a_series_cd, group.name)
+                        } else {
+                            stringResource(R.string.a_collection_cd, group.name)
+                        }
+                    },
+                    topChipLabel = { group ->
+                        stringResource(
+                            R.string.a_collection_chip,
+                            group.name,
+                            group.members.sumOf { it.images.size },
+                        )
+                    },
+                    topAllEntryText = { n -> pluralsAllEntry(n) },
+                    childChipDescription = { collection -> stringResource(R.string.a_collection_cd, collection.name) },
+                    childChipLabel = { collection ->
+                        stringResource(
+                            R.string.a_collection_chip,
+                            collection.name,
+                            collection.images.size,
+                        )
+                    },
+                    childAllEntryText = { n -> pluralsAllEntry(n) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            CollectionWaterfallHandle(
+                expanded = isExpanded,
+                collapsedSummary = collapsedSummary,
+                onExpand = { setExpanded(true) },
+                onCollapse = { setExpanded(false) },
+                onToggle = { setExpanded(!isExpanded) },
             )
         }
-        CollectionWaterfallHandle(
-            expanded = isExpanded,
-            onExpand = { setExpanded(true) },
-            onCollapse = { setExpanded(false) },
-            onToggle = { setExpanded(!isExpanded) },
-        )
     }
 }
 
 /**
  * 集合瀑布流底部的收放拉手横条：上拉或轻点隐藏瀑布流为下方网格/列表腾出显示空间，
- * 下拉或轻点重新展开。
+ * 下拉或轻点重新展开；收起态下展示当前选中集合的单行摘要与旋转箭头，避免失去位置感。
  */
 @Composable
 private fun CollectionWaterfallHandle(
     expanded: Boolean,
+    collapsedSummary: String,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onToggle: () -> Unit,
@@ -188,19 +226,21 @@ private fun CollectionWaterfallHandle(
     val currentOnExpand by rememberUpdatedState(onExpand)
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     var isDragging by remember { mutableStateOf(false) }
-    val pillWidth by animateDpAsState(targetValue = if (isDragging) 52.dp else 40.dp)
-    val cd = stringResource(if (expanded) R.string.a_chips_collapse_cd else R.string.a_chips_expand_cd)
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-        alpha = if (expanded) 0.18f else 0.36f,
+    val pillWidth by animateDpAsState(
+        targetValue = if (isDragging) 48.dp else 36.dp,
+        label = "collection-handle-pill",
     )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "collection-handle-chevron",
+    )
+    val cd = stringResource(if (expanded) R.string.a_chips_collapse_cd else R.string.a_chips_expand_cd)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(trackColor)
-            .height(WATERFALL_HANDLE_HEIGHT)
+            .heightIn(min = if (expanded) WATERFALL_HANDLE_HEIGHT else 48.dp)
             .pointerInput(dragThresholdPx) {
                 var accumulatedDragPx = 0f
                 var toggledThisGesture = false
@@ -244,17 +284,83 @@ private fun CollectionWaterfallHandle(
             .testTag(TAG_COLLECTION_WATERFALL_HANDLE),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .width(pillWidth)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = if (isDragging) 0.72f else 0.42f,
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(WATERFALL_HANDLE_HEIGHT)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .width(pillWidth)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = if (isDragging) 0.72f else 0.42f,
+                            ),
+                        )
+                        .testTag(TAG_COLLECTION_WATERFALL_PILL),
+                )
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_drop_down),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (isDragging) 0.85f else 0.65f,
                     ),
-                ),
-        )
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = collapsedSummary,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {}
+                        .testTag(TAG_COLLECTION_COLLAPSED_LABEL),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(20.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = if (isDragging) 0.72f else 0.42f,
+                                ),
+                            ),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_drop_down),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -117,10 +119,15 @@ fun DragGhost(
             Box(modifier = Modifier.clearAndSetSemantics { }) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = when (style) {
+                        DragGhostStyle.Card -> MaterialTheme.shapes.large
+                        DragGhostStyle.Row -> MaterialTheme.shapes.medium
+                    },
                     elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 ) {
                     when (style) {
                         DragGhostStyle.Card -> Column(modifier = Modifier.fillMaxWidth()) {
@@ -136,7 +143,7 @@ fun DragGhost(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.MiddleEllipsis,
                             )
                         }
 
@@ -146,7 +153,9 @@ fun DragGhost(
                         ) {
                             ItemThumb(
                                 item = item,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(MaterialTheme.shapes.small),
                                 showIndex = false,
                             )
                             Text(
@@ -155,7 +164,7 @@ fun DragGhost(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.MiddleEllipsis,
                             )
                         }
                     }

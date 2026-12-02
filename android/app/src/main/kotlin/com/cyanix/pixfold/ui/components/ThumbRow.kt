@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,11 @@ fun ThumbRow(
             .semantics { contentDescription = item.relPath },
         shape = MaterialTheme.shapes.medium,
         color = pixFoldCardContainerColor(),
-        border = pixFoldSurfaceBorder(),
+        border = if (isPinned) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+        } else {
+            pixFoldSurfaceBorder()
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -70,12 +75,22 @@ fun ThumbRow(
                 if (pageIndex != null) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = if (isPinned) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (isPinned) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
                     ) {
                         Text(
                             text = "$pageIndex",
-                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
@@ -94,7 +109,7 @@ fun ThumbRow(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                     )
                     Text(
                         text = "${item.relPath}  ·  ${item.sizeLabel}",

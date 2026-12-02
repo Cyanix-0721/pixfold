@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,6 +24,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.comic.includedVolumes
 import com.cyanix.pixfold.domain.comic.previewOf
@@ -281,32 +287,69 @@ fun PackPreviewPage(
 
             // ---- ComicInfo.xml 预览 ----
             item(key = "xml") {
-                Column(
+                val colorScheme = MaterialTheme.colorScheme
+                val highlightedXml = remember(preview.xml, colorScheme) {
+                    highlightComicInfoXml(preview.xml, colorScheme)
+                }
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = pixFoldSurfaceBorder(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.pack_xml_title),
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = pixFoldSurfaceBorder(),
-                    ) {
-                        Text(
-                            text = preview.xml,
-                            style = MaterialTheme.typography.bodySmall,
-                            // 等宽字体:XML 的缩进与对齐才有意义
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_code),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.pack_xml_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                border = pixFoldSurfaceBorder(),
+                            ) {
+                                Text(
+                                    text = "UTF-8",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+                        Text(
+                            text = highlightedXml,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                // 等宽字体:XML 的缩进与对齐才有意义
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                                 .testTag(TAG_XML_PREVIEW),
                         )
                     }
@@ -572,10 +615,19 @@ fun PackPreviewPage(
                         FilledTonalButton(
                             onClick = back,
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                             modifier = Modifier
                                 .testTag(TAG_B_STEP_BACK)
                                 .semantics { contentDescription = backCd },
-                        ) { Text(stringResource(R.string.b_step_back)) }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.b_step_back))
+                        }
                     }
                 },
                 trailing = {
@@ -658,25 +710,17 @@ private fun PackHeader(volume: ComicVolume, includedCount: Int, totalCount: Int)
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                PixFoldStatusPill(
+                    text = includedText,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag(TAG_PACK_INCLUDED_COUNT),
-                ) {
-                    Text(
-                        text = includedText,
-                        style = MaterialTheme.typography.labelSmallEmphasized,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                    modifier = Modifier.testTag(TAG_PACK_INCLUDED_COUNT),
+                )
                 PixFoldStatusPill(
                     text = languageText,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -762,10 +806,19 @@ private fun PackEmptyState(
                     FilledTonalButton(
                         onClick = onBack,
                         shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         modifier = Modifier
                             .testTag(TAG_B_STEP_BACK)
                             .semantics { contentDescription = backCd },
-                    ) { Text(stringResource(R.string.b_step_back)) }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.b_step_back))
+                    }
                 },
             )
         }

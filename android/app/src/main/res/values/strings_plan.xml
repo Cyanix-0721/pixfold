@@ -17,6 +17,11 @@
         <item quantity="other">%1$d volumes · %2$d to run</item>
     </plurals>
     <string name="plan_summary_skipped" tools:ignore="PluralsCandidate">\u0020· %1$d skipped</string>
+    <plurals name="plan_image_summary_title">
+        <item quantity="one">%1$d image · %2$d to run</item>
+        <item quantity="other">%1$d images · %2$d to run</item>
+    </plurals>
+    <string name="plan_image_summary_skipped" tools:ignore="PluralsCandidate">\u0020· %1$d skipped</string>
     <string name="plan_no_danger">No dangerous action: source files are kept, nothing is deleted</string>
     <string name="plan_danger_action">Dangerous action: %1$s (needs a separate confirmation before running)</string>
     <string name="plan_will_run">Will run</string>

@@ -1,7 +1,9 @@
 package com.cyanix.pixfold.ui.workspace
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -170,7 +173,18 @@ fun WorkspaceBar(
     }
 
     val isError = state is WorkspaceState.Denied || state is WorkspaceState.Failed
+    val isActive = state is WorkspaceState.Ready || state is WorkspaceState.Idle
     val shape = MaterialTheme.shapes.large
+    val iconBadgeContainer = when {
+        isError -> MaterialTheme.colorScheme.errorContainer
+        isActive -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    }
+    val iconBadgeTint = when {
+        isError -> MaterialTheme.colorScheme.onErrorContainer
+        isActive -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Surface(
         modifier = modifier
@@ -184,7 +198,7 @@ fun WorkspaceBar(
             // 必须合并：不合并时读屏把状态文案与整条可点区念成重复节点。
             .semantics(mergeDescendants = true) {},
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = pixFoldSurfaceBorder(),
     ) {
         Row(
@@ -192,21 +206,25 @@ fun WorkspaceBar(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (state is WorkspaceState.Loading) {
                 WorkspaceLoadingIndicator()
             } else {
-                Icon(
-                    painter = painterResource(R.drawable.ic_folder_open),
-                    contentDescription = null,
-                    tint = if (isError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(iconBadgeContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_folder_open),
+                        contentDescription = null,
+                        tint = iconBadgeTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),

@@ -15,6 +15,10 @@
         <item quantity="other">共 %1$d 卷 · 将执行 %2$d 卷</item>
     </plurals>
     <string name="plan_summary_skipped" tools:ignore="PluralsCandidate">\u0020· 跳过 %1$d 卷</string>
+    <plurals name="plan_image_summary_title">
+        <item quantity="other">共 %1$d 张图片 · 将执行 %2$d 项</item>
+    </plurals>
+    <string name="plan_image_summary_skipped" tools:ignore="PluralsCandidate">\u0020· 跳过 %1$d 项</string>
     <string name="plan_no_danger">无危险动作：源文件保留，不删除任何文件</string>
     <string name="plan_danger_action">危险动作：%1$s（执行前需独立二次确认）</string>
     <string name="plan_will_run">将执行</string>

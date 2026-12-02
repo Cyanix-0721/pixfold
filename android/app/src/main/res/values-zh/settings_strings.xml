@@ -19,7 +19,7 @@
     <string name="settings_color_style">色彩风格</string>
     <string name="settings_color_spec">色彩标准</string>
     <string name="settings_pure_black">深色使用纯黑背景</string>
-    <string name="settings_pure_black_desc">OLED 更省电；层级改由边框表达</string>
+    <string name="settings_pure_black_desc">OLED 更省电；边框勾勒层级</string>
     <string name="settings_section_language">语言</string>
     <string name="settings_language">语言</string>
     <string name="settings_section_behavior">行为</string>
@@ -32,6 +32,7 @@
     <string name="settings_release_desc">查看最新版本</string>
     <string name="settings_author">作者</string>
     <string name="settings_licenses">开源许可</string>
+    <string name="settings_licenses_desc">第三方组件与许可声明</string>
     <string name="settings_reset">恢复默认设置</string>
     <string name="settings_reset_title">恢复默认设置？</string>
     <string name="settings_reset_body">所有外观、语言与行为设置将回到初始值。</string>
@@ -43,6 +44,9 @@
     <string name="licenses_thanks">本应用使用了以下开源组件，特此致谢。</string>
     <string name="licenses_own">本项目</string>
     <string name="licenses_third_party">第三方组件</string>
+    <plurals name="licenses_third_party_count">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
     <!-- 枚举取值文案(中文) -->
     <string name="accent_default">靛蓝</string>
     <string name="accent_blue">蓝</string>

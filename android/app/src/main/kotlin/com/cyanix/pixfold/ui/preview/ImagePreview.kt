@@ -1,5 +1,15 @@
 package com.cyanix.pixfold.ui.preview
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -9,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,11 +38,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -55,11 +67,13 @@ import com.cyanix.pixfold.ui.components.ItemThumb
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.LocalThumbnailSource
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
+import kotlinx.coroutines.launch
 
 const val TAG_PREVIEW = "preview-root"
 const val TAG_PREVIEW_IMAGE = "preview-image"
 const val TAG_PREVIEW_PAGE_LABEL = "preview-page-label"
 const val TAG_PREVIEW_TOOLBAR = "preview-floating-toolbar"
+const val TAG_PREVIEW_ZOOM_RESET = "preview-zoom-reset"
 const val TAG_PREVIEW_NEXT = "preview-next"
 const val TAG_PREVIEW_PREV = "preview-prev"
 const val TAG_PREVIEW_CLOSE = "preview-close"
@@ -81,6 +95,9 @@ fun zoomAmount(scale: Float): String = String.format(java.util.Locale.ROOT, "%.2
 
 /** 双击放大的目标倍率。 */
 private const val DOUBLE_TAP_SCALE = 2f
+
+/** 超过该倍率时切换为可点击的缩放复位胶囊，否则显示手势提示胶囊。 */
+private const val ZOOM_PILL_THRESHOLD = 1.05f
 
 /**
  * 预览解码尺寸相对显示尺寸的倍数（至少覆盖双击放大）。
@@ -143,26 +160,52 @@ fun ImagePreview(
 
     // 页码与缩放/平移状态分离并 keyed on `items.size`（P1 #8）：
     // - `items.size` 变化（工作区实时刷新增删图片）时重算页数上限，防止 `count` 过期；
-    // - 缩放与平移只在 draw-phase `graphicsLayer { ... }` 与 `semantics { ... }` 读取，
-    //   双指缩放、双击放大与拖拽平移期间零组合 phase 重组。
+    // - 缩放与平移只在 draw-phase `graphicsLayer { ... }`、`semantics { ... }` 与隔离的叶子胶囊中读取，
+    //   双指缩放、双击弹性放大与拖拽平移期间 ImagePreview / ImagePreviewContent 零组合 phase 重组。
     var pageIndex by remember(items.size) {
         mutableIntStateOf(initialIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
     }
-    var viewScale by remember(items.size) { mutableFloatStateOf(MIN_SCALE) }
-    var viewOffsetX by remember(items.size) { mutableFloatStateOf(0f) }
-    var viewOffsetY by remember(items.size) { mutableFloatStateOf(0f) }
+    var chromeVisible by remember { mutableStateOf(true) }
+    val scaleAnim = remember(items.size) { Animatable(MIN_SCALE) }
+    val offsetXAnim = remember(items.size) { Animatable(0f) }
+    val offsetYAnim = remember(items.size) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val zoomSpring = remember {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+            visibilityThreshold = 0.001f,
+        )
+    }
+    val scaleProvider = remember(scaleAnim) { { scaleAnim.value } }
+
     fun currentPreviewState(): PreviewState = PreviewState(
         index = pageIndex,
         count = items.size,
-        scale = viewScale,
-        offsetX = viewOffsetX,
-        offsetY = viewOffsetY,
+        scale = scaleAnim.value,
+        offsetX = offsetXAnim.value,
+        offsetY = offsetYAnim.value,
     )
-    fun applyPreviewState(next: PreviewState) {
+
+    fun snapViewTo(scale: Float, offsetX: Float, offsetY: Float) {
+        scope.launch {
+            scaleAnim.snapTo(scale)
+            offsetXAnim.snapTo(offsetX)
+            offsetYAnim.snapTo(offsetY)
+        }
+    }
+
+    fun animateViewTo(scale: Float, offsetX: Float = 0f, offsetY: Float = 0f) {
+        scope.launch {
+            launch { scaleAnim.animateTo(scale, zoomSpring) }
+            launch { offsetXAnim.animateTo(offsetX, zoomSpring) }
+            launch { offsetYAnim.animateTo(offsetY, zoomSpring) }
+        }
+    }
+
+    fun switchPage(next: PreviewState) {
         pageIndex = next.index
-        viewScale = next.scale
-        viewOffsetX = next.offsetX
-        viewOffsetY = next.offsetY
+        snapViewTo(MIN_SCALE, 0f, 0f)
     }
 
     val safeIndex = pageIndex.coerceIn(0, items.size - 1)
@@ -210,13 +253,13 @@ fun ImagePreview(
                 .fillMaxSize()
                 .testTag(TAG_PREVIEW_IMAGE)
                 .graphicsLayer {
-                    scaleX = viewScale
-                    scaleY = viewScale
-                    translationX = viewOffsetX
-                    translationY = viewOffsetY
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                    translationX = offsetXAnim.value
+                    translationY = offsetYAnim.value
                 }
                 .semantics {
-                    stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(viewScale))
+                    stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scaleAnim.value))
                     contentDescription = imageCd
                 }
                 .pointerInput(items.size) {
@@ -226,176 +269,187 @@ fun ImagePreview(
                         if (next.scale > MIN_SCALE && (pan.x != 0f || pan.y != 0f)) {
                             next = next.panned(pan.x, pan.y)
                         }
-                        applyPreviewState(next)
+                        snapViewTo(next.scale, next.offsetX, next.offsetY)
                     }
                 }
                 .pointerInput(items.size) {
                     detectTapGestures(
+                        onTap = { chromeVisible = !chromeVisible },
                         onDoubleTap = {
-                            val currentState = currentPreviewState()
-                            val next = if (currentState.scale > MIN_SCALE) {
-                                currentState.resetZoom()
+                            if (scaleAnim.value > MIN_SCALE) {
+                                animateViewTo(MIN_SCALE, 0f, 0f)
                             } else {
-                                currentState.copy(scale = DOUBLE_TAP_SCALE)
+                                animateViewTo(DOUBLE_TAP_SCALE, 0f, 0f)
                             }
-                            applyPreviewState(next)
                         },
                     )
                 },
         )
 
-        // 顶部:干净的半透明文件名胶囊 + M3E 形变 tonal 关闭按钮
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // 顶部:干净的半透明文件名胶囊 + M3E 形变 tonal 关闭按钮 + 改名反馈（单击图片可沉浸收起）
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = pixFoldSurfaceBorder(),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                Text(
-                    text = current.fileName,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-            FilledTonalIconButton(
-                onClick = onClose,
-                shapes = IconButtonDefaults.shapes(),
+            Column(
                 modifier = Modifier
-                    .padding(start = 8.dp)
-                    .size(48.dp)
-                    .testTag(TAG_PREVIEW_CLOSE)
-                    .semantics { contentDescription = closeCd },
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_close),
-                    contentDescription = null,
-                )
-            }
-        }
-
-        // 改名反馈(仅有覆盖时出现):让"改完了没"这件事在界面上可见。
-        // 不加提示的话,保存后画面毫无变化 —— 用户无从确认,UI 层也无从断言。
-        if (rename != null && rename.isRenamed(current)) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = 68.dp, start = 16.dp, end = 16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.preview_renamed, rename.finalNameOf(current)),
-                    style = MaterialTheme.typography.labelMediumEmphasized,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag(TAG_PREVIEW_RENAMED),
-                )
-            }
-        }
-
-        // 底部:缩放提示 + M3E HorizontalFloatingToolbar（上一页 / 页码胶囊 / 重命名 / 下一页）
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f),
-            ) {
-                Text(
-                    text = stringResource(R.string.preview_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
-            HorizontalFloatingToolbar(
-                expanded = true,
-                colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-                modifier = Modifier.testTag(TAG_PREVIEW_TOOLBAR),
-            ) {
-                IconButton(
-                    onClick = { applyPreviewState(currentPreviewState().previous()) },
-                    shapes = IconButtonDefaults.shapes(),
-                    enabled = hasPrevious,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag(TAG_PREVIEW_PREV)
-                        .semantics { contentDescription = prevCd },
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_left),
-                        contentDescription = null,
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                ) {
-                    Text(
-                        text = pageLabel,
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .semantics(mergeDescendants = true) {}
-                            .testTag(TAG_PREVIEW_PAGE_LABEL),
-                    )
-                }
-                // 改名入口(用户 2026-09-25 裁决):只在传了 `rename` 时出现。
-                // 这一层刻意不自己判断"能不能改名" —— 由调用方传入与否表达,
-                // 否则本页会有第二种"是否可改名"的真相。
-                if (rename != null) {
-                    IconButton(
-                        onClick = { renameOpen = true },
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = pixFoldSurfaceBorder(),
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        Text(
+                            text = current.fileName,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = onClose,
                         shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier
+                            .padding(start = 8.dp)
                             .size(48.dp)
-                            .testTag(TAG_PREVIEW_RENAME)
-                            .semantics { contentDescription = renameCd },
+                            .testTag(TAG_PREVIEW_CLOSE)
+                            .semantics { contentDescription = closeCd },
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_edit_note),
+                            painter = painterResource(R.drawable.ic_close),
                             contentDescription = null,
                         )
                     }
                 }
-                IconButton(
-                    onClick = { applyPreviewState(currentPreviewState().next()) },
-                    shapes = IconButtonDefaults.shapes(),
-                    enabled = hasNext,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag(TAG_PREVIEW_NEXT)
-                        .semantics { contentDescription = nextCd },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
+
+                // 改名反馈(仅有覆盖时出现):让"改完了没"这件事在界面上可见。
+                // 不加提示的话,保存后画面毫无变化 —— 用户无从确认,UI 层也无从断言。
+                if (rename != null && rename.isRenamed(current)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preview_renamed, rename.finalNameOf(current)),
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag(TAG_PREVIEW_RENAMED),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 底部:缩放提示 / 复位胶囊 + M3E HorizontalFloatingToolbar（上一页 / 页码胶囊 / 重命名 / 下一页）
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    PreviewGestureHintPill(scaleProvider = scaleProvider)
+                    PreviewZoomResetPill(
+                        scaleProvider = scaleProvider,
+                        onReset = { animateViewTo(MIN_SCALE, 0f, 0f) },
                     )
+                }
+                HorizontalFloatingToolbar(
+                    expanded = true,
+                    colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                    modifier = Modifier.testTag(TAG_PREVIEW_TOOLBAR),
+                ) {
+                    IconButton(
+                        onClick = { switchPage(currentPreviewState().previous()) },
+                        shapes = IconButtonDefaults.shapes(),
+                        enabled = hasPrevious,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag(TAG_PREVIEW_PREV)
+                            .semantics { contentDescription = prevCd },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = null,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = pageLabel,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .semantics(mergeDescendants = true) {}
+                                .testTag(TAG_PREVIEW_PAGE_LABEL),
+                        )
+                    }
+                    // 改名入口(用户 2026-09-25 裁决):只在传了 `rename` 时出现。
+                    // 这一层刻意不自己判断"能不能改名" —— 由调用方传入与否表达,
+                    // 否则本页会有第二种"是否可改名"的真相。
+                    if (rename != null) {
+                        IconButton(
+                            onClick = { renameOpen = true },
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag(TAG_PREVIEW_RENAME)
+                                .semantics { contentDescription = renameCd },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_edit_note),
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { switchPage(currentPreviewState().next()) },
+                        shapes = IconButtonDefaults.shapes(),
+                        enabled = hasNext,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag(TAG_PREVIEW_NEXT)
+                            .semantics { contentDescription = nextCd },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_right),
+                            contentDescription = null,
+                        )
+                    }
                 }
             }
         }
@@ -415,6 +469,89 @@ fun ImagePreview(
                 },
                 onDismiss = { renameOpen = false },
             )
+        }
+    }
+}
+
+/**
+ * 隔离的手势提示胶囊：仅在缩放 `<= 1.05×` 时显示，读取 [scaleProvider] 仅限本叶子作用域，
+ * 不触发外层 [ImagePreview] / `ImagePreviewContent` 重组。
+ */
+@Composable
+private fun PreviewGestureHintPill(
+    scaleProvider: () -> Float,
+) {
+    val visible by remember(scaleProvider) {
+        derivedStateOf { scaleProvider() <= ZOOM_PILL_THRESHOLD }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f),
+        ) {
+            Text(
+                text = stringResource(R.string.preview_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 隔离的缩放复位胶囊：仅在缩放 `> 1.05×` 时出现，显示当前倍率（如 `2.0×`）并满足 `>= 48dp` 触控区，
+ * 点击后平滑复位回 `1×` 与居中偏移，不触发外层 [ImagePreview] / `ImagePreviewContent` 重组。
+ */
+@Composable
+private fun PreviewZoomResetPill(
+    scaleProvider: () -> Float,
+    onReset: () -> Unit,
+) {
+    val scale = scaleProvider()
+    val visible = scale > ZOOM_PILL_THRESHOLD
+    val lastZoomLabel = remember { arrayOf("2.0×") }
+    if (visible) {
+        lastZoomLabel[0] = String.format(java.util.Locale.ROOT, "%.1f×", scale)
+    }
+    val resetCd = stringResource(R.string.preview_zoom_reset_cd)
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + scaleIn(initialScale = 0.88f),
+        exit = fadeOut() + scaleOut(targetScale = 0.88f),
+    ) {
+        Surface(
+            onClick = onReset,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            border = pixFoldSurfaceBorder(),
+            modifier = Modifier
+                .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
+                .testTag(TAG_PREVIEW_ZOOM_RESET)
+                .semantics { contentDescription = resetCd },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_restart_alt),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = lastZoomLabel[0],
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

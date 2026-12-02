@@ -34,6 +34,7 @@ import com.cyanix.pixfold.ui.components.PixFoldSectionCard
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.text.textOf
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
 const val TAG_RULE_LEVEL_PREFIX = "rule-level-"
 const val TAG_RULE_ADD = "rule-add"
@@ -109,10 +110,13 @@ fun SortRuleEditor(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = pluralStringResource(R.plurals.a_sort_levels, draft.size, draft.size, SortRule.MAX_LEVELS),
                         style = MaterialTheme.typography.titleSmallEmphasized,
@@ -149,85 +153,97 @@ fun SortRuleEditor(
                         colors = levelColors,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        // 2026-09-25 真机实测缺陷:原为 `Row + horizontalScroll`。改 FlowRow 自动换行:
-                        // 字段再多也只是增高,不会有芯片不可达。
-                        FlowRow(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            PixFoldStatusPill(
-                                text = stringResource(R.string.a_sort_level, index + 1),
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            SortField.entries.forEach { field ->
-                                val selected = key.field == field
-                                // 字段名与方向都要进 semantics{},故先在组合上下文里解析成局部变量
-                                val fieldLabel = textOf(field.textKey)
-                                val direction = if (key.ascending) ascendingLabel else descendingLabel
-                                val levelCd = if (selected) {
-                                    stringResource(R.string.a_sort_level_cd, index + 1, fieldLabel, direction)
-                                } else {
-                                    stringResource(R.string.a_sort_level_cd_bare, index + 1, fieldLabel)
-                                }
-
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        emit(draft.toMutableList().also {
-                                            it[index] = if (selected) {
-                                                // 再次点击已选中字段 -> 只翻转方向,不换字段
-                                                key.copy(ascending = !key.ascending)
-                                            } else {
-                                                // 换字段 -> 回到默认升序
-                                                SortKey(field, true)
-                                            }
-                                        })
-                                    },
-                                    label = { Text(fieldLabel) },
-                                    // 方向三角只挂在**选中**字段之后(用户指定)
-                                    trailingIcon = if (selected) {
-                                        {
-                                            Icon(
-                                                painter = painterResource(
-                                                    if (key.ascending) {
-                                                        R.drawable.ic_arrow_drop_up
-                                                    } else {
-                                                        R.drawable.ic_arrow_drop_down
-                                                    },
-                                                ),
-                                                contentDescription = null, // 方向由下方 semantics 统一播报
-                                                modifier = Modifier
-                                                    // 18dp + 资源内图形已放大 1.6 倍(见 drawable 注释)
-                                                    // -> 实际三角约 12x6dp,比初版(~6.7dp 宽)大约 1.8 倍,
-                                                    // 清晰可辨但不与字段名抢视觉重心。
-                                                    .size(18.dp)
-                                                    .testTag(directionTag(index, field)),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    modifier = Modifier
-                                        .testTag(fieldTag(index, field))
-                                        .semantics {
-                                            contentDescription = levelCd
-                                        },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PixFoldStatusPill(
+                                    text = stringResource(R.string.a_sort_level, index + 1),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    border = pixFoldSurfaceBorder(),
                                 )
+                                // 删除该级(至少保留 1 级)
+                                TextButton(
+                                    onClick = { emit(draft.toMutableList().also { it.removeAt(index) }) },
+                                    shapes = ButtonDefaults.shapes(),
+                                    enabled = draft.size > 1,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .testTag(ruleRemoveTag(index))
+                                        .semantics { contentDescription = removeCd },
+                                ) { Text(stringResource(R.string.a_sort_remove)) }
                             }
 
-                            // 删除该级(至少保留 1 级)
-                            TextButton(
-                                onClick = { emit(draft.toMutableList().also { it.removeAt(index) }) },
-                                shapes = ButtonDefaults.shapes(),
-                                enabled = draft.size > 1,
-                                modifier = Modifier
-                                    .testTag(ruleRemoveTag(index))
-                                    .semantics { contentDescription = removeCd },
-                            ) { Text(stringResource(R.string.a_sort_remove)) }
+                            // 2026-09-25 真机实测缺陷:原为 `Row + horizontalScroll`。改 FlowRow 自动换行:
+                            // 字段再多也只是增高,不会有芯片不可达。
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SortField.entries.forEach { field ->
+                                    val selected = key.field == field
+                                    // 字段名与方向都要进 semantics{},故先在组合上下文里解析成局部变量
+                                    val fieldLabel = textOf(field.textKey)
+                                    val direction = if (key.ascending) ascendingLabel else descendingLabel
+                                    val levelCd = if (selected) {
+                                        stringResource(R.string.a_sort_level_cd, index + 1, fieldLabel, direction)
+                                    } else {
+                                        stringResource(R.string.a_sort_level_cd_bare, index + 1, fieldLabel)
+                                    }
+
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            emit(draft.toMutableList().also {
+                                                it[index] = if (selected) {
+                                                    // 再次点击已选中字段 -> 只翻转方向,不换字段
+                                                    key.copy(ascending = !key.ascending)
+                                                } else {
+                                                    // 换字段 -> 回到默认升序
+                                                    SortKey(field, true)
+                                                }
+                                            })
+                                        },
+                                        label = { Text(fieldLabel) },
+                                        // 方向三角只挂在**选中**字段之后(用户指定)
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    painter = painterResource(
+                                                        if (key.ascending) {
+                                                            R.drawable.ic_arrow_drop_up
+                                                        } else {
+                                                            R.drawable.ic_arrow_drop_down
+                                                        },
+                                                    ),
+                                                    contentDescription = null, // 方向由下方 semantics 统一播报
+                                                    modifier = Modifier
+                                                        // 18dp + 资源内图形已放大 1.6 倍(见 drawable 注释)
+                                                        // -> 实际三角约 12x6dp,比初版(~6.7dp 宽)大约 1.8 倍,
+                                                        // 清晰可辨但不与字段名抢视觉重心。
+                                                        .size(18.dp)
+                                                        .testTag(directionTag(index, field)),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .testTag(fieldTag(index, field))
+                                            .semantics {
+                                                contentDescription = levelCd
+                                            },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

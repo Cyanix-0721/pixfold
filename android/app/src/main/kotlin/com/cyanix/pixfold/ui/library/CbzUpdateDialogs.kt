@@ -6,14 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -35,8 +40,10 @@ import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
 import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.text.TextKey
 import com.cyanix.pixfold.ui.components.PixFoldAlertDialog
+import com.cyanix.pixfold.ui.components.PixFoldDialogShell
 import com.cyanix.pixfold.ui.components.PixFoldShapeBadge
 import com.cyanix.pixfold.ui.text.textOf
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
 /** 确认框（工作流 C 唯一不可逆告知点）。 */
 const val TAG_UPDATE_CONFIRM_DIALOG = "update-confirm-dialog"
@@ -130,17 +137,36 @@ fun CbzUpdateConfirmDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = volumeName,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                )
-                Text(
-                    text = textOf(TextKey.UpdateMetaSizeWarning, sizeText),
-                    modifier = Modifier.testTag(TAG_UPDATE_CONFIRM_SIZE),
-                )
-                if (entryCount != null) {
-                    Text(textOf(TextKey.UpdateMetaEntrySummary, entryCount))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = pixFoldSurfaceBorder(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = volumeName,
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = textOf(TextKey.UpdateMetaSizeWarning, sizeText),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(TAG_UPDATE_CONFIRM_SIZE),
+                    )
+                    if (entryCount != null) {
+                        Text(
+                            text = textOf(TextKey.UpdateMetaEntrySummary, entryCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         },
@@ -233,71 +259,89 @@ fun CbzUpdateProgressDialog(
         Stroke(width = with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
     }
 
-    PixFoldAlertDialog(
+    PixFoldDialogShell(
         // 模态：点外面不关。中途关掉的话用户看不见还剩多少，而任务还在写。
         onDismissRequest = {},
-        modifier = modifier.testTag(TAG_UPDATE_PROGRESS_DIALOG),
+        modifier = modifier,
+        tag = TAG_UPDATE_PROGRESS_DIALOG,
         dismissOnOutside = false,
         title = {
             Text(
                 text = stringResource(
                     if (cancelling) R.string.update_meta_cancelling else R.string.update_meta_progress_title,
                 ),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
             )
         },
-        text = {
-            Column(
-                // fillMaxWidth 是居中生效的前提（与 PackProgressDialog 同一个坑）。
+        buttons = {
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                contentAlignment = Alignment.Center,
             ) {
-                if (total > 0) {
-                    Box(contentAlignment = Alignment.Center) {
-                        CircularWavyProgressIndicator(
-                            progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .size(88.dp)
-                                .testTag(TAG_UPDATE_PROGRESS_WAVY),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            stroke = stroke,
-                            trackStroke = trackStroke,
-                            wavelength = 16.dp,
-                        )
-                        Text(
-                            text = stringResource(R.string.pack_progress_volumes, done, total),
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                } else {
-                    // 条目数未知：不确定态 M3E ContainedLoadingIndicator，不叠字遮住形变几何。
-                    CbzUpdateIndeterminateIndicator()
-                    Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = { confirming = true },
+                    shapes = ButtonDefaults.shapes(),
+                    enabled = !cancelling,
+                    modifier = Modifier
+                        .widthIn(min = 120.dp)
+                        .testTag(TAG_UPDATE_CANCEL),
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        },
+    ) {
+        Column(
+            // fillMaxWidth 是居中生效的前提（与 PackProgressDialog 同一个坑）。
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (total > 0) {
+                Box(contentAlignment = Alignment.Center) {
+                    CircularWavyProgressIndicator(
+                        progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .size(88.dp)
+                            .testTag(TAG_UPDATE_PROGRESS_WAVY),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        stroke = stroke,
+                        trackStroke = trackStroke,
+                        wavelength = 16.dp,
+                    )
                     Text(
-                        text = done.toString(),
-                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        text = stringResource(R.string.pack_progress_volumes, done, total),
+                        style = MaterialTheme.typography.titleSmallEmphasized.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Spacer(Modifier.height(16.dp))
+            } else {
+                // 条目数未知：不确定态 M3E ContainedLoadingIndicator，不叠字遮住形变几何。
+                CbzUpdateIndeterminateIndicator()
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = volumeName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    text = done.toString(),
+                    style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { confirming = true },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.testTag(TAG_UPDATE_CANCEL),
-                enabled = !cancelling,
-            ) { Text(stringResource(R.string.common_cancel)) }
-        },
-    )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = volumeName,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -341,11 +385,14 @@ fun CbzUpdateResultDialog(
     PixFoldAlertDialog(
         onDismissRequest = onDone,
         modifier = modifier.testTag(TAG_UPDATE_RESULT_DIALOG),
+        heroBadge = { CbzUpdateResultHeroBadge(ok = ok) },
         title = {
             Text(
-                stringResource(
+                text = stringResource(
                     if (ok) R.string.update_meta_done_title else R.string.update_meta_fail_title,
                 ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         text = { Text(body, modifier = Modifier.testTag(TAG_UPDATE_RESULT_BODY)) },
@@ -360,5 +407,26 @@ fun CbzUpdateResultDialog(
                 Text(textOf(if (ok) TextKey.GeneralDone else TextKey.GeneralClose))
             }
         },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CbzUpdateResultHeroBadge(ok: Boolean) {
+    PixFoldShapeBadge(
+        polygon = if (ok) MaterialShapes.Cookie9Sided else MaterialShapes.SoftBurst,
+        containerColor = if (ok) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.errorContainer
+        },
+        contentColor = if (ok) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onErrorContainer
+        },
+        iconRes = if (ok) R.drawable.ic_check else R.drawable.ic_warning_triangle,
+        size = 56.dp,
+        iconSize = 28.dp,
     )
 }
