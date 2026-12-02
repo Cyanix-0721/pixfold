@@ -231,7 +231,7 @@ fun SchemeEditor(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .testTag(TAG_SCHEME_EDITOR),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -553,7 +553,7 @@ private fun ComponentRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // 第一行:序号 + 启用 + 类型 + 删除
@@ -596,11 +596,10 @@ private fun ComponentRow(
                 }
             }
 
-            // 第二行:分隔符 + 大小写 + 上下移动（权重自适应 361dp @ 1.3x 不溢出）
+            // 第二行:分隔符 + 大小写 + 上下移动（按内容宽度配比，361dp @ 1.0x 下空态「分隔符」与「保持原样」均不截断，1.3x 不溢出）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OutlinedTextField(
                     value = component.separatorBefore,
@@ -610,15 +609,17 @@ private fun ComponentRow(
                     label = { Text(sepLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.72f)
                         .testTag(compSepTag(index)),
                 )
+
+                Spacer(Modifier.size(4.dp))
 
                 CaseField(
                     value = component.casePolicy,
                     index = index,
                     onValue = { p -> onChange(updateComponent(state, index) { it.copy(casePolicy = p) }) },
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.weight(1.28f),
                 )
 
                 // 顺序可调:均为 ≥48dp 触控目标(IconButton 默认 48dp)

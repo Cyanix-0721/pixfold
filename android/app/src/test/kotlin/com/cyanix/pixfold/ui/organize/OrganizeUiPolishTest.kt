@@ -12,7 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -331,6 +333,102 @@ class OrganizeUiPolishTest {
     }
 
     // ================= 5. SchemeEditor 361dp 不溢出 + ProposalTable 48dp 紧凑恢复按钮 =================
+
+    @Test
+    fun `schemeEditor row 2 gives CaseField enough room so 保持原样 does not clip at 361dp in zh-rCN`() {
+        val collections = MockData.workspaceA.collections
+        val trip = collections.first { it.id == "trip" }
+
+        rule.setContent {
+            PixFoldNativeTestHost(fontScale = 1.0f) {
+                NamingPage(
+                    collection = trip,
+                    order = pageOrderOf(trip.images),
+                    collections = collections,
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    onBack = {},
+                    onNext = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SCHEME_TOGGLE).performClick()
+        rule.waitForIdle()
+
+        val sepNode = rule.onNodeWithTag(compSepTag(0))
+        val caseNode = rule.onNodeWithTag("scheme-comp-case-0")
+        sepNode.assertIsDisplayed()
+        caseNode.assertIsDisplayed()
+
+        val sepBounds = sepNode.getUnclippedBoundsInRoot()
+        val caseBounds = caseNode.getUnclippedBoundsInRoot()
+        val sepWidthDp = (sepBounds.right - sepBounds.left).value
+        val caseWidthDp = (caseBounds.right - caseBounds.left).value
+        assertTrue(
+            sepWidthDp >= 72f,
+            "分隔符输入框(compSepTag(0)) 在 361dp 下应 >= 72dp 以完整显示「分隔符」标签，实测 ${sepWidthDp}dp",
+        )
+        assertTrue(
+            caseWidthDp >= 134f,
+            "CaseField(scheme-comp-case-0) 在 361dp 下应 >= 134dp 以完整显示「保持原样」+ 下拉箭头，实测 ${caseWidthDp}dp（分隔符宽 ${sepWidthDp}dp）",
+        )
+        assertTrue(
+            caseWidthDp > sepWidthDp * 1.65f,
+            "行 2 权重应偏向 CaseField 而非均分给分隔符（case=${caseWidthDp}dp vs sep=${sepWidthDp}dp）",
+        )
+
+        val sepLayouts = mutableListOf<TextLayoutResult>()
+        sepNode.fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(sepLayouts)
+        val sepLabelLayout = sepLayouts.firstOrNull { it.layoutInput.text.text == "分隔符" }
+            ?: run {
+                val list = mutableListOf<TextLayoutResult>()
+                rule.onNode(
+                    hasText("分隔符") and hasAnyAncestor(hasTestTag(compSepTag(0))),
+                    useUnmergedTree = true,
+                ).fetchSemanticsNode()
+                    .config[SemanticsActions.GetTextLayoutResult]
+                    .action
+                    ?.invoke(list)
+                list.firstOrNull()
+            }
+        assertTrue(sepLabelLayout != null, "应能读取分隔符字段的「分隔符」标签排版结果")
+        assertFalse(
+            sepLabelLayout.isLineEllipsized(0),
+            "361dp @ 1.0x 下「分隔符」标签不应被省略（sepWidth=${sepWidthDp}dp, box=${sepLabelLayout.size.width}px, lineRight=${sepLabelLayout.getLineRight(0)}px）",
+        )
+        assertEquals(
+            "分隔符".length,
+            sepLabelLayout.getLineEnd(0),
+            "361dp @ 1.0x 下「分隔符」全部 3 字应完整排在首行（sepWidth=${sepWidthDp}dp）",
+        )
+        assertTrue(
+            sepLabelLayout.getLineRight(0) <= sepLabelLayout.size.width + 0.5f,
+            "361dp @ 1.0x 下「分隔符」绘制右边界(${sepLabelLayout.getLineRight(0)}px)不应超出标签盒宽(${sepLabelLayout.size.width}px)",
+        )
+
+        val caseLayouts = mutableListOf<TextLayoutResult>()
+        caseNode.fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(caseLayouts)
+        val valueLayout = caseLayouts.firstOrNull { it.layoutInput.text.text == "保持原样" }
+            ?: caseLayouts.lastOrNull()
+        assertTrue(valueLayout != null, "应能读取 CaseField 的文本排版结果")
+        assertFalse(
+            valueLayout.didOverflowWidth || valueLayout.isLineEllipsized(0),
+            "361dp @ 1.0x 下 CaseField「保持原样」不应水平裁切（text=\"${valueLayout.layoutInput.text.text}\", box=${valueLayout.size.width}px, lineRight=${valueLayout.getLineRight(0)}px）",
+        )
+        assertTrue(
+            valueLayout.getLineRight(0) <= valueLayout.size.width + 0.5f,
+            "361dp @ 1.0x 下 CaseField「保持原样」绘制右边界(${valueLayout.getLineRight(0)}px)不应超出文本槽宽(${valueLayout.size.width}px)",
+        )
+        assertAllNodesFitViewport(rule)
+        assertAccessibleTargets(rule)
+    }
 
     @Test
     fun `expanded SchemeEditor and ProposalTable fit 361dp at 1_3x in zh-rCN with 48dp targets`() {
