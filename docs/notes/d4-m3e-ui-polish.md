@@ -20,7 +20,7 @@
 | 形变按钮与图标按钮 | `Button` / `FilledTonalButton` / `OutlinedButton` / `TextButton`（`shapes = ButtonDefaults.shapes()`）；`IconButton` / `FilledTonalIconButton` / `FilledTonalIconToggleButton`（`shapes = IconButtonDefaults.shapes()` / `toggleableShapes()`） | 无需 `@OptIn` | 危险动作继续走 `dangerActionButtonColors()` / `dangerOutlineButtonColors()` + `dangerOutlineBorder()`，深浅与纯黑下维持暗红明度 `< 0.25` 与视觉重量三级区分 |
 | 连接式切换按钮组 | `FilledTonalToggleButton`、`FilledTonalToggleButtonDefaults`、`ButtonGroupDefaults.ConnectedSpaceBetween`、`connectedLeading/Middle/TrailingButtonShapes()` | 无需 `@OptIn` | 固定 2–3 项（主题模式 / 网格列表切换 / 全部-仅问题筛选）使用 `Row(spacedBy(ConnectedSpaceBetween))` 而非溢出折叠 `ButtonGroup`，在 `361dp × 1.3×` 字号下零裁切、高度 `>= 48.dp`，纯黑未选中态补 `1.dp` 描边 |
 | 浮动工具栏 | `HorizontalFloatingToolbar`、`FloatingToolbarDefaults.vibrantFloatingToolbarColors()` | 无需 `@OptIn` | 用于 `ImagePreview` 底部翻页/页码/重命名控制条；内置语义合并，内部 `TAG_PREVIEW_PAGE_LABEL` 显式加 `.semantics(mergeDescendants = true) {}` 保住既有文本断言，所有图标按钮 `48.dp` 触控目标 |
-| 强调排版与扩展圆角 | `MaterialTheme.typography.*Emphasized`、`MaterialTheme.shapes.largeIncreased`（20dp）/`extraLarge`（28dp） | 无需 `@OptIn` | 全仓零硬编码 `RoundedCornerShape(...)`；注：`material3 1.5.0-rc01` 默认 `Typography()` 构造中 `*Emphasized` 默认继承常规字重（`TypeScaleTokens.LabelLargeEmphasizedWeight` 为 `Bold` 须自定义 `Typography` 才激活），组件层统一绑定语义角色以便后续主题排版演进零改动生效 |
+| 强调排版与扩展圆角 | `MaterialTheme.typography.*Emphasized`、`MaterialTheme.shapes.largeIncreased`（20dp）/`extraLarge`（28dp） | 无需 `@OptIn` | 全仓零硬编码 `RoundedCornerShape(...)`；`material3 1.5.0-rc01` 默认 `Typography()` 中 `*Emphasized` 继承基线字重，`d4/ui-polish-m3e` 第二轮已在 `Theme.kt` 落地 `PixFoldTypography` 为全部 15 个 `*Emphasized` 角色赋予真实 SemiBold/Medium 层级与强调标题 `LineBreak.Heading`，并传入 `MaterialExpressiveTheme` 全局生效 |
 
 ---
 
@@ -45,18 +45,18 @@
 
 ---
 
-## 4. Roborazzi 视觉回归黄金图矩阵（共 27 张）
+## 4. Roborazzi 视觉回归黄金图矩阵（共 30 张）
 
 统一采用真机 PJX110 几何与中文限定符（`zh-rCN-w361dp-h794dp-560dpi`、`@GraphicsMode(NATIVE)`、`changeThreshold = 0.01f`），全部存放于 `android/app/src/test/snapshots/`：
 
 | 分类 | 黄金图文件（`src/test/snapshots/*.png`） | 覆盖重点 | 引入/更新切片 |
 | --- | --- | --- | --- |
-| 首页与纯黑卡片（4 张） | `home_light.png`、`home_dark.png`、`home_pure_black.png`、`home_pure_black_card.png` | `Cookie9Sided`/`Clover4Leaf` 双工作流大卡、副标题单行不折孤字、从属工作区圆形目录徽章胶囊、纯黑 `1.dp` 描边局部放大校验 | M7 → U2 → `d4/ui-polish-m3e` 刷新 |
-| 芯片瀑布流与二级浮层（4 张） | `chips_single_select_collapsed.png`、`chips_single_select_expanded.png`、`chips_two_level_popup_screen.png`、`chips_two_level_popup_window.png` | 96–156dp 定宽、4 行折行、3 行收口原地展开、非焦点系列顶点浮层 | M7（U4 / `d4/ui-polish-m3e` 零回归验证） |
-| 设置与工作区列表（5 张） | `settings_color_spec_2021.png`、`settings_color_spec_2025.png`、`settings_light.png`、`settings_pure_black.png`、`workspace_list_dialog_dark.png` | M3 2021 vs M3E 2025 色板、连接式主题切换、强调色色块、分段设置组、工作区弹窗无接缝选中分段圆角与长按拖拽提示 | M7 → U2 → `d4/ui-polish-m3e` 刷新 |
-| 底栏与撤销范围弹窗（4 张） | `bottom_bar_plan_light.png`、`bottom_bar_plan_dark.png`、`dialog_undo_scope_dark.png`、`dialog_undo_scope_pure_black.png` | 色调底栏暗红撤销按钮、居中 56dp `SoftBurst` 警示徽章、三档视觉重量按钮、纯黑弹窗描边 | M7 → U1/U4 刷新 |
-| 工作流 A/B/C 页面与波浪进度（7 张） | `sort_page_dark.png`、`naming_page_dark.png`、`naming_page_expanded_dark.png`、`library_page_dark.png`、`metadata_page_light.png`、`pack_preview_dark.png`、`pack_progress_dialog_dark.png` | 一体化集合底托与拉手、命名页紧凑撤销图标与展开编辑器 361dp 无溢出无截断、书架顶卡与「当前」实心胶囊、元数据呼吸感与透明禁用态图标、XML 语法高亮代码卡、居中取消双波浪进度环 | U3 → `d4/ui-polish-m3e` 刷新并新增命名页 2 张 |
-| 计划、执行报告与大图预览（3 张） | `rename_plan_dark.png`、`execution_report_dark.png`、`image_preview_dark.png` | 图片单位摘要卡无孤字折行、矢量返回底栏、连接式筛选条、分段计划/报告行、活力 `HorizontalFloatingToolbar` | U4 → `d4/ui-polish-m3e` 刷新 |
+| 首页与纯黑卡片（4 张） | `home_light.png`、`home_dark.png`、`home_pure_black.png`、`home_pure_black_card.png` | `PixFoldTypography` 强调字重、`Cookie9Sided`/`Clover4Leaf` 双工作流大卡、副标题单行不折孤字、从属工作区圆形目录徽章胶囊、纯黑 `1.dp` 描边局部放大校验 | M7 → U2 → `d4/ui-polish-m3e` R1/R2 刷新 |
+| 芯片瀑布流与二级浮层（4 张） | `chips_single_select_collapsed.png`、`chips_single_select_expanded.png`、`chips_two_level_popup_screen.png`、`chips_two_level_popup_window.png` | 96–156dp 定宽、4 行折行、3 行收口原地展开、非焦点系列顶点浮层 | M7（U4 / `d4/ui-polish-m3e` 刷新校验） |
+| 设置、开源许可与工作区列表（6 张） | `settings_color_spec_2021.png`、`settings_color_spec_2025.png`、`settings_light.png`、`settings_pure_black.png`、`licenses_page_dark.png`、`workspace_list_dialog_dark.png` | M3 2021 vs M3E 2025 色板、色彩风格行实时三色点预览、纯黑说明单行无孤字、开源许可 38dp 圆形徽章 + 第三方数量/版本号胶囊、工作区弹窗无接缝选中分段圆角与长按拖拽提示 | M7 → U2 → `d4/ui-polish-m3e` R2 刷新并新增开源许可页 1 张 |
+| 底栏与撤销范围弹窗（4 张） | `bottom_bar_plan_light.png`、`bottom_bar_plan_dark.png`、`dialog_undo_scope_dark.png`、`dialog_undo_scope_pure_black.png` | 色调底栏暗红撤销按钮、居中 56dp `SoftBurst` 警示徽章、`LineBreak.Heading` 均衡断行标题、三档视觉重量按钮、纯黑弹窗描边 | M7 → U1/U4 → `d4/ui-polish-m3e` R2 刷新 |
+| 工作流 A/B/C 页面与波浪进度（9 张） | `sort_page_dark.png`、`sort_page_expanded_dark.png`、`naming_page_dark.png`、`naming_page_expanded_dark.png`、`library_page_dark.png`、`metadata_page_light.png`、`pack_preview_dark.png`、`pack_progress_dialog_dark.png`、`cbz_update_progress_dark.png` | 一体化集合底托与居中拉手、`TextOverflow.MiddleEllipsis` 网格尾码保留、结构化排序级卡片展开态、命名页紧凑撤销图标与展开编辑器 361dp 无溢出、书架顶卡与「当前」实心胶囊、元数据呼吸感、XML 语法高亮代码卡、打包双波浪与工作流 C 写回波浪居中取消进度弹窗 | U3 → `d4/ui-polish-m3e` R1/R2 刷新并新增命名页 2 张 + 排序展开与工作流 C 进度 2 张 |
+| 计划、执行报告与大图预览（3 张） | `rename_plan_dark.png`、`execution_report_dark.png`、`image_preview_dark.png` | 图片单位摘要卡无孤字折行、报告页成功/跳过冷静零态与 `ic_forbidden` 图标、矢量返回底栏、连接式筛选条、分段计划/报告行、活力 `HorizontalFloatingToolbar` | U4 → `d4/ui-polish-m3e` R1/R2 刷新 |
 
 ---
 
@@ -85,6 +85,9 @@
 - [ ] **整理页一体化集合底托、旋转箭头与回顶按钮动效**：实测 `CollectionChipRows` 展开/收起切换至单行当前集合摘要、`RuleSummaryBar`/`SchemeSummaryBar` 箭头旋转、以及 `ScrollToTopButton`（`ic_arrow_upward`）弹性缩放淡入/120ms 退场手感。
 - [ ] **ColorOS OEM 字体下 `SchemeEditor` 展开态与 `ComicInfo.xml` 语法高亮代码卡**：在系统 1.3× 大字体及中文 IME 弹起场景下核对命名结构展开编辑器（含 `分隔符`/`保持原样` 同行排版与自定义文本行）和打包预览 11sp 语法高亮代码卡无截断、无遮挡。
 - [ ] **`WorkspaceListDialog` 分段圆角与 `PackProgressDialog` 居中取消排版**：真机复核当前工作区高亮行与相邻分段项圆角无缝衔接、长按拖拽排序提示可见性，以及打包进度弹窗居中取消按钮与长日文标题断行观感。
+- [ ] **第二轮 `PixFoldTypography` 强调字重与弹窗均衡断行（ColorOS OEM 字体 1.0×/1.3×）**：真机复核首页、顶栏、计划/报告摘要卡与各弹窗（`UndoScopeDialog`/`CbzUpdateProgressDialog`/`CbzUpdateResultDialog`/`CbzUpdateConfirmDialog`）在 OEM 字体下 `SemiBold` 强调层次清晰、无截断、无孤字折行，以及 `TaskProgressBar` 实时推进时 `tnum` 计数不水平抖动。
+- [ ] **第二轮设置页与开源许可页实机观感**：核对 `settings_pure_black_desc` 真机单行无孤字、`色彩风格` 行尾三色点预览及单选菜单选中项尾部 `ic_check` 在深浅/纯黑/单色模式下清晰可辨，以及 `LicensesScreen` 38dp 圆形徽章、真实 `aboutlibraries` 数量胶囊与版本号胶囊流畅滚动与外链确认弹窗体验。
+- [ ] **第二轮网格中间省略、固定态视觉区分、排序编辑器与集合居中拉手**：真机实测 4 列网格与列表行 `TextOverflow.MiddleEllipsis` 长文件名尾码可读性、固定卡片 `primary` 描边与 `PinToggle` 颜色过渡动效、长按拖拽 `DragGhost` 浮起描边在纯黑 OLED 下的辨识度、展开 `SortRuleEditor` 结构化级别卡片与手动重置胶囊从零态到激活态切换、以及展开态居中 36dp 拉手与右侧旋转箭头的手势手感。
 
 ---
 
@@ -106,7 +109,7 @@
 
 1. **Android Compose Preview 侧栏面板**（`android-cli-plugin` 的 `compose-preview` sidecar，底层走 `android preview render`，可开 `--daemon` 与 `--component-tree` 悬停高亮组件树与像素坐标）：在 `android/app/src/debug/` 补核心页面 `@Preview`（首页、设置页、排序/书架/打包预览、双波浪进度框、全屏预览，零影响正式包），免真机、免模拟器即可并排查看浅色 / 深色 / 纯黑 / 1.3× 字号。
 2. **Android Device Hub 侧栏面板**（`android-cli-plugin` 的 `device-hub` sidecar）：管理 AVD 模拟器及直接 Mirror 投屏 AVD 或 USB / `adb connect` 真机，用于实测 M3E 弹簧形变、波浪进度、拖拽与缩放手感（16 GB 机器开 WSL 时内存偏紧，优先投屏真机或大内存机器跑 AVD）。
-3. **现有 Roborazzi 27 张全屏黄金图**（零改造）：运行 `./gate.sh --record` 刷新 `android/app/src/test/snapshots/`，适合点击、弹层后的真实交互态像素对比与回归门禁。
+3. **现有 Roborazzi 30 张全屏黄金图**（零改造）：运行 `./gate.sh --record` 刷新 `android/app/src/test/snapshots/`，适合点击、弹层后的真实交互态像素对比与回归门禁。
 4. **Android Studio Split Preview（Interactive Mode）+ Live Edit**：与方案 1 共用 `debug` 源集 `@Preview` 代码，手调间距与色值可获秒级反馈。
 
 - **跨机推荐组合**：先在 `android/app/src/debug/` 补齐一组核心页面 `@Preview` → 静态调排版、配色、纯黑描边走 **Compose Preview 面板**（或 AS Split Preview）；动效、波浪进度与触控手感走 **Device Hub 投屏真机 / 模拟器**。换机端 `android` CLI 与面板前置配置见 [`docs/notes/environment.md`](environment.md) §12.8。
