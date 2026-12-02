@@ -19,7 +19,7 @@
     <string name="settings_color_style">Color style</string>
     <string name="settings_color_spec">Color standard</string>
     <string name="settings_pure_black">Pure black in dark theme</string>
-    <string name="settings_pure_black_desc">Saves power on OLED; hierarchy is shown by borders</string>
+    <string name="settings_pure_black_desc">Saves power on OLED; borders show hierarchy</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_language">Language</string>
     <string name="settings_section_behavior">Behavior</string>
@@ -32,6 +32,7 @@
     <string name="settings_release_desc">See the latest version</string>
     <string name="settings_author">Author</string>
     <string name="settings_licenses">Open source licenses</string>
+    <string name="settings_licenses_desc">Third-party components and notices</string>
     <string name="settings_reset">Reset to defaults</string>
     <string name="settings_reset_title">Reset to defaults?</string>
     <string name="settings_reset_body">All appearance, language and behavior settings will be restored.</string>
@@ -43,6 +44,10 @@
     <string name="licenses_thanks">This app uses the following open source components. Thanks to their authors.</string>
     <string name="licenses_own">This project</string>
     <string name="licenses_third_party">Third-party components</string>
+    <plurals name="licenses_third_party_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <!-- Enum value labels (English) -->
     <string name="accent_default">Indigo</string>
     <string name="accent_blue">Blue</string>

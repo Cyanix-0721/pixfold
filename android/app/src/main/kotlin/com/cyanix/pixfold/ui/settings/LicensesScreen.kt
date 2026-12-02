@@ -1,6 +1,9 @@
 package com.cyanix.pixfold.ui.settings
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,10 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,6 +45,7 @@ import com.cyanix.pixfold.ui.components.PixFoldConfirmDialog
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.components.PixFoldTopBar
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
@@ -52,6 +61,17 @@ const val TAG_LICENSES_DIALOG_CONFIRM = "licenses-dialog-confirm"
 
 /** 许可更正说明(见下方"为什么需要它")。 */
 const val TAG_LICENSES_CORRECTION = "licenses-correction"
+
+/** 静态页头行 38dp 圆形图标徽章。 */
+const val TAG_LICENSES_OWN_ICON = "licenses-own-icon"
+const val TAG_LICENSES_CORRECTION_ICON = "licenses-correction-icon"
+const val TAG_LICENSES_ICONS_ICON = "licenses-icons-icon"
+
+/** 第三方组件区标题旁的已加载库数量胶囊。 */
+const val TAG_LICENSES_THIRD_PARTY_COUNT = "licenses-third-party-count"
+
+/** 第三方组件行尾的版本号胶囊。 */
+const val TAG_LICENSES_VERSION_PILL = "licenses-version-pill"
 
 /** 本项目自身的许可(MIT)—— 与仓库根 `LICENSE` 一致。 */
 private const val OWN_LICENSE_NAME = "MIT License"
@@ -167,6 +187,7 @@ fun LicensesScreen(
                         ownTitle = ownTitle,
                         ownLicense = ownLicenseLine,
                         thirdPartyTitle = thirdPartyTitle,
+                        totalLibraries = totalLibraries,
                         correctionTitle = correctionTitle,
                         correctionBody = correctionBody,
                         iconsDesc = ICONS_DESC,
@@ -222,23 +243,25 @@ private fun LicensesHeader(
     ownTitle: String,
     ownLicense: String,
     thirdPartyTitle: String,
+    totalLibraries: Int,
     correctionTitle: String,
     correctionBody: String,
     iconsDesc: String,
     onOpenOwnLicense: () -> Unit,
     onOpenIcons: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = thanks,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
         )
         Text(
             text = ownTitle,
             style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.primary,
+            color = scheme.primary,
             modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
         )
         PixFoldSegmentedItem(
@@ -247,11 +270,19 @@ private fun LicensesHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(TAG_LICENSES_OWN),
+            leadingContent = {
+                LicensesLeadingIcon(
+                    iconRes = R.drawable.ic_auto_stories,
+                    containerColor = scheme.primaryContainer,
+                    contentColor = scheme.onPrimaryContainer,
+                    modifier = Modifier.testTag(TAG_LICENSES_OWN_ICON),
+                )
+            },
             supportingContent = {
                 Text(
                     text = ownLicense,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
             },
             trailingContent = { LicensesRowChevron() },
@@ -259,7 +290,7 @@ private fun LicensesHeader(
             Text(
                 text = "PixFold",
                 style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = scheme.onSurface,
             )
         }
 
@@ -267,7 +298,7 @@ private fun LicensesHeader(
         Text(
             text = correctionTitle,
             style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.primary,
+            color = scheme.primary,
             modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
         )
         Column(
@@ -279,11 +310,19 @@ private fun LicensesHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(TAG_LICENSES_CORRECTION),
+                leadingContent = {
+                    LicensesLeadingIcon(
+                        iconRes = R.drawable.ic_info,
+                        containerColor = scheme.secondaryContainer,
+                        contentColor = scheme.onSecondaryContainer,
+                        modifier = Modifier.testTag(TAG_LICENSES_CORRECTION_ICON),
+                    )
+                },
             ) {
                 Text(
                     text = correctionBody,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
             }
             PixFoldSegmentedItem(
@@ -292,11 +331,19 @@ private fun LicensesHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(TAG_LICENSES_ICONS),
+                leadingContent = {
+                    LicensesLeadingIcon(
+                        iconRes = R.drawable.ic_palette,
+                        containerColor = scheme.tertiaryContainer,
+                        contentColor = scheme.onTertiaryContainer,
+                        modifier = Modifier.testTag(TAG_LICENSES_ICONS_ICON),
+                    )
+                },
                 supportingContent = {
                     Text(
                         text = iconsDesc,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                     )
                 },
                 trailingContent = { LicensesRowChevron() },
@@ -304,16 +351,59 @@ private fun LicensesHeader(
                 Text(
                     text = "Material Symbols",
                     style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = scheme.onSurface,
                 )
             }
         }
 
-        Text(
-            text = thirdPartyTitle,
-            style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = thirdPartyTitle,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = scheme.primary,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (totalLibraries > 0) {
+                PixFoldStatusPill(
+                    text = pluralStringResource(
+                        R.plurals.licenses_third_party_count,
+                        totalLibraries,
+                        totalLibraries,
+                    ),
+                    containerColor = scheme.primaryContainer,
+                    contentColor = scheme.onPrimaryContainer,
+                    modifier = Modifier.testTag(TAG_LICENSES_THIRD_PARTY_COUNT),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicensesLeadingIcon(
+    @DrawableRes iconRes: Int,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -379,17 +469,28 @@ private fun ThirdPartyLicenseRow(
     val trailing: (@Composable () -> Unit)? = if (version != null || onClick != null) {
         {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (version != null) {
-                    Text(
-                        text = version,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = pixFoldSurfaceBorder(),
+                        modifier = Modifier.testTag(TAG_LICENSES_VERSION_PILL),
+                    ) {
+                        Text(
+                            text = version,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (onClick != null) {
                     LicensesRowChevron()

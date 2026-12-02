@@ -126,6 +126,9 @@ const val TAG_SETTINGS_ACCENT_SWATCH = "settings-accent-swatch"
 /** 强调色选择弹窗中某一项的实时色块预览。 */
 fun accentSwatchTag(choice: AccentChoice) = "settings-accent-swatch-${choice.name.lowercase()}"
 const val TAG_SETTINGS_COLOR_STYLE = "settings-color-style"
+
+/** 色彩风格行上的实时三色调色板预览。 */
+const val TAG_SETTINGS_COLOR_STYLE_SWATCH = "settings-color-style-swatch"
 const val TAG_SETTINGS_COLOR_SPEC = "settings-color-spec"
 const val TAG_SETTINGS_PURE_BLACK = "settings-pure-black"
 const val TAG_SETTINGS_LANGUAGE = "settings-language"
@@ -147,6 +150,9 @@ const val TAG_SETTINGS_RESET_CONFIRM = "settings-reset-confirm"
 /** 通用选择对话框(选项行 i 用 [choiceOptionTag])。 */
 const val TAG_CHOICE_DIALOG = "settings-choice-dialog"
 fun choiceOptionTag(key: String) = "settings-choice-$key"
+
+/** 选择菜单中当前选中项尾部的对勾图标。 */
+const val TAG_CHOICE_SELECTED_CHECK = "settings-choice-selected-check"
 
 /** 关于页链接(仓库 / 发布页 / 作者)。 */
 private const val URL_REPO = "https://github.com/Cyanix-0721/pixfold"
@@ -270,6 +276,15 @@ fun SettingsScreen(
                     options = ColorStyle.entries.map { it to stringResource(colorStyleLabel(it)) },
                     recordThemeTransitionOrigin = true,
                     onSelect = { onChange(settings.copy(colorStyle = it)) },
+                    trailingPreview = {
+                        PaletteDotsPreview(
+                            seedArgb = seedArgb,
+                            dark = isDark,
+                            style = settings.colorStyle,
+                            spec = settings.colorSpec,
+                            modifier = Modifier.testTag(TAG_SETTINGS_COLOR_STYLE_SWATCH),
+                        )
+                    },
                     optionLeading = { style ->
                         PaletteDotsPreview(
                             seedArgb = seedArgb,
@@ -435,7 +450,7 @@ fun SettingsScreen(
                 )
                 ActionRow(
                     label = stringResource(R.string.settings_licenses),
-                    description = null,
+                    description = stringResource(R.string.settings_licenses_desc),
                     iconRes = R.drawable.ic_description,
                     iconTone = SettingIconTone.About,
                     tag = TAG_SETTINGS_LICENSES,
@@ -880,6 +895,7 @@ internal fun PaletteDotsPreview(
     dark: Boolean,
     style: ColorStyle,
     spec: ColorSpecVersion,
+    modifier: Modifier = Modifier,
 ) {
     val dots = remember(seedArgb, dark, style, spec) {
         val scheme = ColorSchemes.fromSeed(
@@ -891,6 +907,7 @@ internal fun PaletteDotsPreview(
         listOf(scheme.primary, scheme.secondary, scheme.tertiary)
     }
     Row(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -960,7 +977,17 @@ internal fun <T> SettingsChoiceMenuOptions(
                     } else {
                         MaterialTheme.typography.bodyLarge
                     },
+                    modifier = Modifier.weight(1f),
                 )
+                if (isSelected) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .testTag(TAG_CHOICE_SELECTED_CHECK),
+                    )
+                }
             }
         }
     }
