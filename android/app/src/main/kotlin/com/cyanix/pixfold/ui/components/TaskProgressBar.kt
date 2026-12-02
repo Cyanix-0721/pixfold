@@ -128,7 +128,7 @@ fun TaskProgressBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 必须传 lambda:见 KDoc 第二节。写成 `{ progress.fraction }` 才会在
@@ -158,13 +158,17 @@ fun TaskProgressBar(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 计数用 `processed` 而非 `done`:与条形同源(见 KDoc 第一节)。
                 // 纯数字 + 斜杠,语言无关;「已处理」的措辞由调用方所在的标题行承担。
+                // 使用等宽数字（tnum）避免实时计数推进时水平跳动。
                 Text(
                     text = "${progress.processed} / ${progress.total}",
-                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    style = MaterialTheme.typography.labelLargeEmphasized.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )

@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.plan
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -31,14 +32,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.RoundedPolygon
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.plan.ExecEntry
 import com.cyanix.pixfold.domain.plan.ExecOutcome
@@ -182,14 +186,33 @@ fun ExecutionReportPage(
                 ) {
                     PixFoldStatusPill(
                         text = "${textOf(ExecOutcome.Succeeded.textKey)} ${report.succeededCount}",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        iconRes = R.drawable.ic_check,
+                        containerColor = if (report.succeededCount > 0) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = if (report.succeededCount > 0) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        iconRes = if (report.succeededCount > 0) R.drawable.ic_check else null,
+                        border = if (report.succeededCount == 0) pixFoldSurfaceBorder() else null,
                     )
                     PixFoldStatusPill(
                         text = "${textOf(ExecOutcome.Skipped.textKey)} ${report.skippedCount}",
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        containerColor = if (report.skippedCount > 0) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = if (report.skippedCount > 0) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        iconRes = if (report.skippedCount > 0) R.drawable.ic_forbidden else null,
+                        border = if (report.skippedCount == 0) pixFoldSurfaceBorder() else null,
                     )
                     PixFoldStatusPill(
                         text = "${textOf(ExecOutcome.Failed.textKey)} ${report.failedCount}",
@@ -222,17 +245,6 @@ fun ExecutionReportPage(
             )
         }
 
-        if (report.entries.isEmpty()) {
-            Text(
-                text = stringResource(R.string.report_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(16.dp)
-                    .testTag(TAG_REPORT_EMPTY),
-            )
-        }
-
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -241,17 +253,14 @@ fun ExecutionReportPage(
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            if (issuesOnly && shown.isEmpty()) {
+            if (report.entries.isEmpty()) {
+                item(key = "report-empty") {
+                    ReportEmptyState()
+                }
+            } else if (issuesOnly && shown.isEmpty()) {
                 // 全绿时点「仅问题」会得到空列表。必须说清是**筛空了**而不是报告丢了。
                 item(key = "filter-none") {
-                    Text(
-                        text = stringResource(R.string.common_filter_none),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .testTag(TAG_REPORT_FILTER_NONE),
-                    )
+                    ReportFilterNoneState()
                 }
             }
             val shownCount = shown.size.coerceAtLeast(1)
@@ -398,7 +407,9 @@ internal fun UndoScopeDialog(
             // `Text` 节点本身仍只含标题文本，`UndoScopeDialogTest` 的 `onNodeWithText` 不受影响。
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
+                style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                    lineBreak = LineBreak.Heading,
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -442,6 +453,68 @@ internal fun UndoScopeDialog(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ReportEmptyState() {
+    ReportEmptyPlaceholder(
+        polygon = MaterialShapes.Arch,
+        iconRes = R.drawable.ic_description,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        message = stringResource(R.string.report_empty),
+        textTag = TAG_REPORT_EMPTY,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ReportFilterNoneState() {
+    ReportEmptyPlaceholder(
+        polygon = MaterialShapes.Cookie9Sided,
+        iconRes = R.drawable.ic_check,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        message = stringResource(R.string.common_filter_none),
+        textTag = TAG_REPORT_FILTER_NONE,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ReportEmptyPlaceholder(
+    polygon: RoundedPolygon,
+    @DrawableRes iconRes: Int,
+    containerColor: Color,
+    contentColor: Color,
+    message: String,
+    textTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PixFoldShapeBadge(
+            polygon = polygon,
+            containerColor = containerColor,
+            contentColor = contentColor,
+            iconRes = iconRes,
+            size = 48.dp,
+            iconSize = 24.dp,
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag(textTag),
         )
     }
 }

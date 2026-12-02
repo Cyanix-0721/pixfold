@@ -14,6 +14,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -28,6 +29,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.cyanix.pixfold.domain.settings.AccentChoice
@@ -49,6 +52,42 @@ val LocalIsPureBlack = compositionLocalOf { false }
 val LocalThemeSeedArgb = compositionLocalOf<Int?> { null }
 
 private const val DISABLED_BORDER_ALPHA = 0.4f
+
+/**
+ * PixFold M3E 强调排版体系：为全部 15 个 `*Emphasized` 语义角色建立相对基线的真实字重层级，
+ * 并为强调标题启用 [LineBreak.Heading] 均衡断行（弹窗与顶栏标题免孤字折行）。
+ *
+ * `material3 1.5.0-rc01` 默认 `Typography()` 中各 `*Emphasized` 槽位与基线同字重；
+ * 此处统一派生，确保所有已使用 `*Emphasized` 的界面立刻获得 M3E 视觉层级。
+ */
+internal val PixFoldTypography: Typography = Typography().let { base ->
+    base.copy(
+        displayLargeEmphasized = base.displayLargeEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        displayMediumEmphasized = base.displayMediumEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        displaySmallEmphasized = base.displaySmallEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.copy(
+            fontWeight = FontWeight.SemiBold,
+            lineBreak = LineBreak.Heading,
+        ),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.copy(
+            fontWeight = FontWeight.SemiBold,
+            lineBreak = LineBreak.Heading,
+        ),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.copy(
+            fontWeight = FontWeight.SemiBold,
+            lineBreak = LineBreak.Heading,
+        ),
+        titleLargeEmphasized = base.titleLargeEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        titleMediumEmphasized = base.titleMediumEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        titleSmallEmphasized = base.titleSmallEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.copy(fontWeight = FontWeight.Medium),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.copy(fontWeight = FontWeight.Medium),
+        bodySmallEmphasized = base.bodySmallEmphasized.copy(fontWeight = FontWeight.Medium),
+        labelLargeEmphasized = base.labelLargeEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        labelMediumEmphasized = base.labelMediumEmphasized.copy(fontWeight = FontWeight.SemiBold),
+        labelSmallEmphasized = base.labelSmallEmphasized.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
 
 /**
  * PixFold 主题(HANDBOOK §6.5「UI 须符合最新 Material Design」)。
@@ -140,6 +179,7 @@ fun PixFoldTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
+            typography = PixFoldTypography,
             motionScheme = motionScheme,
             content = content,
         )

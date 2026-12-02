@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -294,7 +296,11 @@ fun PixFoldDialogShell(
                     CompositionLocalProvider(
                         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
                     ) {
-                        ProvideTextStyle(MaterialTheme.typography.headlineSmallEmphasized) {
+                        ProvideTextStyle(
+                            MaterialTheme.typography.headlineSmallEmphasized.copy(
+                                lineBreak = LineBreak.Heading,
+                            ),
+                        ) {
                             title()
                         }
                     }
@@ -383,8 +389,12 @@ fun PixFoldDialog(
             {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                        lineBreak = LineBreak.Heading,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = if (heroBadge != null) TextAlign.Center else TextAlign.Unspecified,
+                    modifier = if (heroBadge != null) Modifier.fillMaxWidth() else Modifier,
                 )
             }
         },
