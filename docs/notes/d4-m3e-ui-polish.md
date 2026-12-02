@@ -45,18 +45,18 @@
 
 ---
 
-## 4. Roborazzi 视觉回归黄金图矩阵（共 25 张）
+## 4. Roborazzi 视觉回归黄金图矩阵（共 27 张）
 
 统一采用真机 PJX110 几何与中文限定符（`zh-rCN-w361dp-h794dp-560dpi`、`@GraphicsMode(NATIVE)`、`changeThreshold = 0.01f`），全部存放于 `android/app/src/test/snapshots/`：
 
 | 分类 | 黄金图文件（`src/test/snapshots/*.png`） | 覆盖重点 | 引入/更新切片 |
 | --- | --- | --- | --- |
-| 首页与纯黑卡片（4 张） | `home_light.png`、`home_dark.png`、`home_pure_black.png`、`home_pure_black_card.png` | `Cookie9Sided`/`Clover4Leaf` 双工作流大卡、从属工作区胶囊、纯黑 `1.dp` 描边局部放大校验 | M7 → U2 刷新 |
-| 芯片瀑布流与二级浮层（4 张） | `chips_single_select_collapsed.png`、`chips_single_select_expanded.png`、`chips_two_level_popup_screen.png`、`chips_two_level_popup_window.png` | 96–156dp 定宽、4 行折行、3 行收口原地展开、非焦点系列顶点浮层 | M7（U4 零回归验证） |
-| 设置与工作区列表（5 张） | `settings_color_spec_2021.png`、`settings_color_spec_2025.png`、`settings_light.png`、`settings_pure_black.png`、`workspace_list_dialog_dark.png` | M3 2021 vs M3E 2025 色板、连接式主题切换、强调色色块、分段设置组与工作区弹窗 | M7 → U2 刷新/新增 |
+| 首页与纯黑卡片（4 张） | `home_light.png`、`home_dark.png`、`home_pure_black.png`、`home_pure_black_card.png` | `Cookie9Sided`/`Clover4Leaf` 双工作流大卡、副标题单行不折孤字、从属工作区圆形目录徽章胶囊、纯黑 `1.dp` 描边局部放大校验 | M7 → U2 → `d4/ui-polish-m3e` 刷新 |
+| 芯片瀑布流与二级浮层（4 张） | `chips_single_select_collapsed.png`、`chips_single_select_expanded.png`、`chips_two_level_popup_screen.png`、`chips_two_level_popup_window.png` | 96–156dp 定宽、4 行折行、3 行收口原地展开、非焦点系列顶点浮层 | M7（U4 / `d4/ui-polish-m3e` 零回归验证） |
+| 设置与工作区列表（5 张） | `settings_color_spec_2021.png`、`settings_color_spec_2025.png`、`settings_light.png`、`settings_pure_black.png`、`workspace_list_dialog_dark.png` | M3 2021 vs M3E 2025 色板、连接式主题切换、强调色色块、分段设置组、工作区弹窗无接缝选中分段圆角与长按拖拽提示 | M7 → U2 → `d4/ui-polish-m3e` 刷新 |
 | 底栏与撤销范围弹窗（4 张） | `bottom_bar_plan_light.png`、`bottom_bar_plan_dark.png`、`dialog_undo_scope_dark.png`、`dialog_undo_scope_pure_black.png` | 色调底栏暗红撤销按钮、居中 56dp `SoftBurst` 警示徽章、三档视觉重量按钮、纯黑弹窗描边 | M7 → U1/U4 刷新 |
-| 工作流 A/B/C 页面与波浪进度（5 张） | `sort_page_dark.png`、`library_page_dark.png`、`metadata_page_light.png`、`pack_preview_dark.png`、`pack_progress_dialog_dark.png` | 连接式网格/列表切换、分段卷与页码行、色调表单卡片、XML 预览容器、双层同心波浪进度环 | U3 新增 |
-| 计划、执行报告与大图预览（3 张） | `rename_plan_dark.png`、`execution_report_dark.png`、`image_preview_dark.png` | 英雄摘要卡 + 三态计数胶囊、连接式筛选条、分段计划/报告行、活力 `HorizontalFloatingToolbar` | U4 新增 |
+| 工作流 A/B/C 页面与波浪进度（7 张） | `sort_page_dark.png`、`naming_page_dark.png`、`naming_page_expanded_dark.png`、`library_page_dark.png`、`metadata_page_light.png`、`pack_preview_dark.png`、`pack_progress_dialog_dark.png` | 一体化集合底托与拉手、命名页紧凑撤销图标与展开编辑器 361dp 无溢出无截断、书架顶卡与「当前」实心胶囊、元数据呼吸感与透明禁用态图标、XML 语法高亮代码卡、居中取消双波浪进度环 | U3 → `d4/ui-polish-m3e` 刷新并新增命名页 2 张 |
+| 计划、执行报告与大图预览（3 张） | `rename_plan_dark.png`、`execution_report_dark.png`、`image_preview_dark.png` | 图片单位摘要卡无孤字折行、矢量返回底栏、连接式筛选条、分段计划/报告行、活力 `HorizontalFloatingToolbar` | U4 → `d4/ui-polish-m3e` 刷新 |
 
 ---
 
@@ -79,6 +79,13 @@
 - [ ] **`ImagePreview` 顶部胶囊与底部 `HorizontalFloatingToolbar` 全面屏适配**：核对挖孔状态栏与底部手势条 insets 下顶部文件名胶囊、48dp tonal 关闭按钮与底部活力浮动工具栏（上一页 / 页码 / 重命名 / 下一页）无遮挡、无边缘手势误触，且双击 2× 缩放与双指平移零掉帧、清晰无糊。
 - [ ] **`UndoScopeDialog` / `ConfirmDialog` `SoftBurst` 徽章与背景高斯模糊**：实测触发覆盖撤销警告与删除源目录二次确认时，居中 56dp `SoftBurst` 警示徽章排版、三档按钮视觉重量区分与底层 12dp 高斯模糊观感。
 
+### C. D4a UI 精细打磨（`d4/ui-polish-m3e`，2026-12-02 · 待真机核对）
+- [ ] **`ImagePreview` 单击沉浸态 + 弹性双击缩放 + 48dp 复位胶囊（60/120Hz）**：真机实测单击图片隐藏/恢复顶底浮层、双击 `1×↔2×` 弹性缩放与拖拽平移流畅度，以及缩放 `> 1.05×` 出现的复位胶囊点击归位与系统边缘手势共存表现。
+- [ ] **`DialogBlurHost` 弹窗模糊与压暗平滑过渡**：在真实 ColorOS RenderEffect 下核对打开/关闭弹窗时 `fastEffectsSpec()` 驱动的 `0dp↔12dp` 模糊与 `0↔0.12` 压暗过渡是否丝滑无闪烁。
+- [ ] **整理页一体化集合底托、旋转箭头与回顶按钮动效**：实测 `CollectionChipRows` 展开/收起切换至单行当前集合摘要、`RuleSummaryBar`/`SchemeSummaryBar` 箭头旋转、以及 `ScrollToTopButton`（`ic_arrow_upward`）弹性缩放淡入/120ms 退场手感。
+- [ ] **ColorOS OEM 字体下 `SchemeEditor` 展开态与 `ComicInfo.xml` 语法高亮代码卡**：在系统 1.3× 大字体及中文 IME 弹起场景下核对命名结构展开编辑器（含 `分隔符`/`保持原样` 同行排版与自定义文本行）和打包预览 11sp 语法高亮代码卡无截断、无遮挡。
+- [ ] **`WorkspaceListDialog` 分段圆角与 `PackProgressDialog` 居中取消排版**：真机复核当前工作区高亮行与相邻分段项圆角无缝衔接、长按拖拽排序提示可见性，以及打包进度弹窗居中取消按钮与长日文标题断行观感。
+
 ---
 
 ## 6. 后续优化方向：APK 体积压缩与实时 UI 调试方案
@@ -99,7 +106,7 @@
 
 1. **Android Compose Preview 侧栏面板**（`android-cli-plugin` 的 `compose-preview` sidecar，底层走 `android preview render`，可开 `--daemon` 与 `--component-tree` 悬停高亮组件树与像素坐标）：在 `android/app/src/debug/` 补核心页面 `@Preview`（首页、设置页、排序/书架/打包预览、双波浪进度框、全屏预览，零影响正式包），免真机、免模拟器即可并排查看浅色 / 深色 / 纯黑 / 1.3× 字号。
 2. **Android Device Hub 侧栏面板**（`android-cli-plugin` 的 `device-hub` sidecar）：管理 AVD 模拟器及直接 Mirror 投屏 AVD 或 USB / `adb connect` 真机，用于实测 M3E 弹簧形变、波浪进度、拖拽与缩放手感（16 GB 机器开 WSL 时内存偏紧，优先投屏真机或大内存机器跑 AVD）。
-3. **现有 Roborazzi 25 张全屏黄金图**（零改造）：运行 `./gate.sh --record` 刷新 `android/app/src/test/snapshots/`，适合点击、弹层后的真实交互态像素对比与回归门禁。
+3. **现有 Roborazzi 27 张全屏黄金图**（零改造）：运行 `./gate.sh --record` 刷新 `android/app/src/test/snapshots/`，适合点击、弹层后的真实交互态像素对比与回归门禁。
 4. **Android Studio Split Preview（Interactive Mode）+ Live Edit**：与方案 1 共用 `debug` 源集 `@Preview` 代码，手调间距与色值可获秒级反馈。
 
 - **跨机推荐组合**：先在 `android/app/src/debug/` 补齐一组核心页面 `@Preview` → 静态调排版、配色、纯黑描边走 **Compose Preview 面板**（或 AS Split Preview）；动效、波浪进度与触控手感走 **Device Hub 投屏真机 / 模拟器**。换机端 `android` CLI 与面板前置配置见 [`docs/notes/environment.md`](environment.md) §12.8。
