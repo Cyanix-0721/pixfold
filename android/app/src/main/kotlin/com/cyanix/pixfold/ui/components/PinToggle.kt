@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -7,6 +8,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
 const val TAG_PIN_TOGGLE = "pin-toggle"
 
@@ -49,16 +52,24 @@ fun PinToggle(
     size: Dp = 32.dp,
     tag: String = TAG_PIN_TOGGLE,
 ) {
-    val container = if (isPinned) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-    }
-    val contentColor = if (isPinned) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val container by animateColorAsState(
+        targetValue = if (isPinned) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "pin-toggle-container",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isPinned) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "pin-toggle-content",
+    )
     // `stringResource` 不能在 `semantics {}` 内调用(那不是 @Composable lambda),须先取出。
     // `itemName` 保持 String —— 它是图片文件名,不随界面语言变化(见 MetaEdit 的同类裁决)。
     val pinCd = if (isPinned) {
@@ -77,6 +88,7 @@ fun PinToggle(
             .semantics { contentDescription = pinCd },
         shape = shape,
         color = container,
+        border = if (!isPinned) pixFoldSurfaceBorder() else null,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

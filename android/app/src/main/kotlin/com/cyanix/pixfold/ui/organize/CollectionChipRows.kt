@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -71,6 +70,9 @@ const val TAG_COLLECTION_BOOK_ALL = "collection-book-all"
 
 /** 集合瀑布流底部的可下拉/上拉收起小横条 testTag。 */
 const val TAG_COLLECTION_WATERFALL_HANDLE = "collection-waterfall-handle"
+
+/** 集合瀑布流展开态拉手居中横条的 testTag。 */
+const val TAG_COLLECTION_WATERFALL_PILL = "collection-waterfall-pill"
 
 /** 集合瀑布流收起态时展示「当前选中集合」的单行摘要标签 testTag。 */
 const val TAG_COLLECTION_COLLAPSED_LABEL = "collection-collapsed-label"
@@ -225,7 +227,7 @@ private fun CollectionWaterfallHandle(
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     var isDragging by remember { mutableStateOf(false) }
     val pillWidth by animateDpAsState(
-        targetValue = if (isDragging) 52.dp else 40.dp,
+        targetValue = if (isDragging) 48.dp else 36.dp,
         label = "collection-handle-pill",
     )
     val chevronRotation by animateFloatAsState(
@@ -283,16 +285,15 @@ private fun CollectionWaterfallHandle(
         contentAlignment = Alignment.Center,
     ) {
         if (expanded) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(WATERFALL_HANDLE_HEIGHT)
                     .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
             ) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.Center)
                         .width(pillWidth)
                         .height(4.dp)
                         .clip(CircleShape)
@@ -300,9 +301,9 @@ private fun CollectionWaterfallHandle(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = if (isDragging) 0.72f else 0.42f,
                             ),
-                        ),
+                        )
+                        .testTag(TAG_COLLECTION_WATERFALL_PILL),
                 )
-                Spacer(Modifier.width(6.dp))
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_drop_down),
                     contentDescription = null,
@@ -310,6 +311,7 @@ private fun CollectionWaterfallHandle(
                         alpha = if (isDragging) 0.85f else 0.65f,
                     ),
                     modifier = Modifier
+                        .align(Alignment.CenterEnd)
                         .size(18.dp)
                         .graphicsLayer { rotationZ = chevronRotation },
                 )
@@ -333,14 +335,30 @@ private fun CollectionWaterfallHandle(
                         .semantics(mergeDescendants = true) {}
                         .testTag(TAG_COLLECTION_COLLAPSED_LABEL),
                 )
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_drop_down),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer { rotationZ = chevronRotation },
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(20.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = if (isDragging) 0.72f else 0.42f,
+                                ),
+                            ),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_drop_down),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
             }
         }
     }

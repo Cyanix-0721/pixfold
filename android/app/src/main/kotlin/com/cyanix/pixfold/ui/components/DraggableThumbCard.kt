@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +70,11 @@ fun DraggableThumbCard(
                 .semantics { contentDescription = item.fileName },
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = pixFoldCardContainerColor()),
-            border = pixFoldSurfaceBorder(),
+            border = if (isPinned) {
+                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+            } else {
+                pixFoldSurfaceBorder()
+            },
         ) {
             // clickable 放在内容上:长按拖拽由外层 pointerInput 处理,静止点按仍是点击
             // (两者可共存:长按超时后 drag 才启动,短按走 click)
@@ -87,13 +92,23 @@ fun DraggableThumbCard(
                                 .align(Alignment.TopStart)
                                 .padding(6.dp),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = pixFoldSurfaceBorder(),
+                            color = if (isPinned) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f)
+                            },
+                            contentColor = if (isPinned) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            border = if (isPinned) null else pixFoldSurfaceBorder(),
                         ) {
                             Text(
                                 text = "$pageIndex",
-                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
@@ -105,7 +120,7 @@ fun DraggableThumbCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
             }
         }

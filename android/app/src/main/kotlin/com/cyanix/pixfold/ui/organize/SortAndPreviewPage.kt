@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
@@ -25,6 +27,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
@@ -35,7 +38,6 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -49,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -371,41 +374,59 @@ fun SortAndPreviewPage(
             },
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = pluralStringResource(R.plurals.a_image_count, order.order.size, order.order.size),
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 人工调整标记 + 一键重置(验收第 5 项)
+                Text(
+                    text = pluralStringResource(R.plurals.a_image_count, order.order.size, order.order.size),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                // 人工调整标记 + 一键重置(验收第 5 项)：
+                // 无人工调整时单行右侧保留透明轻提示；有人工调整时第一行展示计数胶囊，
+                // 第二行右对齐亮起 tonal 重置胶囊，确保 361dp @ 1.3x 中英文均不溢出。
                 if (order.hasManual) {
                     PixFoldStatusPill(
                         text = pluralStringResource(R.plurals.a_manual_count, order.manualCount, order.manualCount),
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                } else {
+                    ManualResetButton(
+                        manualCount = order.manualCount,
+                        enabled = false,
+                        resetManualCd = resetManualCd,
+                        onReset = {
+                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
+                        },
+                    )
                 }
-                TextButton(
-                    onClick = {
-                        updateState(updatePageOrder(state, activeId, resetToAuto(order)))
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    enabled = order.hasManual,
-                    modifier = Modifier
-                        .testTag(TAG_RESET_MANUAL)
-                        .semantics { contentDescription = resetManualCd },
+            }
+            if (order.hasManual) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.a_reset_manual, order.manualCount))
+                    ManualResetButton(
+                        manualCount = order.manualCount,
+                        enabled = true,
+                        resetManualCd = resetManualCd,
+                        onReset = {
+                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
+                        },
+                    )
                 }
             }
         }
@@ -552,6 +573,46 @@ fun SortAndPreviewPage(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun ManualResetButton(
+    manualCount: Int,
+    enabled: Boolean,
+    resetManualCd: String,
+    onReset: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onReset,
+        shapes = ButtonDefaults.shapes(),
+        enabled = enabled,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            disabledContainerColor = Color.Transparent,
+        ),
+        contentPadding = if (enabled) {
+            ButtonDefaults.ButtonWithIconContentPadding
+        } else {
+            PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        },
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(TAG_RESET_MANUAL)
+            .semantics { contentDescription = resetManualCd },
+    ) {
+        if (enabled) {
+            Icon(
+                painter = painterResource(R.drawable.ic_undo),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        }
+        Text(
+            text = stringResource(R.string.a_reset_manual, manualCount),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
