@@ -23,8 +23,8 @@ import live_preview  # noqa: E402
 
 class LivePreviewCoreTest(unittest.TestCase):
     def test_resolve_target_groups_and_method_substring_and_rejection(self) -> None:
-        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 22)
-        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 25)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 24)
+        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 27)
 
         for group in ("all", "home", "settings", "chips", "workflows", "plan", "dialogs"):
             resolved_name, methods = live_preview.resolve_target(group)
@@ -147,7 +147,7 @@ class LivePreviewCoreTest(unittest.TestCase):
 
             payload = live_preview.build_state_payload(baseline, live, status_file)
             self.assertEqual(payload["status"]["state"], "ok")
-            self.assertEqual(len(payload["snapshots"]), 25)
+            self.assertEqual(len(payload["snapshots"]), 27)
 
             by_id = {item["id"]: item for item in payload["snapshots"]}
             dark = by_id["home_dark"]
@@ -224,7 +224,7 @@ class LivePreviewCoreTest(unittest.TestCase):
                 resp = conn.getresponse()
                 state_json = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(len(state_json["snapshots"]), 25)
+                self.assertEqual(len(state_json["snapshots"]), 27)
 
                 conn.request("GET", "/img/baseline/home_dark.png")
                 resp = conn.getresponse()

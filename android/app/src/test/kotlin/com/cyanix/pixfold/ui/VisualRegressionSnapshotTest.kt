@@ -28,6 +28,7 @@ import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.plan.executePackagePlans
+import com.cyanix.pixfold.domain.sort.pageOrderOf
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
 import com.cyanix.pixfold.domain.settings.ColorStyle
@@ -46,8 +47,10 @@ import com.cyanix.pixfold.ui.components.TwoLevelGroup
 import com.cyanix.pixfold.ui.library.LibraryPage
 import com.cyanix.pixfold.ui.library.MetadataPage
 import com.cyanix.pixfold.ui.library.PackPreviewPage
+import com.cyanix.pixfold.ui.organize.NamingPage
 import com.cyanix.pixfold.ui.organize.RenamePlanPage
 import com.cyanix.pixfold.ui.organize.SortAndPreviewPage
+import com.cyanix.pixfold.ui.organize.TAG_SCHEME_TOGGLE
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO
 import com.cyanix.pixfold.ui.plan.TAG_UNDO_SCOPE_DIALOG
@@ -575,6 +578,59 @@ class VisualRegressionSnapshotTest {
             filePath = snapshotPath("sort_page_dark"),
             roborazziOptions = roborazziOptions,
         )
+    }
+
+    @Test
+    fun namingPage_dark() {
+        renderNamingPageDark(expandEditor = false)
+        rule.onRoot().captureRoboImage(
+            filePath = snapshotPath("naming_page_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    @Test
+    fun namingPage_expanded_dark() {
+        renderNamingPageDark(expandEditor = true)
+        rule.onRoot().captureRoboImage(
+            filePath = snapshotPath("naming_page_expanded_dark"),
+            roborazziOptions = roborazziOptions,
+        )
+    }
+
+    private fun renderNamingPageDark(expandEditor: Boolean) {
+        val collections = MockData.workspaceA.collections
+        val trip = collections.first { it.id == "trip" }
+        val order = pageOrderOf(trip.images)
+        val initial = setOverride(
+            NamingState(NamingScheme(rootDirName = trip.rootDirName)),
+            trip.images.first().id,
+            "旅行照片_封面.jpg",
+        )
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Dark,
+                    accent = AccentChoice.Default,
+                    pureBlack = false,
+                ),
+            ) {
+                NamingPage(
+                    collection = trip,
+                    order = order,
+                    collections = collections,
+                    initialState = initial,
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    onBack = {},
+                    onNext = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        if (expandEditor) {
+            rule.onNodeWithTag(TAG_SCHEME_TOGGLE).performClick()
+            rule.waitForIdle()
+        }
     }
 
     @Test

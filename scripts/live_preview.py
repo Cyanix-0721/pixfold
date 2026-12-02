@@ -66,6 +66,8 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "workflows": (
         "sortPage_dark",
+        "namingPage_dark",
+        "namingPage_expanded_dark",
         "libraryPage_dark",
         "metadataPage_light",
         "packPreview_dark",
@@ -120,6 +122,8 @@ SNAPSHOT_ENTRIES: tuple[dict[str, object], ...] = (
     {"id": "dialog_undo_scope_pure_black", "file": "dialog_undo_scope_pure_black.png", "title": "撤销范围弹窗 · 纯黑", "group": "dialogs", "groups": ["dialogs"], "method": "undoScopeDialog_pureBlack"},
     {"id": "pack_progress_dialog_dark", "file": "pack_progress_dialog_dark.png", "title": "双波浪打包进度弹窗 · 深色", "group": "dialogs", "groups": ["dialogs"], "method": "packProgressDialog_dark"},
     {"id": "sort_page_dark", "file": "sort_page_dark.png", "title": "工作流A · 排序页", "group": "workflows", "groups": ["workflows"], "method": "sortPage_dark"},
+    {"id": "naming_page_dark", "file": "naming_page_dark.png", "title": "工作流A · 命名页（折叠）", "group": "workflows", "groups": ["workflows"], "method": "namingPage_dark"},
+    {"id": "naming_page_expanded_dark", "file": "naming_page_expanded_dark.png", "title": "工作流A · 命名页（展开编辑器）", "group": "workflows", "groups": ["workflows"], "method": "namingPage_expanded_dark"},
     {"id": "library_page_dark", "file": "library_page_dark.png", "title": "工作流B · 书架页", "group": "workflows", "groups": ["workflows"], "method": "libraryPage_dark"},
     {"id": "metadata_page_light", "file": "metadata_page_light.png", "title": "工作流B · 元数据编辑页", "group": "workflows", "groups": ["workflows"], "method": "metadataPage_light"},
     {"id": "pack_preview_dark", "file": "pack_preview_dark.png", "title": "工作流B · 打包预览页", "group": "workflows", "groups": ["workflows"], "method": "packPreview_dark"},

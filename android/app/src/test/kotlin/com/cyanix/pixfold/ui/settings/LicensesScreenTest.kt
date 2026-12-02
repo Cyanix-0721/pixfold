@@ -3,6 +3,8 @@ package com.cyanix.pixfold.ui.settings
 import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -151,6 +153,14 @@ class LicensesScreenTest {
             }
         }
         rule.waitForIdle()
+        // produceLibraries 在 Dispatchers.Default 异步解析 aboutlibraries.json，并发构建下须等列表就绪再滚动
+        rule.waitUntil(timeoutMillis = 5_000L) {
+            val info = rule.onNodeWithTag(TAG_LICENSES_LIST)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.CollectionInfo)
+            (info?.rowCount ?: 0) > 1
+        }
         shadowApp.clearNextStartedActivities()
 
         rule.onNodeWithTag(TAG_LICENSES_LIST).performScrollToNode(hasText("Activity"))
