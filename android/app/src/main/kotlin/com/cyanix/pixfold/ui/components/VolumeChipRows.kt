@@ -56,6 +56,12 @@ fun VolumeChipRows(
     childAllEntryText: @Composable (Int) -> String,
     modifier: Modifier = Modifier,
     childChipSuffix: @Composable (ComicVolume) -> String = { "" },
+    /**
+     * 瀑布流展开态（2026-12-06 用户反馈「打包页收起状态没和整理页同步」）。
+     * `null` = 本组件自己记住；由上层 `LibrarySteps` 持有时，元数据页与打包页共享同一份。
+     */
+    waterfallExpanded: Boolean? = null,
+    onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     val groups = remember(volumes) {
         groupVolumes(volumes).map { group ->
@@ -83,6 +89,8 @@ fun VolumeChipRows(
     WaterfallChipSection(
         stateKey = topTags.selectorTag,
         collapsedSummary = summary,
+        expanded = waterfallExpanded,
+        onExpandedChange = onWaterfallExpandedChange,
         modifier = modifier,
     ) {
         TwoLevelChipRows(

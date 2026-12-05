@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -339,6 +340,10 @@ fun LibrarySteps(
     // P6:策略(默认 Rename / Keep,与归档语义一致)、危险动作、确认流程、执行报告。
     // 全部提到这一层 —— 在步骤 3 内执行完再看报告,切回来时不该丢掉策略选择。
     var conflictPolicy by remember { mutableStateOf(OutputConflictPolicy.Rename) }
+    // 卷芯片瀑布流的展开/收起态也提到这一层 —— 元数据页(步骤 2)与打包页(步骤 3)
+    // 共用同一份，用户在一处收起，切到另一处仍是收起的（2026-12-06 用户反馈「打包页
+    // 顶栏集合缩放状态没和整理图片同步」）。
+    var waterfallExpanded by rememberSaveable { mutableStateOf(true) }
     var sourcePolicy by remember { mutableStateOf(SourcePolicy.Keep) }
     var cleanEmptyDirs by remember { mutableStateOf(false) }
     var confirmFlow by remember { mutableStateOf(ConfirmFlowState()) }
@@ -783,6 +788,8 @@ fun LibrarySteps(
                             onBack = { backStack.popWorkflowStep() },
                             // 工作流 C 入口二（底栏第三槽）。
                             onUpdateMeta = metaUpdater?.let { _ -> { vol: ComicVolume -> requestUpdate(vol) } },
+                            waterfallExpanded = waterfallExpanded,
+                            onWaterfallExpandedChange = { waterfallExpanded = it },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -945,6 +952,8 @@ fun LibrarySteps(
                                 executionError = executionError,
                                 pagePreflight = pagePreflight,
                                 onBack = { backStack.popWorkflowStep() },
+                                waterfallExpanded = waterfallExpanded,
+                                onWaterfallExpandedChange = { waterfallExpanded = it },
                                 modifier = Modifier.weight(1f),
                             )
                         }

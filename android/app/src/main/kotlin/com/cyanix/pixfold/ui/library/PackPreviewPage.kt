@@ -135,8 +135,11 @@ fun PackPreviewPage(
     onConfirmStep: () -> Unit = {},
     onCancelConfirm: () -> Unit = {},
     onExecute: () -> Unit = {},
-    showPlanSection: Boolean = false,
-    onBack: (() -> Unit)? = null,
+       showPlanSection: Boolean = false,
+       onBack: (() -> Unit)? = null,
+       /** 卷芯片瀑布流展开态（与元数据页共享，见 `LibrarySteps`）。 */
+       waterfallExpanded: Boolean? = null,
+       onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
     /**
      * 是否正在真实执行（D2b）。
      *
@@ -267,6 +270,8 @@ fun PackPreviewPage(
                 // 「未勾选」是固定短标记,单独走后缀:它不该被名称的长度上限截掉。
                 if (v.included) "" else stringResource(R.string.pack_volume_suffix_excluded)
             },
+            waterfallExpanded = waterfallExpanded,
+            onWaterfallExpandedChange = onWaterfallExpandedChange,
         )
 
         LazyColumn(

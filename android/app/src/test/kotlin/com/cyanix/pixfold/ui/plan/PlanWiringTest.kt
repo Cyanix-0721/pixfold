@@ -485,7 +485,9 @@ class PlanWiringTest {
     @Test
     fun `workflow B clean empty toggle is off by default and adds a danger step when on`() {
         openLibraryPackStep()
-        rule.onNodeWithTag(TAG_CLEAN_EMPTY_TOGGLE).performClick()
+        // 2026-12-06：卷芯片瀑布流容器占用更多纵向空间后，该开关可能在视口外，
+        // 先滚到它再点（否则点击落到别处，整页被导航走）。
+        rule.onNodeWithTag(TAG_CLEAN_EMPTY_TOGGLE).performScrollTo().performClick()
         clickBPackConfirm()
         rule.onNodeWithTag(TAG_CONFIRM_OK).performClick()
         rule.onNodeWithTag(TAG_CONFIRM_DANGER).assertIsDisplayed()

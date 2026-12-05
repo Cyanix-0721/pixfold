@@ -200,8 +200,8 @@ fun <T> SingleSelectChipRow(
             // CHIP_MAX_WIDTH,横向 6dp 反而显宽。故横收窄到 4、纵放大到 10,
             // 让「行」成为主要分界。
             horizontalGap = 4.dp,
-            // 2026-12-06 用户反馈「chip 之间上下间隔太大」：10 → 6。
-            verticalGap = 6.dp,
+            // 2026-12-06 用户反馈「chip 之间上下间隔太大，没有瀑布流感」：10 → 6 → 4。
+            verticalGap = 4.dp,
             collapseLines = collapseLines,
             expanded = expanded,
             fillRows = fillRows,
@@ -232,8 +232,18 @@ fun <T> SingleSelectChipRow(
                     //
                     // 这是「窄屏 + 长列表」的通用取舍,不是给某个页面打的补丁。
                     if (expanded || collapseLines == Int.MAX_VALUE) {
+                        // 2026-12-06：再加一层「不超过可视高度 40%」的护栏 ——
+                        // 矮屏（横屏/分屏/测试机的 195dp 高视口）里 318dp 的固定上限
+                        // 仍会把底栏/下方内容顶出屏幕。取两者较小值。
+                        // 用 LocalWindowInfo 的容器高度（lint 规则要求，不用
+                        // Configuration.screenHeightDp —— 多窗口/分屏下那是整块屏幕）。
+                        val win = androidx.compose.ui.platform.LocalWindowInfo.current
+                        val screenH = with(androidx.compose.ui.platform.LocalDensity.current) {
+                            win.containerSize.height.toDp()
+                        }
+                        val maxH = minOf(CHIP_EXPANDED_MAX_HEIGHT, screenH * 0.28f)
                         Modifier
-                            .heightIn(max = CHIP_EXPANDED_MAX_HEIGHT)
+                            .heightIn(max = maxH)
                             .verticalScroll(scrollState)
                     } else {
                         Modifier
@@ -395,37 +405,22 @@ internal fun ChipFlow(
             // 反复测量把它压爆）。改成**一趟确定性分行**：按最小芯片宽 + 间距算出每行最多
             // 放几块，再按块数等分该行宽度。宽度只由 `rowWidth`/`count` 决定，与内容无关，
             // 因此测量稳定、不会反复重排。
-            // ## 折行按**自然宽度**决定，再把每行剩余宽度均分（只加不减）
+            // ## 等宽多列（瀑布流的列宽由轨道宽决定，与内容无关）
             //
-            // 为什么按自然宽度折行、而不是按固定「每行几块」：定死块数会把短名字也压到
-            // 同样宽（例如 321dp 排 3 块 ⇒ 每块 ~104dp，「chipcheck (30)」被从单词
-            // 中间硬折两行，真机实测很难看）；定死 2 块又会多占一行、把底栏顶出视口。
-            // 按自然宽度折行，长名字本来就更宽、短名字更窄，再均匀补足到整行 —— 既不
-            // 折字，也不留白。
+            // 每块宽度 = 列宽（按 [CHIP_FILL_ROW_MIN_WIDTH] 算出列数），因此所有芯片
+            // 同宽、可以按列自由堆叠；测量稳定，不依赖自然宽（早先按自然宽二次
+            // subcompose 在 60 卷时 OOM，见下）。
             val minPx = CHIP_MIN_WIDTH.roundToPx()
-            val fillMaxPx = CHIP_FILL_MAX_WIDTH.roundToPx()
+            val numCols = ((rowWidth + hGap) / (CHIP_FILL_ROW_MIN_WIDTH.roundToPx() + hGap))
+                .coerceAtLeast(1)
             val probePlaceables = List(count) { index ->
                 subcompose(ChipSlot.Probe(index)) {
                     Box(Modifier.clearAndSetSemantics {}) { item(index, null) }
                 }.first().measure(probeConstraints)
             }
-            val natural = probePlaceables.map { it.width }
-            val naturalRows = rowsOf(natural)
             val forcedPx = IntArray(count) { -1 }
-            naturalRows.forEach { row ->
-                val n = row.size
-                // 剩余宽度按块数均分；单块行也填，但单块宽度封顶 CHIP_FILL_MAX_WIDTH
-                // （≈86% 行宽），不至于变成一条占满整行的按钮。
-                val used = row.sumOf { natural[it] } + hGap * (n - 1)
-                val leftover = rowWidth - used
-                if (leftover > 0) {
-                    val per = leftover / n
-                    row.forEach { idx ->
-                        val cap = (minOf(fillMaxPx, rowWidth) - natural[idx]).coerceAtLeast(0)
-                        forcedPx[idx] = natural[idx] + minOf(per, cap)
-                    }
-                }
-            }
+            val fillColPx = (((rowWidth - hGap * (numCols - 1)) / numCols)).coerceAtLeast(minPx)
+            for (i in 0 until count) forcedPx[i] = fillColPx
             shown = List(count) { index ->
                 val w = forcedPx[index]
                 if (w <= minPx) {
@@ -500,19 +495,47 @@ internal fun ChipFlow(
         }
 
         val placeables = shown + listOfNotNull(indicatorPlaceable)
-        val rows = rowsOf(placeables.map { it.width })
-        val rowHeights = rows.map { row -> row.maxOf { placeables[it].height } }
-        val totalHeight = rowHeights.sum() + vGap * (rows.size - 1).coerceAtLeast(0)
 
-        layout(rowWidth, totalHeight) {
-            var y = 0
-            rows.forEachIndexed { rowIndex, row ->
-                var x = 0
-                row.forEach { index ->
-                    placeables[index].placeRelative(x, y)
-                    x += placeables[index].width + hGap
+        if (fillRows) {
+            // ## 真·瀑布流：按列堆叠（2026-12-06 用户「仍然没有瀑布流的效果」）
+            //
+            // 按行走的排版会让「行高由最高那块决定」，矮芯片下方留下空白 —— 视觉上
+            // 是网格而不是瀑布。改成等宽多列、每块放进**当前最矮的那一列**（经典
+            // masonry），高低错落填满空隙，这才是用户要的瀑布流感。
+            val numCols = ((rowWidth + hGap) / (CHIP_FILL_ROW_MIN_WIDTH.roundToPx() + hGap))
+                .coerceAtLeast(1)
+            val colWidth = (((rowWidth - hGap * (numCols - 1)) / numCols))
+                .coerceAtLeast(CHIP_MIN_WIDTH.roundToPx())
+            val colHeights = IntArray(numCols)
+            val positions = arrayOfNulls<Pair<Int, Int>>(placeables.size)
+            placeables.forEachIndexed { index, p ->
+                var col = 0
+                for (c in 1 until numCols) if (colHeights[c] < colHeights[col]) col = c
+                positions[index] = (col * (colWidth + hGap)) to colHeights[col]
+                colHeights[col] += p.height + vGap
+            }
+            val totalHeight = (colHeights.maxOrNull() ?: 0) - if (colHeights.isNotEmpty()) vGap else 0
+            layout(rowWidth, totalHeight.coerceAtLeast(0)) {
+                placeables.forEachIndexed { index, p ->
+                    val (x, y) = positions[index]!!
+                    p.placeRelative(x, y)
                 }
-                y += rowHeights[rowIndex] + vGap
+            }
+        } else {
+            val rows = rowsOf(placeables.map { it.width })
+            val rowHeights = rows.map { row -> row.maxOf { placeables[it].height } }
+            val totalHeight = rowHeights.sum() + vGap * (rows.size - 1).coerceAtLeast(0)
+
+            layout(rowWidth, totalHeight) {
+                var y = 0
+                rows.forEachIndexed { rowIndex, row ->
+                    var x = 0
+                    row.forEach { index ->
+                        placeables[index].placeRelative(x, y)
+                        x += placeables[index].width + hGap
+                    }
+                    y += rowHeights[rowIndex] + vGap
+                }
             }
         }
     }
@@ -658,8 +681,8 @@ private fun <T> SingleSelectChip(
         selected = selected,
         onClick = { onSelect(id) },
         // 2026-12-06 用户反馈：文字左右间距过大、上下太小 ⇒ 覆盖 M3 默认 contentPadding。
-        // 只动内边距，不动 48dp 触控目标（minimumInteractiveComponentSize 仍在）。
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        // 左右再收到 6dp、上下放宽到 8dp；只动内边距，不动 48dp 触控目标。
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
         label = {
             Text(
                 text = label,
@@ -678,6 +701,11 @@ private fun <T> SingleSelectChip(
                 // 「4 行塞不下」,再切字符没有意义。
                 maxLines = textMaxLines,
                 overflow = TextOverflow.Ellipsis,
+                // 2026-12-06 用户反馈「文字不居中」：Text 不给宽度时 `textAlign`
+                // 只在折行时起作用，单行永远贴左。定宽芯片（fillRows 传入 forcedWidth）
+                // 里让文本撑满可用宽度，`TextAlign.Center` 才真的居中。
+                // 不定宽（自然宽度/弹层）时不加，避免把芯片撑到父级宽度。
+                modifier = if (forcedWidth != null) Modifier.fillMaxWidth() else Modifier,
             )
         },
         modifier = Modifier

@@ -183,8 +183,11 @@ fun MetadataPage(
      * `null` = **不渲染这个入口**（默认值，既有测试零改动）。
      * 只在当前卷 `outputExists == true` 时出现，与库页入口同一条判据。
      */
-    onUpdateMeta: ((ComicVolume) -> Unit)? = null,
-) {
+       onUpdateMeta: ((ComicVolume) -> Unit)? = null,
+       /** 卷芯片瀑布流展开态（与打包页共享，见 `LibrarySteps`）。 */
+       waterfallExpanded: Boolean? = null,
+       onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
+   ) {
     // **必须带 key**(2026-10-22 修)。
     //
     // 无参 `remember` 只会在首次组合时用 `libraryState` 播种,之后上层把新状态传下来
@@ -273,6 +276,8 @@ fun MetadataPage(
             childChipDescription = { v -> stringResource(R.string.meta_volume_chip_cd, v.id) },
             childChipLabel = { v -> v.title.ifEmpty { v.id } },
             childAllEntryText = { n -> pluralStringResource(R.plurals.volume_all, n, n) },
+            waterfallExpanded = waterfallExpanded,
+            onWaterfallExpandedChange = onWaterfallExpandedChange,
         )
 
         LazyColumn(

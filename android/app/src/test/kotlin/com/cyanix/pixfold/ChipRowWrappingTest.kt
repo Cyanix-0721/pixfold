@@ -219,19 +219,22 @@ class ChipRowWrappingTest {
             code.any { it.contains("horizontalGap = 4.dp") },
             "芯片行内横向间距必须是 4dp 且左对齐(ChipFlow 的 horizontalGap = 4.dp)",
         )
-        // **纵向间距必须大于横向**(用户 2026-10-24 真机反馈:「chip 内容有换行的情况下,
-        // 左右间隔大了些,上下又几乎没有间隔」)。
-        // 高矮不一的芯片并排时行高由最高那块决定,单行块下方先空一截,再叠加很小的行距
-        // ⇒ 三行芯片在像素上连成一片(实测 x=200 与 x=760 的亮区都只有连续一段
-        //   `1.4..173.1 dp`,行间无暗缝)。所以守「纵 > 横」这个不等式,而不是钉死两个数字
-        // —— 将来再调数值只要还满足它就仍然对。
+        // **chip 之间纵向间距要小**（用户 2026-12-06：「chip 之间上下间隔也太大，
+        // 仍然没有瀑布流的效果」⇒ 收窄到与横向同量级，配合 masonry 列布局）。
+        // 旧判据「纵 > 横」是**按行排版**时代的前提（行高由最高块决定、小行距会粘连），
+        // 2026-12-06 改 masonry 后行不再齐平，那条不等式已不适用，改守「纵 ≤ 横」。
         val hGap = Regex("horizontalGap = (\\d+)\\.dp").find(code.joinToString("\n"))?.groupValues?.get(1)?.toInt()
         val vGap = Regex("verticalGap = (\\d+)\\.dp").find(code.joinToString("\n"))?.groupValues?.get(1)?.toInt()
         assertNotNull(hGap, "必须能从源码读出 ChipFlow 的 horizontalGap")
         assertNotNull(vGap, "必须能从源码读出 ChipFlow 的 verticalGap")
         assertTrue(
-            vGap!! > hGap!!,
-            "纵向行距必须大于横向间距(否则换行时行会粘在一起),实际 横=$hGap 纵=$vGap",
+            vGap!! <= hGap!!,
+            "chip 纵向间距不应大于横向(用户 2026-12-06 要更紧凑的瀑布流)，实际 横=$hGap 纵=$vGap",
+        )
+        // **masonry 瀑布流**：fillRows 模式下按列堆叠，不再是「按行、行高取最高」。
+        assertTrue(
+            code.any { it.contains("colHeights") },
+            "fillRows 必须按列堆叠（masonry），否则矮芯片下方留白、看起来像网格不是瀑布流",
         )
         assertFalse(
             code.any { it.contains("Alignment.CenterHorizontally") },

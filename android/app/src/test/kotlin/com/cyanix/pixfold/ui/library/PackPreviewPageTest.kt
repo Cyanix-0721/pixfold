@@ -408,6 +408,8 @@ class PackPreviewPageTest {
         // 策略卡片(含"删除源目录"警告)只在计划区里渲染 —— 关掉它这条警告根本不在树上,
         // 而 LibrarySteps 的真实接法就是 `showPlanSection = true`(见 LibrarySteps.kt:246)。
         show(sourcePolicy = SourcePolicy.Delete, showPlanSection = true)
+        // 2026-12-06：卷芯片瀑布流占更多纵向空间，警告行可能在视口外，先滚到再断言。
+        scrollTo(TAG_DELETE_WARNING)
         rule.onNodeWithTag(TAG_DELETE_WARNING).assertIsDisplayed()
         assertTrue(
             rule.onAllNodesWithTag(TAG_WARN_ICON).fetchSemanticsNodes().isNotEmpty(),

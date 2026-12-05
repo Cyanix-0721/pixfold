@@ -19,7 +19,6 @@ import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.libraryStateOf
 import com.cyanix.pixfold.ui.organize.TAG_COLLECTION_WATERFALL_HANDLE
 import com.cyanix.pixfold.ui.organize.TAG_COLLECTION_COLLAPSED_LABEL
-import com.cyanix.pixfold.ui.organize.TAG_COLLECTION_WATERFALL_HANDLE
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -138,4 +137,5 @@ class PackVolumeChipScaleTest {
         rule.onNodeWithTag(packVolumeChipTag("aot-1")).assertIsDisplayed()
         rule.onNodeWithTag(packVolumeChipTag("op-102")).assertIsDisplayed()
     }
+
 }

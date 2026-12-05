@@ -37,6 +37,12 @@ fun VolumeChipRow(
     modifier: Modifier = Modifier,
     chipLabel: @Composable (ComicVolume) -> String,
     chipSuffix: @Composable (ComicVolume) -> String = { "" },
+    /**
+     * 瀑布流展开态（2026-12-06 用户反馈「打包页收起状态没和整理页同步」）。
+     * `null` = 本组件自己记住；由上层 `LibrarySteps` 持有时，元数据页与打包页共享同一份。
+     */
+    waterfallExpanded: Boolean? = null,
+    onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     // 2026-12-06 用户裁决「打包页顶栏集合也要有拖动条」：卷芯片也包进共享
     // WaterfallChipSection，和集合页一致（不收口 + 可整块收起）。
@@ -52,6 +58,8 @@ fun VolumeChipRow(
     WaterfallChipSection(
         stateKey = selectorTag,
         collapsedSummary = summary,
+        expanded = waterfallExpanded,
+        onExpandedChange = onWaterfallExpandedChange,
         modifier = modifier,
     ) {
         SingleSelectChipRow(
