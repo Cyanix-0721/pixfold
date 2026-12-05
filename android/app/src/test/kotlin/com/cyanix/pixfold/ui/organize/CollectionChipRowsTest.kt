@@ -11,12 +11,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import kotlin.math.abs
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
@@ -374,6 +376,49 @@ class CollectionChipRowsTest {
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+    }
+
+    // ---- 2026-12-05 用户裁决：集合侧不再收口 / 不再有「全部 N 项」 ----
+
+    @Test
+    fun `集合侧不再出现全部N项收口芯片`() {
+        // 12 个单本集合，在 361dp @ 96dp 下限下必然超过 3 行 —— 旧实现会收口
+        // 并补一块「全部 12 项」芯片。用户 2026-12-05 裁决「不再需要全部X项和收起的选项，
+        // 因为已经有更方便的拖动条了」⇒ 集合侧改成不收口，所有芯片常驻。
+        setContent((1..12).map { collection("c$it") }, initial = "c1")
+
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_COLLECTION_GROUP_ALL).fetchSemanticsNodes().isEmpty(),
+            "集合瀑布流不应再出现「全部 N 项」收口芯片（用户 2026-12-05 裁决）",
+        )
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_COLLECTION_BOOK_ALL).fetchSemanticsNodes().isEmpty(),
+            "2 级浮层本就不收口，也不该出现「全部 N 项」",
+        )
+        // 12 块芯片必须全部在（不收口 = 不隐藏任何一块）。
+        (1..12).forEach { i ->
+            rule.onNodeWithTag(collectionTag("c$i")).assertExists()
+        }
+    }
+
+    @Test
+    fun `收起态拖动条也居中而不是缩到右端`() {
+        // 2026-12-05 用户裁决：「收缩状态时，把这个拖动条和展开状态一样放到中间底部居中
+        // 而不是一起收缩到右边」。收起后 handle 里的 pill 中心必须仍在 handle 水平中心附近。
+        setContent(listOf(collection("trip"), collection("scan")), initial = "trip")
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
+        rule.waitForIdle()
+
+        val handle = rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE)
+            .getUnclippedBoundsInRoot()
+        val pill = rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_PILL, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val handleCx = (handle.left.value + handle.right.value) / 2f
+        val pillCx = (pill.left.value + pill.right.value) / 2f
+        assertTrue(
+            abs(pillCx - handleCx) <= 1.5f,
+            "收起态拖动条应水平居中(handleCx=$handleCx, pillCx=$pillCx)",
+        )
     }
 
     // ---- 夹具 ----

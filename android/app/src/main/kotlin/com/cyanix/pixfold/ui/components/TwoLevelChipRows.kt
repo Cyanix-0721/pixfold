@@ -163,6 +163,12 @@ fun <T> TwoLevelChipRows(
     childAllEntryText: @Composable (Int) -> String,
     modifier: Modifier = Modifier,
     childChipSuffix: @Composable (T) -> String = { "" },
+    /**
+     * 1 级行最多排几行（收口）。默认 [CHIP_COLLAPSE_LINES]（打包页/元数据页保持收口不变）。
+     * 集合瀑布流传 `Int.MAX_VALUE` —— 2026-12-05 用户裁决：集合侧不再需要「全部 N 项」，
+     * 也不该再被 3 行截断（顶部空间本就该铺满）。
+     */
+    topCollapseLines: Int = CHIP_COLLAPSE_LINES,
 ) {
     // ## 只有一个东西可选时整块不渲染
     //
@@ -264,6 +270,7 @@ fun <T> TwoLevelChipRows(
             allEntryText = topAllEntryText,
             // 1 级行垫底色,与浮层内的行区分(2026-10-21 用户裁决「加个遮罩」)。
             emphasized = true,
+            collapseLines = topCollapseLines,
             chipLabel = topChipLabel,
             // 只有 series 芯片需要回报位置 —— 单本点了不展开浮层,不必白量。
             // 按 id 分别存(见上面 anchors 的说明):单个变量会被最后一个芯片覆盖。

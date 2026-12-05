@@ -2,7 +2,6 @@ package com.cyanix.pixfold.ui.organize
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,18 +10,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,11 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -159,6 +152,9 @@ fun CollectionChipRows(
                     activeItemId = activeId,
                     idOf = { it.id },
                     onSelect = onSelect,
+                    // 2026-12-05 用户裁决：集合瀑布流不再需要「全部 N 项」/「收起」——
+                    // 已有下方拖动条可整块收起。故不收口（Int.MAX_VALUE），顶部空间铺满。
+                    topCollapseLines = Int.MAX_VALUE,
                     topTags = ChipRowTags(
                         selectorTag = TAG_COLLECTION_ROW,
                         chipTag = ::groupTag,
@@ -230,11 +226,6 @@ private fun CollectionWaterfallHandle(
         targetValue = if (isDragging) 48.dp else 36.dp,
         label = "collection-handle-pill",
     )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "collection-handle-chevron",
-    )
     val cd = stringResource(if (expanded) R.string.a_chips_collapse_cd else R.string.a_chips_expand_cd)
 
     Box(
@@ -284,16 +275,38 @@ private fun CollectionWaterfallHandle(
             .testTag(TAG_COLLECTION_WATERFALL_HANDLE),
         contentAlignment = Alignment.Center,
     ) {
-        if (expanded) {
+        // 2026-12-05 用户裁决：
+        // ① 去掉手柄右端的三角箭头 —— 它和「拖动条」功能重复(都能切换收起/展开)。
+        // ② 收起态不再把摘要和小条一起缩到右边，而是**和展开态一样把拖动条居中**放在底部；
+        //    摘要仍显示在拖动条上方(缩小占位)，让用户知道当前选的是哪个集合。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!expanded) {
+                Text(
+                    text = collapsedSummary,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {}
+                        .testTag(TAG_COLLECTION_COLLAPSED_LABEL),
+                )
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .height(WATERFALL_HANDLE_HEIGHT)
-                    .padding(horizontal = 12.dp),
+                    .padding(top = if (expanded) 0.dp else 4.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
                         .width(pillWidth)
                         .height(4.dp)
                         .clip(CircleShape)
@@ -304,61 +317,6 @@ private fun CollectionWaterfallHandle(
                         )
                         .testTag(TAG_COLLECTION_WATERFALL_PILL),
                 )
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_drop_down),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = if (isDragging) 0.85f else 0.65f,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(18.dp)
-                        .graphicsLayer { rotationZ = chevronRotation },
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = collapsedSummary,
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) {}
-                        .testTag(TAG_COLLECTION_COLLAPSED_LABEL),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                    alpha = if (isDragging) 0.72f else 0.42f,
-                                ),
-                            ),
-                    )
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_drop_down),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
-                    )
-                }
             }
         }
     }

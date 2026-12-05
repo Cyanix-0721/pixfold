@@ -311,7 +311,12 @@ class OrganizeUiPolishTest {
         assertTrue(chipSrc.contains("surfaceContainerLow"), "CollectionChipRows 应使用 surfaceContainerLow 一体化底托")
         assertTrue(chipSrc.contains("MaterialTheme.shapes.large"), "CollectionChipRows 容器应使用 MaterialTheme.shapes.large")
         assertTrue(chipSrc.contains("pixFoldSurfaceBorder()"), "CollectionChipRows 容器应提供纯黑模式描边")
-        assertTrue(chipSrc.contains("animateFloatAsState") && chipSrc.contains("rotationZ"), "CollectionWaterfallHandle 应带平滑旋转箭头")
+        // 2026-12-05 用户裁决：去掉手柄右端的三角箭头（与拖动条功能重复），
+        // 收起态也改成和展开态一样把拖动条居中。故这里反向守护：不得再有箭头。
+        assertTrue(
+            !chipSrc.contains("ic_arrow_drop_down"),
+            "CollectionWaterfallHandle 不应再有三角箭头（2026-12-05 用户裁决，与拖动条功能重复）",
+        )
     }
 
     // ================= 4. RuleSummaryBar & SchemeSummaryBar 平滑旋转箭头 =================
