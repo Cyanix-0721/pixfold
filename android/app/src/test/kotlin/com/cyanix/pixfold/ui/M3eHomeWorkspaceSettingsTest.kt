@@ -204,6 +204,34 @@ class M3eHomeWorkspaceSettingsTest {
     }
 
     @Test
+    fun `settings theme toggle height stays compact at 1_0x font scale`() {
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(themeMode = ThemeMode.System, accent = AccentChoice.Default),
+                fontScale = 1.0f,
+            ) {
+                var current by remember {
+                    mutableStateOf(PixFoldSettings(themeMode = ThemeMode.System, accent = AccentChoice.Default))
+                }
+                SettingsScreen(
+                    settings = current,
+                    onChange = { current = it },
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+        ThemeMode.entries.forEachIndexed { idx, mode ->
+            val h = rule.onNodeWithTag(themeOptionTag(mode)).getUnclippedBoundsInRoot()
+                .let { (it.bottom - it.top).value }
+            assertTrue(h <= 68f, "主题切换按钮 #$idx 默认字号下高度应保持紧凑（<= 68dp），实测 ${h}dp")
+            assertTrue(h >= 48f - 0.5f, "主题切换按钮 #$idx 应 >= 48dp 触控，实测 ${h}dp")
+        }
+    }
+
+    @Test
     fun `settings accent row and choice dialog show live Cookie9Sided color swatches`() {
         rule.setContent {
             PixFoldNativeTestHost(

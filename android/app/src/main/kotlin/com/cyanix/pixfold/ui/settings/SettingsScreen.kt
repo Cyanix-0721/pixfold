@@ -636,17 +636,17 @@ private fun ThemeModeToggleGroup(
                 shapes = shapes,
                 colors = colors,
                 border = if (!checked) pixFoldSurfaceBorder() else null,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .heightIn(min = 72.dp)
+                    .heightIn(min = 60.dp)
                     .onGloballyPositioned { buttonCoords = it }
                     .testTag(themeOptionTag(mode)),
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         painter = painterResource(themeModeIcon(mode)),

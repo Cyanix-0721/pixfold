@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -72,6 +74,7 @@ import kotlinx.coroutines.launch
 const val TAG_PREVIEW = "preview-root"
 const val TAG_PREVIEW_IMAGE = "preview-image"
 const val TAG_PREVIEW_PAGE_LABEL = "preview-page-label"
+const val TAG_PREVIEW_PAGE_PILL = "preview-page-pill"
 const val TAG_PREVIEW_TOOLBAR = "preview-floating-toolbar"
 const val TAG_PREVIEW_ZOOM_RESET = "preview-zoom-reset"
 const val TAG_PREVIEW_NEXT = "preview-next"
@@ -405,18 +408,26 @@ fun ImagePreview(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .height(48.dp)
+                            .testTag(TAG_PREVIEW_PAGE_PILL),
                     ) {
-                        Text(
-                            text = pageLabel,
-                            style = MaterialTheme.typography.labelLargeEmphasized,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .semantics(mergeDescendants = true) {}
-                                .testTag(TAG_PREVIEW_PAGE_LABEL),
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = pageLabel,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .semantics(mergeDescendants = true) {}
+                                    .testTag(TAG_PREVIEW_PAGE_LABEL),
+                            )
+                        }
                     }
                     // 改名入口(用户 2026-09-25 裁决):只在传了 `rename` 时出现。
                     // 这一层刻意不自己判断"能不能改名" —— 由调用方传入与否表达,

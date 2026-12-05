@@ -222,6 +222,37 @@ class PreviewAndMotionPolishTest {
     }
 
     @Test
+    fun `imagePreview page label pill matches 48dp toolbar height and aligns with nav buttons`() {
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(themeMode = ThemeMode.Dark, accent = AccentChoice.Default),
+            ) {
+                ImagePreview(
+                    items = items(3),
+                    initialIndex = 0,
+                    onClose = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        val pillBounds = rule.onNodeWithTag(TAG_PREVIEW_PAGE_PILL, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val pillH = (pillBounds.bottom - pillBounds.top).value
+        assertTrue(
+            pillH in 47.5f..48.5f,
+            "页码胶囊高度应固定 48dp、与工具栏按钮等高，实测 ${pillH}dp",
+        )
+        val prevBounds = rule.onNodeWithTag(TAG_PREVIEW_PREV).getUnclippedBoundsInRoot()
+        val prevH = (prevBounds.bottom - prevBounds.top).value
+        assertTrue(prevH >= 48f - 0.5f, "上一页按钮高度应 >= 48dp，实测 ${prevH}dp")
+        val dy = kotlin.math.abs(
+            (pillBounds.top.value + pillBounds.bottom.value) / 2f -
+                (prevBounds.top.value + prevBounds.bottom.value) / 2f,
+        )
+        assertTrue(dy <= 2f, "页码胶囊应与上一页按钮垂直居中对齐，中心偏差 ${dy}dp")
+    }
+
+    @Test
     fun `imagePreview double tap spring zoom and pan keep zero outer and content recompositions`() {
         val outerRecompositions = AtomicInteger(0)
         val contentRecompositions = AtomicInteger(0)
