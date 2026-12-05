@@ -107,6 +107,13 @@ fun PixFoldNavHost(
     style: NavTransitionStyle,
     modifier: Modifier = Modifier,
     popTransition: (AnimatedContentTransitionScope<Scene<NavKey>>.(IntSize, Int) -> ContentTransform)? = null,
+    /**
+     * 根级可选的**进入(前进)**转场覆写。为 null 时进入保持瞬切
+     * (`ContentTransform(None, None)`,既有行为)。给一个带非零时长的
+     * [ContentTransform] 时,AnimatedContent 才有进度让 `sharedBounds`
+     * 在「卡片 → 整页」的进入方向做展开动画。
+     */
+    pushTransition: (AnimatedContentTransitionScope<Scene<NavKey>>.(IntSize) -> ContentTransform)? = null,
     builder: PixFoldNavGraphBuilder.() -> Unit,
 ) {
     // NavDisplay 内部用 backStack 的 equals 缓存 NavEntry(entryProvider 不参与 key),
@@ -121,7 +128,10 @@ fun PixFoldNavHost(
         modifier = modifier.fillMaxSize().onGloballyPositioned { hostSize.value = it.size },
         onBack = { backStack.popOne() },
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
-        transitionSpec = { ContentTransform(EnterTransition.None, ExitTransition.None) },
+        transitionSpec = {
+            pushTransition?.invoke(this, hostSize.value)
+                ?: ContentTransform(EnterTransition.None, ExitTransition.None)
+        },
         popTransitionSpec = {
             popTransition?.invoke(this, hostSize.value, SWIPE_EDGE_LEFT)
                 ?: ContentTransform(EnterTransition.None, style.exitTransition())

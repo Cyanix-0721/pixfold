@@ -4,6 +4,14 @@ import android.app.LocaleManager
 import android.os.LocaleList
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,7 +66,6 @@ import com.cyanix.pixfold.nav.ROUTE_CLASS_METADATA
 import com.cyanix.pixfold.nav.popOne
 import com.cyanix.pixfold.nav.rootFadePop
 import com.cyanix.pixfold.nav.settingsSlidePop
-import com.cyanix.pixfold.nav.workflowShrinkPop
 import com.cyanix.pixfold.nav.PreviewRoute
 import com.cyanix.pixfold.nav.SettingsRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
@@ -92,6 +99,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param store 设置存储。默认用 [SharedPrefsSettingsStore];测试可注入内存实现,
  *   从而无需 Android 持久化环境即可断言"设置真的驱动了主题"。
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PixFoldApp(
     store: SettingsStore? = null,
@@ -526,6 +534,8 @@ fun PixFoldApp(
             // 放在 NavDisplay 外层 ⇒ 一处覆盖所有页面。
             val dialogBlur = remember { DialogBlurController() }
             DialogBlurHost(controller = dialogBlur) {
+            SharedTransitionLayout {
+            val rootSharedScope = this
             PixFoldNavHost(
                 backStack = backStack,
                 predictiveBackAnimation = settings.predictiveBackAnimation,
@@ -541,11 +551,32 @@ fun PixFoldApp(
                     when {
                         SettingsRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         PreviewRoute::class in involvedKeys -> previewFadePop()
-                        OrganizeRoute::class in involvedKeys ->
-                            workflowShrinkPop(organizeCardBounds, hostSize)
-                        LibraryRoute::class in involvedKeys ->
-                            workflowShrinkPop(libraryCardBounds, hostSize)
+                        // 工作流→首页的「整页缩回卡片」改由 sharedBounds 独占驱动
+                        // (resizeMode=RemeasureToBounds)；这里返回空转场,避免与
+                        // 旧的 workflowShrinkPop 双层缩放叠加(实测会把整页 bounds 缩成 0)。
+                        OrganizeRoute::class in involvedKeys ||
+                            LibraryRoute::class in involvedKeys ->
+                            ContentTransform(EnterTransition.None, ExitTransition.None)
                         else -> rootFadePop()
+                    }
+                },
+                pushTransition = { _ ->
+                    // 进入方向默认瞬切;只有 Home↔Organize / Home↔Library 给一个短 fade,
+                    // 让 AnimatedContent 有非零时长,sharedBounds 才能在「卡片→整页」展开。
+                    val involvedKeys = setOf(
+                        initialState.entries.last().metadata[ROUTE_CLASS_METADATA],
+                        targetState.entries.last().metadata[ROUTE_CLASS_METADATA],
+                    )
+                    val isWorkflowPush = HomeRoute::class in involvedKeys && (
+                        OrganizeRoute::class in involvedKeys || LibraryRoute::class in involvedKeys
+                        )
+                    if (isWorkflowPush) {
+                        ContentTransform(
+                            targetContentEnter = fadeIn(tween(140)),
+                            initialContentExit = fadeOut(tween(140)),
+                        )
+                    } else {
+                        ContentTransform(EnterTransition.None, ExitTransition.None)
                     }
                 },
             ) {
@@ -597,6 +628,7 @@ fun PixFoldApp(
                             workspaceState = workspaceState,
                             onPickWorkspace = { pickWorkspaceFolder.launch(null) },
                             onOpenWorkspaceList = openWorkspaceList,
+                            sharedScope = rootSharedScope,
                         )
                     }
                 }
@@ -693,6 +725,7 @@ fun PixFoldApp(
                             // 预览已迁到「整理」流程的内层导航(共享元素过渡);这里注入
                             // 全尺寸解码源,让内层 ImagePreview 仍用同一份预览图源。
                             previewImageSource = previewImageSource,
+                            sharedScope = rootSharedScope,
                         )
                     }
                 }
@@ -794,9 +827,11 @@ fun PixFoldApp(
                             onActiveVolumeChange = { activeSession.activeLibraryVolumeId = it },
                             onVolumesChange = { volumeLoader.applyUserEdit(it) },
                             onResetVolumes = { volumeLoader.resetUserEdits() },
+                            sharedScope = rootSharedScope,
                         )
                     }
                 }
+            }
             }
             // ---- 工作区列表弹窗（2026-10-25 规格 §7.2/§7.3）----
             //

@@ -41,13 +41,10 @@ import kotlin.test.assertTrue
  * - 工作流内部(带步骤的容器):「拖动越多当前页越透明然后显示上级页面」→ 只淡出,**不缩放**;
  * - 设置/许可→首页:设置页沿**滑动方向滑出并淡出**,首页从反侧滑入并淡入;
  *   方向由预测性返回的 `swipeEdge` 决定(左边缘→右出,右边缘→左出,普通返回键按右出);
- * - 工作流→首页:整页以首页对应卡片中心为轴**等比缩小并全程淡出**,不拉伸文字
- *   (2026-11-15 用户裁决:「还是之前那种缩放淡化,字体别拉伸,改成整体等比缩放,
- *   文字保持清晰不变形」)。
- *
- * 配方在 `android/app/src/main/kotlin/com/cyanix/pixfold/nav/PixFoldNav.kt`;
- * 工作流返回用 `WORKFLOW_SHRINK_MOTION` 的整页 `scaleOut + fadeOut`,两者同一条
- * `LinearEasing`,时长与延迟完全一致。
+ * - 工作流→首页:整页用 **sharedBounds 容器变换**(`resizeMode=RemeasureToBounds`)
+ *   按目标卡片约束**重排收缩并淡出**,内容重新测量布局、**不做位图拉伸**。
+ *   (2026-12-05 用户方案 B 改判,取代 2026-11-15「整页等比缩放」的旧形态:
+ *   旧的 `WORKFLOW_SHRINK_MOTION` scaleOut 已不再用于工作流返回。)
  *
  * ## 为什么必须**同时**看几何和像素
  *
@@ -59,7 +56,7 @@ import kotlin.test.assertTrue
  * |---|---|---|
  * | 步骤级 | 宽度不变 | 必须变化(上级页露出来) |
  * | 设置返回 | 宽度不变、left 增大 | 必须变化,半程左侧亮度低于落地首页(淡入) |
- * | 工作流返回 | 宽度等比缩小、中心向卡片移动 | 必须变化(淡出) |
+ * | 工作流返回 | 宽、高同时显著缩小(容器重排) | 必须变化(淡出) |
  * | 开关关闭 | 不变 | **逐字节不变** |
  *
  * ## 第三个判别式:手势拉满时必须已经"长成"目标页
@@ -374,7 +371,7 @@ class TransitionStyleTest {
     }
 
     @Test
-    fun `workflow return keeps uniform aspect ratio without stretching`() {
+    fun `workflow return shrinks container without bitmap stretching`() {
         rule.setContent {
             PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource())
         }
@@ -399,12 +396,17 @@ class TransitionStyleTest {
             during.width < before.width * 0.95f,
             "工作流返回应缩小:before=${before.width} during=${during.width}",
         )
-        // 等比缩放:宽高比在全程保持不变;FillBounds 之类把内容拉满目标 bounds 会让比例漂移。
-        assertEquals(
-            ratioBefore,
-            ratioDuring,
-            0.02f,
-            "工作流返回必须整体等比缩放,不能横向拉伸:" +
+        // 2026-12-05 用户改判(方案 B):工作流→首页改用 sharedBounds 容器变换,
+        // resizeMode = RemeasureToBounds —— 内容按目标卡片约束**重新测量重排**,
+        // 而不是 FillBounds 那种把内容按位图**拉伸**填满目标 bounds(后者的直接拉伸
+        // 才会让文字横向变形)。重排会真实改变内部布局比例,故宽高比不再恒定,
+        // 原「ratioDuring == ratioBefore」判据已不适用于新形态;改为断言宽、高
+        // 都显著缩小 —— 页面在整体收缩,而不是被单轴拉宽/拉长。
+        assertTrue(
+            during.height < before.height * 0.95f,
+            "工作流返回应整体收缩,不能被单轴拉伸:" +
+                "before=${before.width}x${before.height} " +
+                "during=${during.width}x${during.height} " +
                 "ratioBefore=$ratioBefore ratioDuring=$ratioDuring",
         )
         release()
