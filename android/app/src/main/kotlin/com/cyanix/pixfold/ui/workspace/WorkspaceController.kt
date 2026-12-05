@@ -181,10 +181,16 @@ class WorkspaceController(
      * **只在读到之后才移到最前**：失败就移到最前会让一条打不开的记录反复霸占第一位。
      * 「移到最前」的动作落在 [load] 的成功分支里（一个位置覆盖 restore / pick / open
      * 三个入口，spec §6 第 2 条），这里只负责发起。
+     *
+     * 2026-12-05 用户裁决：切到某条也**不立刻扫描**，与 [pick] 一致落到
+     * [WorkspaceState.Idle]；「激活的工作区不一定马上要用」，全量遍历留到真正进入
+     * 工作流时。因此这里不再调 [load]（也就不会在切换瞬间 remember 到最前）。
      */
     fun open(treeUri: String) {
         val entry = source.workspaces().firstOrNull { it.handle.treeUri == treeUri } ?: return
-        load(entry.handle)
+        cancelJob()
+        closeWatcher()
+        state = WorkspaceState.Idle(entry.handle)
     }
 
     /**

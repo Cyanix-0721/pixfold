@@ -182,10 +182,15 @@ class WorkspaceControllerListTest {
         assertFalse(controller.listings.single().granted, "缓存授权会显示一个过期的 ✓")
     }
 
-    // ---- T9：open 成功才移到最前 ----
+    // ---- T9：open 不扫描（2026-12-05 用户裁决改判）----
 
     @Test
-    fun `open 成功后把它移到最前`() = runTest {
+    fun `open 只落 Idle 不扫描也不动顺序`() = runTest {
+        // 2026-12-05 用户裁决：调整工作区（含从工作区列表切换）**不立刻全量扫描** ——
+        // 「激活的工作区不一定马上要用」，全量遍历留到真正进入工作流（load）。
+        // 因此 open() 不再 remember，也就不再「移到最前」：不扫描就不该乱动顺序。
+        // （原用例名「open 成功后把它移到最前」是「open 即扫描」时代的语义；
+        //  这条用例本身不删 —— 它现在守护的是「不扫描就不乱动顺序」。）
         val b = WorkspaceEntry(handle("b"))
         val source = ListSource(
             mutableListOf(WorkspaceEntry(handle("a")), b),
@@ -195,13 +200,18 @@ class WorkspaceControllerListTest {
 
         controller.open(b.handle.treeUri)
 
-        assertEquals(b.handle.treeUri, source.entries.first().handle.treeUri)
-        assertEquals(1, source.rememberCalls)
-        assertIs<WorkspaceState.Ready>(controller.state)
+        val idle = assertIs<WorkspaceState.Idle>(controller.state)
+        assertEquals(b.handle.treeUri, idle.handle.treeUri, "切换后当前工作区就是它")
+        assertEquals(0, source.loadCalls, "切工作区不得立刻全量扫描")
+        assertEquals(0, source.rememberCalls, "不扫描就不 remember，顺序保持原样")
+        assertEquals("content://tree/a", source.entries.first().handle.treeUri)
     }
 
     @Test
-    fun `open 失败时不改变顺序`() = runTest {
+    fun `load 失败时不改变顺序`() = runTest {
+        // 2026-12-05 改判：open() 不再扫描，若仍走 open 这条断言恒真（open 根本不 remember），
+        // 就失去了杀伤力。它守护的语义「失败也移到最前会让打不开的记录反复霸占第一位」
+        // 必须挂在真正会扫描的入口上，故改走 load()。
         val b = WorkspaceEntry(handle("b"))
         val source = ListSource(
             mutableListOf(WorkspaceEntry(handle("a")), b),
@@ -209,8 +219,9 @@ class WorkspaceControllerListTest {
         )
         val controller = controller(source, testScope())
 
-        controller.open(b.handle.treeUri)
+        controller.load(b.handle)
 
+        assertIs<WorkspaceState.Failed>(controller.state)
         assertEquals("content://tree/a", source.entries.first().handle.treeUri, "打不开的记录不该霸占第一位")
         assertEquals(0, source.rememberCalls)
     }
@@ -238,6 +249,11 @@ class WorkspaceControllerListTest {
         val source = ListSource(mutableListOf(a), result = LoadResult.Success(collections()))
         val controller = controller(source, testScope())
         controller.open(a.handle.treeUri)
+        // 2026-12-05 改判：open 不再扫描，而 refresh() 在 Idle 下是明确 no-op
+        // （见 WorkspaceController.refresh 首行）。要覆盖 applyRefresh 分支，
+        // 必须先真的进过工作流 —— 显式 load。
+        assertEquals(0, source.rememberCalls, "open 不扫描就不 remember")
+        controller.load(a.handle)
         assertEquals(1, source.rememberCalls)
 
         controller.refresh()
@@ -266,6 +282,9 @@ class WorkspaceControllerListTest {
         )
         val controller = controller(source, testScope())
         controller.open(a.handle.treeUri)
+        assertIs<WorkspaceState.Idle>(controller.state)
+        // 2026-12-05 改判：open 不扫描；applyRefresh 分支要求先有 Ready 态，故显式 load。
+        controller.load(a.handle)
         assertIs<WorkspaceState.Ready>(controller.state)
 
         // 让「这条不是列表最前」这个条件成立：另一个入口刚用过 b。
@@ -350,15 +369,24 @@ class WorkspaceControllerListTest {
     @Test
     fun `移除当前打开的那条会把状态落回 None`() = runTest {
         val a = WorkspaceEntry(handle("a"))
-        val source = ListSource(mutableListOf(a), result = LoadResult.Success(collections()))
+        // **必须留第二条**：只放 a 一条时，remove() 末尾的「列表空了也回 None」兜底
+        // 会让这条断言恒真，`wasCurrent` 判定整个失效也测不出来。留 b 之后，
+        // 回 None 的唯一可能路径就是「删的正是当前那条」。
+        val source = ListSource(
+            mutableListOf(a, WorkspaceEntry(handle("b"))),
+            result = LoadResult.Success(collections()),
+        )
         val controller = controller(source, testScope())
         controller.open(a.handle.treeUri)
-        assertIs<WorkspaceState.Ready>(controller.state)
+        // 2026-12-05 改判：open 后是 Idle 而不是 Ready。这条用例同时是
+        // 「remove() 在 Idle 态下仍能判断『当前是哪条』」的守卫 ——
+        // Idle 带 handle，currentHandle() 取得到，故 wasCurrent 判定成立。
+        assertEquals(a.handle.treeUri, assertIs<WorkspaceState.Idle>(controller.state).handle.treeUri)
 
         controller.remove(a.handle.treeUri)
 
         assertEquals(WorkspaceState.None, controller.state, "不能还停在一个已不在列表里的目录上")
-        assertTrue(controller.listings.isEmpty())
+        assertEquals(listOf("b"), controller.listings.map { it.entry.handle.displayName })
     }
 
     @Test
@@ -373,7 +401,9 @@ class WorkspaceControllerListTest {
 
         controller.remove("content://tree/b")
 
-        assertIs<WorkspaceState.Ready>(controller.state)
+        // 2026-12-05 改判：open 后停在 Idle。删的是别的条目 ⇒ 当前工作区不变，
+        // Idle 的 handle 必须原样保留（而不是被 remove 顺手打回 None）。
+        assertEquals(a.handle.treeUri, assertIs<WorkspaceState.Idle>(controller.state).handle.treeUri)
         assertEquals(listOf("a"), controller.listings.map { it.entry.handle.displayName })
     }
 
@@ -388,7 +418,9 @@ class WorkspaceControllerListTest {
             result = LoadResult.Failed("磁盘满了"),
         )
         val controller = controller(source, testScope())
-        controller.open(a.handle.treeUri)
+        // 2026-12-05 改判：open 不再扫描 ⇒ 造不出 Failed。本用例要守的是
+        // 「remove() 在 Failed 态下的行为」，故显式 load 进工作流拿 Failed。
+        controller.load(a.handle)
         assertIs<WorkspaceState.Failed>(controller.state)
 
         controller.remove(a.handle.treeUri)
@@ -413,7 +445,8 @@ class WorkspaceControllerListTest {
             result = LoadResult.Failed("磁盘满了"),
         )
         val controller = controller(source, testScope())
-        controller.open(a.handle.treeUri)
+        // 2026-12-05 改判：open 不再扫描 ⇒ 显式 load 才能进 Failed 态。
+        controller.load(a.handle)
         assertIs<WorkspaceState.Failed>(controller.state)
 
         controller.remove("content://tree/b")
@@ -622,7 +655,9 @@ class WorkspaceControllerListTest {
             nameResolver = { uri -> uri.substringAfterLast('/') },
             ioDispatcher = StandardTestDispatcher(testScheduler),
         )
-        controller.open(a.handle.treeUri)
+        // 2026-12-05 改判：open 不再扫描，造不出 Ready(a)；本用例要的是
+        // 「添加期间不打断当前工作区（Ready）」，故显式 load。
+        controller.load(a.handle)
         testScheduler.advanceUntilIdle()
         assertIs<WorkspaceState.Ready>(controller.state)
         source.loadCalls = 0
@@ -696,7 +731,9 @@ class WorkspaceControllerListTest {
             nameResolver = { "b" },
             ioDispatcher = StandardTestDispatcher(testScheduler),
         )
-        controller.open(a.handle.treeUri)
+        // 2026-12-05 改判：refresh() 在 Idle 下是 no-op（懒启动不允许回前台补扫），
+        // 要测「addToList 不取消 refresh」必须先真的进过工作流 ⇒ 显式 load。
+        controller.load(a.handle)
         testScheduler.advanceUntilIdle()
         source.loadCalls = 0
 
