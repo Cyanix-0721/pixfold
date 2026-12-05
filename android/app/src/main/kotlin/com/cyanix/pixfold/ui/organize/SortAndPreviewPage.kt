@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.organize
 
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -238,6 +239,13 @@ fun SortAndPreviewPage(
     landscapeDefaultColumns: Int? = null,
     waterfallExpanded: Boolean? = null,
     onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
+    /** 视图模式变化上报（供上层跨预览往返恢复；2026-12-05 修复）。 */
+    onModeChange: (ViewMode) -> Unit = {},
+    /**
+     * 共享元素 scope（排序页缩略图 ↔ 全屏大图）。为 null 时缩略图不挂共享元素修饰符，
+     * 既有单独使用/测试场景行为完全不变。
+     */
+    sharedScope: SharedTransitionScope? = null,
 ) {
     var mode by remember { mutableStateOf(initialMode) }
     // 本地状态权威,初值取自 externalState,每次变更上报上层(理由同 NamingPage:
@@ -393,41 +401,19 @@ fun SortAndPreviewPage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                // 人工调整标记 + 一键重置(验收第 5 项)：
-                // 无人工调整时单行右侧保留透明轻提示；有人工调整时第一行展示计数胶囊，
-                // 第二行右对齐亮起 tonal 重置胶囊，确保 361dp @ 1.3x 中英文均不溢出。
-                if (order.hasManual) {
-                    PixFoldStatusPill(
-                        text = pluralStringResource(R.plurals.a_manual_count, order.manualCount, order.manualCount),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                } else {
-                    ManualResetButton(
-                        manualCount = order.manualCount,
-                        enabled = false,
-                        resetManualCd = resetManualCd,
-                        onReset = {
-                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
-                        },
-                    )
-                }
-            }
-            if (order.hasManual) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ManualResetButton(
-                        manualCount = order.manualCount,
-                        enabled = true,
-                        resetManualCd = resetManualCd,
-                        onReset = {
-                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
-                        },
-                    )
-                }
+                // 人工调整提示(2026-12-05 真机缺陷修复:此前同时画"已手动调整 N 处"计数胶囊
+                // 与"重置人工调整 (N 处)"按钮,两处都带 N、语义重复;现只保留可点的重置按钮,
+                // 无人工调整时单行右侧保留透明轻提示,有人工调整时由第二行右对齐的 tonal 按钮承担)。
+                // 重置按钮始终与「共 XX 张」同一行、同一尺寸,仅按有无手动调整切换可点与底色
+                // (2026-12-05 真机反馈:激活态按钮过大且换到第二行,把「共 XX 张」顶到顶部 ⇒ 统一单行同尺寸)。
+                ManualResetButton(
+                    manualCount = order.manualCount,
+                    enabled = order.hasManual,
+                    resetManualCd = resetManualCd,
+                    onReset = {
+                        updateState(updatePageOrder(state, activeId, resetToAuto(order)))
+                    },
+                )
             }
         }
 
@@ -443,7 +429,7 @@ fun SortAndPreviewPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ModeToggle(mode = mode, onChange = { mode = it })
+                ModeToggle(mode = mode, onChange = { mode = it; onModeChange(it) })
                 // 仅网格模式显示:列表模式没有"列数"这个概念。
                 if (mode == ViewMode.Grid) {
                     ColumnCountButton(
@@ -539,6 +525,7 @@ fun SortAndPreviewPage(
                 columns = columns,
                 scrollToTopSignal = scrollSignal,
                 header = ruleEditorHeader,
+                sharedScope = sharedScope,
             )
 
             ViewMode.List -> DragReorderList(
@@ -554,6 +541,7 @@ fun SortAndPreviewPage(
                     .weight(1f),
                 scrollToTopSignal = scrollSignal,
                 header = ruleEditorHeader,
+                sharedScope = sharedScope,
             )
         }
 
@@ -590,24 +578,19 @@ private fun ManualResetButton(
         colors = ButtonDefaults.filledTonalButtonColors(
             disabledContainerColor = Color.Transparent,
         ),
-        contentPadding = if (enabled) {
-            ButtonDefaults.ButtonWithIconContentPadding
-        } else {
-            PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 3.dp),
         modifier = Modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 36.dp)
             .testTag(TAG_RESET_MANUAL)
             .semantics { contentDescription = resetManualCd },
     ) {
-        if (enabled) {
-            Icon(
-                painter = painterResource(R.drawable.ic_undo),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        }
+        // 两态同结构同尺寸:图标恒在(disabled 时随按钮内容色自动变淡),只切换底色与可点。
+        Icon(
+            painter = painterResource(R.drawable.ic_undo),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(
             text = stringResource(R.string.a_reset_manual, manualCount),
             maxLines = 1,

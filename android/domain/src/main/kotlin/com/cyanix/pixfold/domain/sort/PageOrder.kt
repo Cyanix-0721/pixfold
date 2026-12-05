@@ -39,7 +39,14 @@ fun moveItemTo(state: PageOrderState, id: String, targetIndex: Int): PageOrderSt
     val next = state.order.toMutableList()
     val item = next.removeAt(from)
     next.add(target, item)
-    return state.copy(order = next, manualIds = state.manualIds + id)
+    // 人工标记维护(2026-12-05 真机缺陷:拖走再拖回原位后仍显示"有调整"):
+    // 移到的最终位置若正好是该 id 在自动规则序里的位置,说明它不再偏离,
+    // 从集合里移除;否则记入。这样把图拖回原位后 hasManual 会回落到 false。
+    val autoIndex = sortItems(state.images, state.rule)
+        .withIndex().associate { it.value.id to it.index }
+    val manualIds =
+        if (autoIndex[id] == target) state.manualIds - id else state.manualIds + id
+    return state.copy(order = next, manualIds = manualIds)
 }
 
 fun togglePin(state: PageOrderState, id: String): PageOrderState {

@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,8 @@ fun ThumbRow(
     onPin: (() -> Unit)? = null,
     isDragging: Boolean = false,
     pageIndex: Int? = null,
+    /** 共享元素 scope(列表缩略图 ↔ 全屏大图);为 null 时安全退化。 */
+    sharedScope: SharedTransitionScope? = null,
 ) {
     Surface(
         modifier = modifier
@@ -50,6 +53,13 @@ fun ThumbRow(
             .testTag(TAG_LIST_ROW)
             .alpha(if (isDragging) 0.35f else 1f)
             .heightIn(min = 56.dp)
+            .then(
+                if (sharedScope != null) {
+                    Modifier.pixFoldSharedElement(sharedScope, "preview-${item.id}")
+                } else {
+                    Modifier
+                },
+            )
             .semantics { contentDescription = item.relPath },
         shape = MaterialTheme.shapes.medium,
         color = pixFoldCardContainerColor(),

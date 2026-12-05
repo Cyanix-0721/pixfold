@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
@@ -69,6 +70,8 @@ fun DragReorderList(
     onScrollToTopClick: (() -> Unit)? = null,
     scrollToTopSignal: Int = 0,
     header: (@Composable () -> Unit)? = null,
+    /** 共享元素 scope,透传给每一行缩略图(排序页列表 ↔ 全屏大图)。 */
+    sharedScope: SharedTransitionScope? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -265,6 +268,7 @@ fun DragReorderList(
                         onClick = { onClick(index) },
                         onPin = { onPin(item.id) },
                         pageIndex = index + 1,
+                        sharedScope = sharedScope,
                     )
                 }
             }

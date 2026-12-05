@@ -1,8 +1,12 @@
 package com.cyanix.pixfold.ui.preview
 
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +47,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.ui.components.ItemThumb
+import com.cyanix.pixfold.ui.components.pixFoldSharedElement
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.LocalThumbnailSource
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
@@ -147,6 +153,11 @@ fun ImagePreview(
     modifier: Modifier = Modifier,
     rename: PreviewRename? = null,
     imageSource: ThumbnailSource? = null,
+    /**
+     * 共享元素 scope（排序页缩略图 ↔ 全屏大图）。为 null 时不挂共享元素修饰符，
+     * 既有单独使用/测试场景行为完全不变。
+     */
+    sharedTransitionScope: SharedTransitionScope? = null,
 ) {
     LocalPreviewRecompositionObserver.current?.let { observe ->
         SideEffect { observe("ImagePreview") }
@@ -169,40 +180,46 @@ fun ImagePreview(
         mutableIntStateOf(initialIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
     }
     var chromeVisible by remember { mutableStateOf(true) }
-    val scaleAnim = remember(items.size) { Animatable(MIN_SCALE) }
-    val offsetXAnim = remember(items.size) { Animatable(0f) }
-    val offsetYAnim = remember(items.size) { Animatable(0f) }
+    // 缩放/平移实时值用普通 state **同步**驱动(2026-12-05 真机:放大后拖动滞后、跟不上手指 ——
+    // 原 Animatable.snapTo 走协程排队,连续手势事件读到的是上一帧旧值 ⇒ 位移累积丢失、显慢)。
+    var scale by remember(items.size) { mutableFloatStateOf(MIN_SCALE) }
+    var offsetX by remember(items.size) { mutableFloatStateOf(0f) }
+    var offsetY by remember(items.size) { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val zoomSpring = remember {
         spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = Spring.StiffnessHigh,
             visibilityThreshold = 0.001f,
         )
     }
-    val scaleProvider = remember(scaleAnim) { { scaleAnim.value } }
+    val scaleProvider: () -> Float = remember { { scale } }
 
     fun currentPreviewState(): PreviewState = PreviewState(
         index = pageIndex,
         count = items.size,
-        scale = scaleAnim.value,
-        offsetX = offsetXAnim.value,
-        offsetY = offsetYAnim.value,
+        scale = scale,
+        offsetX = offsetX,
+        offsetY = offsetY,
     )
 
-    fun snapViewTo(scale: Float, offsetX: Float, offsetY: Float) {
-        scope.launch {
-            scaleAnim.snapTo(scale)
-            offsetXAnim.snapTo(offsetX)
-            offsetYAnim.snapTo(offsetY)
-        }
+    fun snapViewTo(newScale: Float, newOffsetX: Float, newOffsetY: Float) {
+        scale = newScale
+        offsetX = newOffsetX
+        offsetY = newOffsetY
     }
 
-    fun animateViewTo(scale: Float, offsetX: Float = 0f, offsetY: Float = 0f) {
+    fun animateViewTo(targetScale: Float, targetOffsetX: Float = 0f, targetOffsetY: Float = 0f) {
         scope.launch {
-            launch { scaleAnim.animateTo(scale, zoomSpring) }
-            launch { offsetXAnim.animateTo(offsetX, zoomSpring) }
-            launch { offsetYAnim.animateTo(offsetY, zoomSpring) }
+            launch {
+                animate(scale, targetScale, animationSpec = zoomSpring) { v, _ -> scale = v }
+            }
+            launch {
+                animate(offsetX, targetOffsetX, animationSpec = zoomSpring) { v, _ -> offsetX = v }
+            }
+            launch {
+                animate(offsetY, targetOffsetY, animationSpec = zoomSpring) { v, _ -> offsetY = v }
+            }
         }
     }
 
@@ -254,35 +271,53 @@ fun ImagePreview(
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (sharedTransitionScope != null) {
+                        Modifier.pixFoldSharedElement(sharedTransitionScope, "preview-${current.id}")
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag(TAG_PREVIEW_IMAGE)
                 .graphicsLayer {
-                    scaleX = scaleAnim.value
-                    scaleY = scaleAnim.value
-                    translationX = offsetXAnim.value
-                    translationY = offsetYAnim.value
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
                 }
                 .semantics {
-                    stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scaleAnim.value))
+                    stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scale))
                     contentDescription = imageCd
                 }
                 .pointerInput(items.size) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        var next = currentPreviewState()
-                        if (zoom != 1f) next = next.zoomed(zoom)
-                        if (next.scale > MIN_SCALE && (pan.x != 0f || pan.y != 0f)) {
-                            next = next.panned(pan.x, pan.y)
+                    // 以双指 centroid 为**焦点**缩放 + 跟随 pan（2026-12-05：不再一律从屏幕中心缩放）。
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val cur = currentPreviewState()
+                        val newScale = (cur.scale * zoom).coerceIn(MIN_SCALE, MAX_SCALE)
+                        if (newScale <= MIN_SCALE) {
+                            snapViewTo(MIN_SCALE, 0f, 0f)
+                        } else {
+                            val k = if (cur.scale == 0f) 1f else newScale / cur.scale
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val ox = (1 - k) * (centroid.x - cx) + k * cur.offsetX + pan.x
+                            val oy = (1 - k) * (centroid.y - cy) + k * cur.offsetY + pan.y
+                            snapViewTo(newScale, ox, oy)
                         }
-                        snapViewTo(next.scale, next.offsetX, next.offsetY)
                     }
                 }
                 .pointerInput(items.size) {
                     detectTapGestures(
                         onTap = { chromeVisible = !chromeVisible },
-                        onDoubleTap = {
-                            if (scaleAnim.value > MIN_SCALE) {
+                        onDoubleTap = { tap ->
+                            if (scale > MIN_SCALE) {
                                 animateViewTo(MIN_SCALE, 0f, 0f)
                             } else {
-                                animateViewTo(DOUBLE_TAP_SCALE, 0f, 0f)
+                                // 以双击点为焦点放大：双击处的内容保持不动，而不是从屏幕中心放大。
+                                val s = DOUBLE_TAP_SCALE
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                animateViewTo(s, (s - 1f) * (cx - tap.x), (s - 1f) * (cy - tap.y))
                             }
                         },
                     )
@@ -292,8 +327,10 @@ fun ImagePreview(
         // 顶部:干净的半透明文件名胶囊 + M3E 形变 tonal 关闭按钮 + 改名反馈（单击图片可沉浸收起）
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
+            enter = fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)) +
+                slideInVertically(animationSpec = tween(150, easing = FastOutSlowInEasing)) { -it },
+            exit = fadeOut(animationSpec = tween(90, easing = FastOutLinearInEasing)) +
+                slideOutVertically(animationSpec = tween(90, easing = FastOutLinearInEasing)) { -it },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Column(
@@ -366,8 +403,10 @@ fun ImagePreview(
         // 底部:缩放提示 / 复位胶囊 + M3E HorizontalFloatingToolbar（上一页 / 页码胶囊 / 重命名 / 下一页）
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)) +
+                slideInVertically(animationSpec = tween(150, easing = FastOutSlowInEasing)) { it },
+            exit = fadeOut(animationSpec = tween(90, easing = FastOutLinearInEasing)) +
+                slideOutVertically(animationSpec = tween(90, easing = FastOutLinearInEasing)) { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(
@@ -497,8 +536,8 @@ private fun PreviewGestureHintPill(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(90, easing = FastOutLinearInEasing)),
     ) {
         Surface(
             shape = CircleShape,
@@ -532,8 +571,10 @@ private fun PreviewZoomResetPill(
     val resetCd = stringResource(R.string.preview_zoom_reset_cd)
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + scaleIn(initialScale = 0.88f),
-        exit = fadeOut() + scaleOut(targetScale = 0.88f),
+        enter = fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)) +
+            scaleIn(initialScale = 0.88f, animationSpec = tween(120, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(90, easing = FastOutLinearInEasing)) +
+            scaleOut(targetScale = 0.88f, animationSpec = tween(90, easing = FastOutLinearInEasing)),
     ) {
         Surface(
             onClick = onReset,

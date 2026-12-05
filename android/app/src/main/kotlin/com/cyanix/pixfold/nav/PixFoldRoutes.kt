@@ -68,6 +68,10 @@ data object OrganizeNamingRoute : NavKey
 @Serializable
 data object OrganizePlanRoute : NavKey
 
+/** 工作流 A · 步骤1 内打开的大图预览(与缩略图做共享元素过渡)。 */
+@Serializable
+data class OrganizePreviewRoute(val index: Int) : NavKey
+
 // ------------------------------------------------- 工作流 B 的步骤(独立 NavDisplay 栈,3 个目的地)
 
 /** 工作流 B · 步骤1 漫画库。 */

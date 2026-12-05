@@ -30,6 +30,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -613,14 +614,19 @@ class MediaGridAndSortPolishTest {
             .config[SemanticsProperties.Text]
             .joinToString("") { it.text }
         assertEquals(TestText.of(R.string.a_reset_manual, 2), activeText)
+        assertTrue(
+            rule.onAllNodesWithText(TestText.plural(R.plurals.a_manual_count, 2, 2))
+                .fetchSemanticsNodes().isEmpty(),
+            "有人工调整时不应再出现「已手动调整 N 处」只读胶囊(与重置按钮重复,2026-12-05 修复)",
+        )
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
         val activeBounds = activeBtn.getUnclippedBoundsInRoot()
         val activeHeightDp = (activeBounds.bottom - activeBounds.top).value
         assertTrue(
-            activeHeightDp >= 48f - 0.5f,
-            "激活态重置按钮高度必须 >= 48dp，实测 ${activeHeightDp}dp",
+            activeHeightDp >= 36f - 0.5f,
+            "激活态重置按钮(新版压低高度)应 >= 36dp，实测 ${activeHeightDp}dp",
         )
         val activeBmp = rule.onRoot().captureToImage().asAndroidBitmap()
         val activeBg = activeBmp.getPixel(4, px((activeBounds.top + activeBounds.bottom).value / 2f))

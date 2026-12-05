@@ -75,24 +75,22 @@ fun applyRuleToCollection(
     }
 }
 
-/** 切换"本组独立":加入时保留当前顺序;移除时立刻用批次规则重排该集合。 */
+/**
+ * 切换"本组独立":只切换**规则归属标记**,不改图片顺序、不触发重排
+ * (2026-12-05 真机反馈:切「本组独立」开关时不应重排网格 / 打乱当前顺序)。
+ */
 fun toggleCustomRule(state: OrganizeState, collectionId: String): OrganizeState {
     val collection = state.collections.firstOrNull { it.id == collectionId } ?: return state
     val current = state.orders[collectionId] ?: pageOrderOf(collection.images, state.batchRule)
-
-    return if (collectionId in state.customRuleCollections) {
-        // 取消独立 -> 用批次规则重排
-        state.copy(
-            customRuleCollections = state.customRuleCollections - collectionId,
-            orders = state.orders + (collectionId to applyRule(current, state.batchRule)),
-        )
+    val nextCustom = if (collectionId in state.customRuleCollections) {
+        state.customRuleCollections - collectionId
     } else {
-        // 转为独立 -> 保留当前顺序(仅把 rule 记为该集合自己的规则)
-        state.copy(
-            customRuleCollections = state.customRuleCollections + collectionId,
-            orders = state.orders + (collectionId to current.copy(rule = current.rule)),
-        )
+        state.customRuleCollections + collectionId
     }
+    return state.copy(
+        customRuleCollections = nextCustom,
+        orders = state.orders + (collectionId to current),
+    )
 }
 
 /** 重排单个集合的页序(拖拽/图钉入口),不改规则。 */

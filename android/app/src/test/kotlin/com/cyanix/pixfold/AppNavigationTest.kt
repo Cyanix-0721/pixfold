@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.cyanix.pixfold.ui.components.TAG_GRID_CARD
+import com.cyanix.pixfold.ui.components.TAG_LIST_ROW
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_CLOSE
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_IMAGE
@@ -25,6 +26,8 @@ import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_RENAME_FIELD
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_RENAME_SAVE
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_RENAMED
 import com.cyanix.pixfold.ui.organize.TAG_GRID
+import com.cyanix.pixfold.ui.organize.TAG_LIST
+import com.cyanix.pixfold.ui.organize.TAG_MODE_LIST_OPTION
 import com.cyanix.pixfold.ui.organize.TAG_NEXT_STEP
 import com.cyanix.pixfold.ui.organize.TAG_PROPOSAL_LIST
 import com.cyanix.pixfold.ui.organize.TAG_STEP_BACK
@@ -57,6 +60,23 @@ class AppNavigationTest {
         rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.onNodeWithTag(TAG_GRID).assertIsDisplayed()
+    }
+
+    @Test
+    fun `list view mode survives opening and closing a preview`() {
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
+        // 切到列表视图
+        rule.onNodeWithTag(TAG_MODE_LIST_OPTION).performClick()
+        rule.onNodeWithTag(TAG_LIST).assertIsDisplayed()
+        // 列表里点第一张打开大图预览
+        rule.onAllNodesWithTag(TAG_LIST_ROW)[0].performClick()
+        rule.onNodeWithTag(TAG_PREVIEW).assertIsDisplayed()
+        // 关闭预览返回列表页
+        rule.onNodeWithTag(TAG_PREVIEW_CLOSE).performClick()
+        // 返回后必须仍是列表,而不是退回默认网格
+        rule.onNodeWithTag(TAG_LIST).assertIsDisplayed()
+        rule.onAllNodesWithTag(TAG_GRID).assertCountEquals(0)
     }
 
     @Test

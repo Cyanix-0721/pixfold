@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,8 @@ fun DraggableThumbCard(
     onPin: () -> Unit,
     modifier: Modifier = Modifier,
     pageIndex: Int? = null,
+    /** 共享元素 scope(排序页缩略图 ↔ 全屏大图);为 null 时安全退化,不挂修饰符。 */
+    sharedScope: SharedTransitionScope? = null,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Card(
@@ -67,6 +70,13 @@ fun DraggableThumbCard(
                 .fillMaxWidth()
                 .testTag(TAG_GRID_CARD)
                 .alpha(if (isDragging) 0.35f else 1f)
+                .then(
+                    if (sharedScope != null) {
+                        Modifier.pixFoldSharedElement(sharedScope, "preview-${item.id}")
+                    } else {
+                        Modifier
+                    },
+                )
                 .semantics { contentDescription = item.fileName },
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = pixFoldCardContainerColor()),

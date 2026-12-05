@@ -21,6 +21,7 @@ import com.cyanix.pixfold.domain.organize.reconcileNamingState
 import com.cyanix.pixfold.domain.organize.reconcileOrganizeState
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.ui.library.LibraryVolumeLoader
+import com.cyanix.pixfold.ui.organize.ViewMode
 import com.cyanix.pixfold.ui.workspace.CachingThumbnailSource
 import com.cyanix.pixfold.ui.workspace.PreviewImageCacheSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceController
@@ -54,6 +55,8 @@ class PixFoldSession(
     private val onShutdownImageLoader: () -> Unit = { coilImageLoader.shutdown() },
 ) {
     var activeCollectionId: String by mutableStateOf("")
+    /** 排序页视图模式（网格/列表）；预览往返时由上层恢复（2026-12-05 真机缺陷修复）。 */
+    var activeSortMode: ViewMode by mutableStateOf(ViewMode.Grid)
     var organizeState: OrganizeState by mutableStateOf(organizeStateOf(emptyList()))
     var namingState: NamingState by mutableStateOf(NamingState(namingSchemeSeedOf(emptyList())))
     var activeLibraryVolumeId: String? by mutableStateOf(null)
@@ -142,6 +145,7 @@ class PixFoldSession(
         organizeState = organizeStateOf(collections)
         namingState = NamingState(namingSchemeSeedOf(collections))
         activeCollectionId = collections.firstOrNull()?.id.orEmpty()
+        activeSortMode = ViewMode.Grid
         activeLibraryVolumeId = null
         volumeLoader.resetToBase(
             workspaceKey = workspaceKey,

@@ -1,5 +1,7 @@
 package com.cyanix.pixfold.ui.organize
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +45,9 @@ import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.NamingScheme
 import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.model.effectiveScheme
+import com.cyanix.pixfold.domain.naming.buildProposals
+import com.cyanix.pixfold.domain.naming.setOverride
 import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.task.CancellationToken
@@ -70,14 +75,19 @@ import com.cyanix.pixfold.nav.NavTransitionStyle
 import com.cyanix.pixfold.nav.PixFoldNavHost
 import com.cyanix.pixfold.nav.OrganizeNamingRoute
 import com.cyanix.pixfold.nav.OrganizePlanRoute
+import com.cyanix.pixfold.nav.OrganizePreviewRoute
 import com.cyanix.pixfold.nav.OrganizeSortRoute
 import com.cyanix.pixfold.nav.goToOrganizeStep
+import com.cyanix.pixfold.nav.popOne
 import com.cyanix.pixfold.nav.popTo
 import com.cyanix.pixfold.nav.popWorkflowStep
 import com.cyanix.pixfold.nav.organizeStepIndex
 import com.cyanix.pixfold.ui.components.PixFoldEmptyState
 import com.cyanix.pixfold.ui.components.ResetAllButton
+import com.cyanix.pixfold.ui.preview.ImagePreview
+import com.cyanix.pixfold.ui.preview.PreviewRename
 import com.cyanix.pixfold.ui.task.withCancellationToken
+import com.cyanix.pixfold.ui.workspace.ThumbnailSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceBar
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
 import com.cyanix.pixfold.ui.workspace.showsWorkspaceBar
@@ -142,12 +152,12 @@ enum class OrganizeStep(val labelRes: Int) {
  * `NavDisplay` 处理(根栈此时是 OrganizeRoute,再返回即首页),故"步骤 1 再返回 →
  * 回首页"无需本组件写代码,也不再需要 `onBack` 参数。
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun OrganizeSteps(
     collections: List<ImageCollection>,
     modifier: Modifier = Modifier,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
-    onOpenPreview: (Int) -> Unit = {},
     onActiveCollectionChange: (String) -> Unit = {},
     /**
      * 步骤级返回是否使用**预测性返回动画**(来自 `settings.predictiveBackAnimation`)。
@@ -171,6 +181,10 @@ fun OrganizeSteps(
     initialActiveCollectionId: String? = null,
     /** 批次状态变化上报(仅上层持有状态时有意义)。 */
     onStateChange: (OrganizeState) -> Unit = {},
+    /** 排序页视图模式种子；预览往返时由上层恢复（2026-12-05 修复）。 */
+    initialSortMode: ViewMode = ViewMode.Grid,
+    /** 视图模式变化上报。 */
+    onSortModeChange: (ViewMode) -> Unit = {},
     /** 上层持有的命名状态(结构 + 覆盖);为 null 时自持。 */
     initialNamingState: NamingState? = null,
     /** 命名状态变化上报(仅上层持有状态时有意义)。 */
@@ -237,6 +251,11 @@ fun OrganizeSteps(
      * 在 `PixFoldApp` 一处同时构造即不会配错。
      */
     undoActions: UndoActions? = null,
+    /**
+     * 预览专用图片来源(不走缩略图缓存的全尺寸解码源)。为 null 时预览退回全局缩略图源,
+     * 与单独使用/测试场景行为一致。
+     */
+    previewImageSource: ThumbnailSource? = null,
 ) {
     // 跨步骤共享的唯一状态源。这些状态**必须留在工作流子 NavDisplay 之外** ——
     // 它们要跨步骤存活,而 NavDisplay 里每个 destination 都是独立作用域。
@@ -447,14 +466,17 @@ fun OrganizeSteps(
             return@Column
         }
 
+        SharedTransitionLayout(modifier = Modifier.weight(1f)) {
+        // 共享元素 scope:内层 NavHost 的所有目的地都在本 lambda 内,故缩略图与全屏大图
+        // 能共享同一套共享元素状态。向下传给 SortAndPreviewPage(缩略图端)与 ImagePreview(大图端)。
+        val sharedScope = this
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,
             // 步骤级 = 只淡出:上级页原样露出(用户规格)
             style = NavTransitionStyle.Step,
-            // weight 必须挂在这里:它是 ColumnScope 扩展,原先挂在三个子页上,
-            // 现在它们各自在独立的 destination 里,外层只剩这一个子节点需要撑满剩余高度。
-            modifier = Modifier.weight(1f),
+            // weight 已移到外层 SharedTransitionLayout;NavHost 自身填满它即可。
+            modifier = Modifier.fillMaxSize(),
         ) {
             composable<OrganizeSortRoute> {
                 DestinationSurface {
@@ -463,8 +485,11 @@ fun OrganizeSteps(
                         SortAndPreviewPage(
                             collections = collections,
                             contentInsets = innerInsets,
-                            onOpenPreview = onOpenPreview,
+                            onOpenPreview = { index -> backStack.add(OrganizePreviewRoute(index)) },
+                            sharedScope = sharedScope,
                             initialCollectionId = activeId,
+                            initialMode = initialSortMode,
+                            onModeChange = onSortModeChange,
                             // ⚠️ 必须**同时**更新本地 activeId **并转发**给外层。
                             // 2026-09-25 修复的真实缺陷:此处原先只写 `{ activeId = it }`,
                             // 于是本组件的 `onActiveCollectionChange` 参数**从未被调用** ——
@@ -483,6 +508,41 @@ fun OrganizeSteps(
                             waterfallExpanded = waterfallExpanded,
                             onWaterfallExpandedChange = { waterfallExpanded = it },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            composable<OrganizePreviewRoute> { route ->
+                DestinationSurface {
+                    val collection = activeCollection
+                    if (collection != null) {
+                        // ⚠️ 必须用**当前页序**,不能用 collection.images(声明序):
+                        // 点击回传的 route.index 是页序下标(见 SortAndPreviewPage 传 items = order.order),
+                        // 两者只在"页序 == 声明序"时碰巧一致。
+                        val pageOrder = state.orders[collection.id]?.order ?: collection.images
+                        // 重命名要显示当前生效的最终名(覆盖优先于建议名),与命名页走同一条求值链。
+                        // 挂 remember:两千张规模下是全量重算,不能每次重组都跑一遍。
+                        val proposals = remember(pageOrder, namingState, collection) {
+                            buildProposals(
+                                pageOrder,
+                                effectiveScheme(namingState, collection),
+                                overrides = namingState.overrides,
+                            ).associateBy { it.image.id }
+                        }
+                        ImagePreview(
+                            items = pageOrder,
+                            initialIndex = route.index,
+                            onClose = { backStack.popOne() },
+                            imageSource = previewImageSource,
+                            rename = PreviewRename(
+                                overrides = namingState.overrides,
+                                finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
+                                onRename = { item, name ->
+                                    updateNamingState(setOverride(namingState, item.id, name))
+                                },
+                            ),
+                            sharedTransitionScope = sharedScope,
                         )
                     }
                 }
@@ -674,6 +734,7 @@ fun OrganizeSteps(
                     }
                 }
             }
+        }
         }
     }
 }

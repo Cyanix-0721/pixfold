@@ -66,6 +66,19 @@ class PageOrderTest {
     }
 
     @Test
+    fun `moving an item away and back to its auto position clears its manual mark`() {
+        val s0 = pageOrderOf(items(5))
+        val id = s0.order.first().id
+        val away = moveItemTo(s0, id, 4)
+        assertTrue(away.isManual(id), "移走后应记录人工标记")
+        assertTrue(away.hasManual)
+        val back = moveItemTo(away, id, 0)
+        assertEquals(s0.order.map { it.id }, back.order.map { it.id }, "移回原位后顺序应回到原始")
+        assertFalse(back.isManual(id), "移回自动位置后不应再标记人工调整")
+        assertFalse(back.hasManual, "移回原位后 hasManual 应为 false")
+    }
+
+    @Test
     fun `moveItemTo unknown id is a silent no-op`() {
         val s = pageOrderOf(items(3))
         val after = moveItemTo(s, "nope", 0)

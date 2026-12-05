@@ -35,9 +35,6 @@ import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
-import com.cyanix.pixfold.domain.model.effectiveScheme
-import com.cyanix.pixfold.domain.naming.buildProposals
-import com.cyanix.pixfold.domain.naming.setOverride
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
@@ -58,6 +55,7 @@ import com.cyanix.pixfold.nav.HomeRoute
 import com.cyanix.pixfold.nav.LicensesRoute
 import com.cyanix.pixfold.nav.NavTransitionStyle
 import com.cyanix.pixfold.nav.PixFoldNavHost
+import com.cyanix.pixfold.nav.previewFadePop
 import com.cyanix.pixfold.nav.ROUTE_CLASS_METADATA
 import com.cyanix.pixfold.nav.popOne
 import com.cyanix.pixfold.nav.rootFadePop
@@ -68,8 +66,6 @@ import com.cyanix.pixfold.nav.SettingsRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
-import com.cyanix.pixfold.ui.preview.ImagePreview
-import com.cyanix.pixfold.ui.preview.PreviewRename
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
@@ -548,6 +544,7 @@ fun PixFoldApp(
                     )
                     when {
                         SettingsRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
+                        PreviewRoute::class in involvedKeys -> previewFadePop()
                         OrganizeRoute::class in involvedKeys ->
                             workflowShrinkPop(organizeCardBounds, hostSize)
                         LibraryRoute::class in involvedKeys ->
@@ -649,8 +646,9 @@ fun PixFoldApp(
                             collections = collections,
                             // 步骤级返回同样跟随手势进度:开关透传进工作流子 NavDisplay 的转场策略。
                             predictiveBackAnimation = settings.predictiveBackAnimation,
-                            onOpenPreview = { index -> backStack.add(PreviewRoute(index)) },
                             onActiveCollectionChange = { activeSession.activeCollectionId = it },
+                            initialSortMode = activeSession.activeSortMode,
+                            onSortModeChange = { activeSession.activeSortMode = it },
                             // ⚠️ 必须回传当前集合:打开预览会让本目的地离开组合,
                             // 内部的 `remember { activeId }` 随之销毁;关闭预览回来是
                             // 新的组合实例,不给种子就会退回首个集合(2026-09-25 修复)。
@@ -696,56 +694,9 @@ fun PixFoldApp(
                             },
                             renameActions = renameActions,
                             undoActions = undoActions,
-                        )
-                    }
-                }
-
-                composable<PreviewRoute> { route ->
-                    // 预览是最内层:返回即关闭预览,回到工作流 A。
-                    // (ImagePreview 内部也有自己的关闭按钮;二者语义一致。)
-                    // Navigation3 的目的地 lambda 直接收到 route key,无需 toRoute。
-                    // 空列表时（用户选了空目录）没有可预览的图 —— 直接不渲染内容。
-                    // 注意这里**不能**用 `?: collections.first()`：空目录是合法状态，
-                    // 抛 NoSuchElementException 会让预览页崩掉。
-                    val activeCollection = collections.firstOrNull { it.id == currentCollectionId }
-                        ?: collections.firstOrNull()
-                    if (activeCollection == null) {
-                        DestinationSurface { }
-                        return@composable
-                    }
-                    // ⚠️ 必须用**当前页序**,不能用 `collection.images`(声明序)。
-                    // 点击回传的 `route.index` 是页序下标(见 SortAndPreviewPage 传
-                    // `items = order.order`);两者只在"页序 == 声明序"时碰巧一致,
-                    // 而 `cn` 集合的声明序是故意打乱的 —— 用声明序会打开另一张图
-                    // (2026-09-25 修复,由 AppNavigationTest 钉住)。
-                    val pageOrder = organizeState.orders[activeCollection.id]?.order
-                        ?: activeCollection.images
-                    // 预览的重命名要显示**当前生效的最终名**(覆盖优先于建议名),
-                    // 故与命名页用同一条求值链:`effectiveScheme` + `buildProposals`。
-                    // 挂 `remember`:两千张规模下这是全量重算,不能每次重组都跑一遍。
-                    val proposals = remember(pageOrder, namingState, activeCollection) {
-                        buildProposals(
-                            pageOrder,
-                            effectiveScheme(namingState, activeCollection),
-                            overrides = namingState.overrides,
-                        ).associateBy { it.image.id }
-                    }
-                    DestinationSurface {
-                        ImagePreview(
-                            items = pageOrder,
-                            initialIndex = route.index,
-                            onClose = { backStack.popOne() },
-                            imageSource = previewImageSource,
-                            // 重命名写回**命名页同一个** `namingState.overrides`
-                            // (键 = SourceItem.id,值 = 完整文件名,空值即撤销覆盖),
-                            // 故两处改名互相同步 —— 不是两份状态。
-                            rename = PreviewRename(
-                                overrides = namingState.overrides,
-                                finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
-                                onRename = { item, name ->
-                                    activeSession.namingState = setOverride(activeSession.namingState, item.id, name)
-                                },
-                            ),
+                            // 预览已迁到「整理」流程的内层导航(共享元素过渡);这里注入
+                            // 全尺寸解码源,让内层 ImagePreview 仍用同一份预览图源。
+                            previewImageSource = previewImageSource,
                         )
                     }
                 }

@@ -82,7 +82,7 @@ class OrganizeStateTest {
     }
 
     @Test
-    fun `removing custom immediately reorders with batch rule`() {
+    fun `removing custom keeps current order without reordering`() {
         val s0 = organizeStateOf(collections())
         val s1 = toggleCustomRule(s0, "c1")
         val s2 = applyRuleToCollection(s1, "c1", nameDesc)   // 独立:降序
@@ -91,12 +91,11 @@ class OrganizeStateTest {
         val s3 = toggleCustomRule(s2, "c1")                  // 取消独立
 
         assertFalse("c1" in s3.customRuleCollections)
+        // 2026-12-05 需求变更:切「本组独立」不触发重排,取消后保留当前顺序。
         assertEquals(
+            listOf("a10", "a2"),
             s3.orders.getValue("c1").order.map { it.id },
-            com.cyanix.pixfold.domain.sort.sortItems(
-                s3.collections.first { it.id == "c1" }.images, s3.batchRule,
-            ).map { it.id },
-            "取消独立后应立刻用 batchRule 重排",
+            "取消独立不应重排,保留当前顺序",
         )
     }
 

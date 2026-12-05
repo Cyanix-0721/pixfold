@@ -4,7 +4,8 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -167,9 +168,9 @@ internal data class WorkflowShrinkFrame(val scale: Float, val alpha: Float)
 /** 整页等比缩放 + 全程同步线性淡出,不改变内容宽高比,文字不被拉伸。 */
 internal val WORKFLOW_SHRINK_MOTION = WorkflowShrinkMotion(
     targetScale = 1f / 3f,
-    durationMillis = 380,
+    durationMillis = 200,
     fadeDelayMillis = 0,
-    fadeDurationMillis = 380,
+    fadeDurationMillis = 200,
 )
 
 /**
@@ -196,13 +197,13 @@ internal fun AnimatedContentTransitionScope<Scene<NavKey>>.workflowShrinkPop(
         targetContentEnter = EnterTransition.None,
         initialContentExit = scaleOut(
             targetScale = motion.targetScale,
-            animationSpec = tween(durationMillis = motion.durationMillis, easing = LinearEasing),
+            animationSpec = tween(durationMillis = motion.durationMillis, easing = FastOutSlowInEasing),
             transformOrigin = origin,
         ) + fadeOut(
             animationSpec = tween(
                 durationMillis = motion.fadeDurationMillis,
                 delayMillis = motion.fadeDelayMillis,
-                easing = LinearEasing,
+                easing = FastOutLinearInEasing,
             ),
         ),
     )
@@ -245,6 +246,12 @@ fun settingsSlidePop(swipeEdge: Int = SWIPE_EDGE_LEFT): ContentTransform {
 
 /** 其余根级页面(许可、预览等)保持原来的只淡出。 */
 fun rootFadePop(): ContentTransform = ContentTransform(EnterTransition.None, fadeOut())
+
+/** 预览 → 工作流:纯淡出(不缩放),避免整页方形缩小的生硬感(2026-12-05 真机反馈)。 */
+fun previewFadePop(): ContentTransform = ContentTransform(
+    EnterTransition.None,
+    fadeOut(animationSpec = tween(180, easing = FastOutLinearInEasing)),
+)
 
 /**
  * 某一档位下「被按在上层的页面」的退出转场。手势跟手与普通返回共用,只由 [style] 决定形态。
