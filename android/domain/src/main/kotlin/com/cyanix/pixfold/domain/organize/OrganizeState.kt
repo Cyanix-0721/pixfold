@@ -67,8 +67,11 @@ fun applyRuleToCollection(
             if (id in state.customRuleCollections) {
                 order // 独立集合保持自己的规则与顺序
             } else {
-                val col = state.collections.firstOrNull { it.id == id } ?: return@mapValues order
-                applyRule(pageOrderOf(col.images, nextBatch), nextBatch)
+                // ⚠️ 必须基于**当前 order 状态**应用新规则，不能 `pageOrderOf(col.images, …)` 从原始图重算 ——
+                // 后者 `pinnedIds` 是空集，会把用户钉住的图钉整批抹掉（2026-12-05 真机反馈
+                // 「图钉似乎没什么用」，复现见 `PinnedSurvivesBatchRuleTest`）。规格 §5.3：
+                // 固定层（pinnedIds）在 applyRule 时**保留**，只有人工层（manualIds）才清空。
+                applyRule(order, nextBatch)
             }
         }
         state.copy(batchRule = nextBatch, orders = nextOrders)
