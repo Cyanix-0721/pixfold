@@ -371,7 +371,7 @@ class TransitionStyleTest {
     }
 
     @Test
-    fun `workflow return shrinks container without bitmap stretching`() {
+    fun `workflow return slides horizontally without scaling`() {
         rule.setContent {
             PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource())
         }
@@ -380,34 +380,31 @@ class TransitionStyleTest {
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_SORT_PAGE).assertExists()
 
-        val before = bounds(TAG_SORT_PAGE)
-        val ratioBefore = before.width / before.height
+        val before = unclippedBounds(TAG_SORT_PAGE)
+        val widthBefore = before.right.value - before.left.value
+        val leftBefore = before.left.value
 
         gestureTo(0.5f)
 
-        val during = bounds(TAG_SORT_PAGE)
-        val ratioDuring = during.width / during.height
+        val during = unclippedBounds(TAG_SORT_PAGE)
+        val widthDuring = during.right.value - during.left.value
+        val leftDuring = during.left.value
         println(
-            "WorkflowAspect probe: before=${before.width}x${before.height} " +
-                "during=${during.width}x${during.height} ratioBefore=$ratioBefore ratioDuring=$ratioDuring",
+            "WorkflowSlide probe: widthBefore=$widthBefore leftBefore=$leftBefore " +
+                "widthDuring=$widthDuring leftDuring=$leftDuring",
         )
 
+        // 2026-12-05 用户裁决:工作流→首页改成与设置页同款**横向位移**。
+        // 缩放在「贴合成卡片 / 内容不变形 / 跟手流畅」三者间不可兼得
+        // (remeasure 每帧重排网格掉帧、FillBounds 各向异性拉伸变形),
+        // 故彻底放弃缩放转场,统一走横滑 —— 判据与设置页一致:宽度不变、整页右移。
         assertTrue(
-            during.width < before.width * 0.95f,
-            "工作流返回应缩小:before=${before.width} during=${during.width}",
+            abs(widthDuring - widthBefore) < 1f,
+            "工作流返回不应缩放:widthBefore=$widthBefore widthDuring=$widthDuring",
         )
-        // 2026-12-05 用户改判(方案 B):工作流→首页改用 sharedBounds 容器变换,
-        // resizeMode = RemeasureToBounds —— 内容按目标卡片约束**重新测量重排**,
-        // 而不是 FillBounds 那种把内容按位图**拉伸**填满目标 bounds(后者的直接拉伸
-        // 才会让文字横向变形)。重排会真实改变内部布局比例,故宽高比不再恒定,
-        // 原「ratioDuring == ratioBefore」判据已不适用于新形态;改为断言宽、高
-        // 都显著缩小 —— 页面在整体收缩,而不是被单轴拉宽/拉长。
         assertTrue(
-            during.height < before.height * 0.95f,
-            "工作流返回应整体收缩,不能被单轴拉伸:" +
-                "before=${before.width}x${before.height} " +
-                "during=${during.width}x${during.height} " +
-                "ratioBefore=$ratioBefore ratioDuring=$ratioDuring",
+            leftDuring > leftBefore + widthBefore * 0.2f,
+            "工作流返回应向右滑出:leftBefore=$leftBefore leftDuring=$leftDuring",
         )
         release()
     }

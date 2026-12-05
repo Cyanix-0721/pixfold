@@ -1,6 +1,5 @@
 package com.cyanix.pixfold.ui.library
 
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,7 +81,6 @@ import com.cyanix.pixfold.nav.libraryStepIndex
 import com.cyanix.pixfold.ui.components.DirMetaButton
 import com.cyanix.pixfold.ui.components.PackProgressDialog
 import com.cyanix.pixfold.ui.components.ResetAllButton
-import com.cyanix.pixfold.ui.components.pixFoldSharedBounds
 import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
@@ -290,7 +288,6 @@ fun LibrarySteps(
      * 用于首页「打包漫画」卡片 ↔ 本工作流整页的容器变换（key = `wf-library`）。
      * `null` = 不挂 sharedBounds、行为退化为普通切换（既有测试一行都不用改）。
      */
-    sharedScope: SharedTransitionScope? = null,
 ) {
     LocalRecompositionObserver.current?.let { observe ->
         SideEffect { observe("LibrarySteps") }
@@ -664,14 +661,7 @@ fun LibrarySteps(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(contentInsets)
-            .then(
-                if (sharedScope != null) {
-                    Modifier.pixFoldSharedBounds(sharedScope, "wf-library")
-                } else {
-                    Modifier
-                },
-            ),
+            .windowInsetsPadding(contentInsets),
     ) {
         // 上次被打断的提示（D2b 第 2 项）。放在**页签行之上**：它讲的是「上一轮
         // 遗留的问题」，与本轮选到哪一步无关；塞进某个步骤里会让只在别的步骤

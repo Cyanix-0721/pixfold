@@ -119,7 +119,7 @@
     <plurals name="workspace_summary_images">
         <item quantity="other">%1$d 张图片</item>
     </plurals>
-    <string name="workspace_demo_note">未选择工作区 —— 选择文件夹即可操作真实文件</string>
+    <string name="workspace_demo_note">未选择工作区</string>
     <!-- ============ 工作区列表弹窗(D4 · 最近 8 条 + 图钉 + 拖拽) ============ -->
     <string name="workspace_list_title">工作区文件夹</string>
     <string name="workspace_section_granted">已持久授权</string>

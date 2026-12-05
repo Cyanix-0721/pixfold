@@ -143,7 +143,7 @@
         <item quantity="one">%1$d image</item>
         <item quantity="other">%1$d images</item>
     </plurals>
-    <string name="workspace_demo_note">No workspace selected — choose a folder to work on real files</string>
+    <string name="workspace_demo_note">No workspace selected</string>
     <!-- ============ Workspace list dialog (D4 · 最近 8 条 + 图钉 + 拖拽) ============ -->
     <string name="workspace_list_title">Workspace folders</string>
     <string name="workspace_section_granted">Persistent access</string>

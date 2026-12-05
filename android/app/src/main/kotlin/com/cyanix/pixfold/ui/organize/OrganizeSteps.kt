@@ -2,7 +2,6 @@ package com.cyanix.pixfold.ui.organize
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,7 +84,6 @@ import com.cyanix.pixfold.nav.popWorkflowStep
 import com.cyanix.pixfold.nav.organizeStepIndex
 import com.cyanix.pixfold.ui.components.PixFoldEmptyState
 import com.cyanix.pixfold.ui.components.ResetAllButton
-import com.cyanix.pixfold.ui.components.pixFoldSharedBounds
 import com.cyanix.pixfold.ui.preview.ImagePreview
 import com.cyanix.pixfold.ui.preview.PreviewRename
 import com.cyanix.pixfold.ui.task.withCancellationToken
@@ -264,7 +262,6 @@ fun OrganizeSteps(
      * **注意**：本组件内部的 `SharedTransitionLayout`（缩略图↔预览用）是另一套，不用它。
      * `null` = 不挂 sharedBounds、行为退化为普通切换（既有测试一行都不用改）。
      */
-    sharedScope: SharedTransitionScope? = null,
 ) {
     // 跨步骤共享的唯一状态源。这些状态**必须留在工作流子 NavDisplay 之外** ——
     // 它们要跨步骤存活,而 NavDisplay 里每个 destination 都是独立作用域。
@@ -374,14 +371,7 @@ fun OrganizeSteps(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(contentInsets)
-            .then(
-                if (sharedScope != null) {
-                    Modifier.pixFoldSharedBounds(sharedScope, "wf-organize")
-                } else {
-                    Modifier
-                },
-            ),
+            .windowInsetsPadding(contentInsets),
     ) {
         // 工作区条（D2a）—— 页签行**上方**的从属信息层。
         //
@@ -485,7 +475,7 @@ fun OrganizeSteps(
         SharedTransitionLayout(modifier = Modifier.weight(1f)) {
         // 共享元素 scope:内层 NavHost 的所有目的地都在本 lambda 内,故缩略图与全屏大图
         // 能共享同一套共享元素状态。向下传给 SortAndPreviewPage(缩略图端)与 ImagePreview(大图端)。
-        val innerSharedScope = this
+        val sharedScope = this
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,
@@ -502,7 +492,7 @@ fun OrganizeSteps(
                             collections = collections,
                             contentInsets = innerInsets,
                             onOpenPreview = { index -> backStack.add(OrganizePreviewRoute(index)) },
-                            sharedScope = innerSharedScope,
+                            sharedScope = sharedScope,
                             initialCollectionId = activeId,
                             initialMode = initialSortMode,
                             onModeChange = onSortModeChange,
@@ -558,7 +548,7 @@ fun OrganizeSteps(
                                     updateNamingState(setOverride(namingState, item.id, name))
                                 },
                             ),
-                            sharedTransitionScope = innerSharedScope,
+                            sharedTransitionScope = sharedScope,
                         )
                     }
                 }

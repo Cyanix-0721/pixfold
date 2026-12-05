@@ -1,7 +1,6 @@
 package com.cyanix.pixfold.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ui.components.PixFoldShapeBadge
-import com.cyanix.pixfold.ui.components.pixFoldSharedBounds
 import com.cyanix.pixfold.ui.theme.pixFoldCardBorder
 import com.cyanix.pixfold.ui.theme.pixFoldCardContainerColor
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
@@ -110,7 +108,6 @@ fun HomeScreen(
      * 用于首页卡片 ↔ 工作流整页的容器变换。`null` = 不挂 sharedBounds、行为退化为普通
      * 切换（既有测试与单独使用场景一行都不用改）。
      */
-    sharedScope: SharedTransitionScope? = null,
 ) {
     // `stringResource` 不能在 `semantics {}` 里调用(那不是 @Composable lambda),须先取出。
     val settingsCd = stringResource(R.string.home_settings_cd)
@@ -164,8 +161,6 @@ fun HomeScreen(
             onClick = onOpenOrganize,
             enabled = canStart,
             onBoundsChange = onOrganizeCardBounds,
-            sharedScope = sharedScope,
-            sharedBoundsKey = "wf-organize",
         )
         Spacer(modifier = Modifier.height(14.dp))
         WorkflowEntry(
@@ -179,8 +174,6 @@ fun HomeScreen(
             onClick = onOpenLibrary,
             enabled = canStart,
             onBoundsChange = onLibraryCardBounds,
-            sharedScope = sharedScope,
-            sharedBoundsKey = "wf-library",
         )
 
         // 工作区条:两张大卡**之下**的从属层(HANDBOOK §4,2026-10-15 用户裁决:
@@ -309,10 +302,6 @@ private fun WorkflowEntry(
     onClick: () -> Unit,
     enabled: Boolean = true,
     onBoundsChange: (Rect?) -> Unit = {},
-    /** 共享元素 scope；与 [sharedBoundsKey] 同时非 null 时才挂 sharedBounds。 */
-    sharedScope: SharedTransitionScope? = null,
-    /** 与工作流整页共享的容器 key（两端必须一致）。 */
-    sharedBoundsKey: Any? = null,
 ) {
     val contentAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA
     val cardShape = MaterialTheme.shapes.extraLarge
@@ -325,13 +314,6 @@ private fun WorkflowEntry(
         enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (sharedScope != null && sharedBoundsKey != null) {
-                    Modifier.pixFoldSharedBounds(sharedScope, sharedBoundsKey)
-                } else {
-                    Modifier
-                },
-            )
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
             .semantics { contentDescription = title },
         shape = cardShape,

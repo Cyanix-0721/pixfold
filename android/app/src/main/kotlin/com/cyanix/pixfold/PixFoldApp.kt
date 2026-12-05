@@ -8,7 +8,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -534,8 +533,6 @@ fun PixFoldApp(
             // 放在 NavDisplay 外层 ⇒ 一处覆盖所有页面。
             val dialogBlur = remember { DialogBlurController() }
             DialogBlurHost(controller = dialogBlur) {
-            SharedTransitionLayout {
-            val rootSharedScope = this
             PixFoldNavHost(
                 backStack = backStack,
                 predictiveBackAnimation = settings.predictiveBackAnimation,
@@ -551,32 +548,12 @@ fun PixFoldApp(
                     when {
                         SettingsRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         PreviewRoute::class in involvedKeys -> previewFadePop()
-                        // 工作流→首页的「整页缩回卡片」改由 sharedBounds 独占驱动
-                        // (resizeMode=RemeasureToBounds)；这里返回空转场,避免与
-                        // 旧的 workflowShrinkPop 双层缩放叠加(实测会把整页 bounds 缩成 0)。
+                        // 工作流→首页:与设置页同款**横向位移**(2026-12-05 用户裁决)。
+                        // 缩放在「贴合卡片 / 不变形 / 流畅」三者间不可兼得(remeasure 掉帧、
+                        // FillBounds 变形),故不再做缩放转场,统一走横滑,彻底避开该矛盾。
                         OrganizeRoute::class in involvedKeys ||
-                            LibraryRoute::class in involvedKeys ->
-                            ContentTransform(EnterTransition.None, ExitTransition.None)
+                            LibraryRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
-                    }
-                },
-                pushTransition = { _ ->
-                    // 进入方向默认瞬切;只有 Home↔Organize / Home↔Library 给一个短 fade,
-                    // 让 AnimatedContent 有非零时长,sharedBounds 才能在「卡片→整页」展开。
-                    val involvedKeys = setOf(
-                        initialState.entries.last().metadata[ROUTE_CLASS_METADATA],
-                        targetState.entries.last().metadata[ROUTE_CLASS_METADATA],
-                    )
-                    val isWorkflowPush = HomeRoute::class in involvedKeys && (
-                        OrganizeRoute::class in involvedKeys || LibraryRoute::class in involvedKeys
-                        )
-                    if (isWorkflowPush) {
-                        ContentTransform(
-                            targetContentEnter = fadeIn(tween(140)),
-                            initialContentExit = fadeOut(tween(140)),
-                        )
-                    } else {
-                        ContentTransform(EnterTransition.None, ExitTransition.None)
                     }
                 },
             ) {
@@ -628,7 +605,6 @@ fun PixFoldApp(
                             workspaceState = workspaceState,
                             onPickWorkspace = { pickWorkspaceFolder.launch(null) },
                             onOpenWorkspaceList = openWorkspaceList,
-                            sharedScope = rootSharedScope,
                         )
                     }
                 }
@@ -725,7 +701,6 @@ fun PixFoldApp(
                             // 预览已迁到「整理」流程的内层导航(共享元素过渡);这里注入
                             // 全尺寸解码源,让内层 ImagePreview 仍用同一份预览图源。
                             previewImageSource = previewImageSource,
-                            sharedScope = rootSharedScope,
                         )
                     }
                 }
@@ -827,7 +802,6 @@ fun PixFoldApp(
                             onActiveVolumeChange = { activeSession.activeLibraryVolumeId = it },
                             onVolumesChange = { volumeLoader.applyUserEdit(it) },
                             onResetVolumes = { volumeLoader.resetUserEdits() },
-                            sharedScope = rootSharedScope,
                         )
                     }
                 }
@@ -881,7 +855,6 @@ fun PixFoldApp(
         }
     }
     }
-}
 
 /**
  * 把设置里的语言应用到系统的 **per-app locale**。

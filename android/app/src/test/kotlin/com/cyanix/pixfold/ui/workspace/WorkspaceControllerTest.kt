@@ -683,8 +683,9 @@ class WorkspaceControllerTest {
 
         assertEquals(true, nameResolverOnIo, "nameResolver 必须在 ioDispatcher 上执行")
         assertTrue(rememberOnIo.isNotEmpty() && rememberOnIo.all { it }, "rememberWorkspace 必须在 ioDispatcher 上执行：$rememberOnIo")
-        val ready = assertIs<WorkspaceState.Ready>(controller.state)
-        assertEquals("IO解析目录", ready.handle.displayName)
+        // 2026-12-05 改判:选完目录不再立刻扫描,落到懒启动态 Idle(进入工作流时才 load)。
+        val idle = assertIs<WorkspaceState.Idle>(controller.state)
+        assertEquals("IO解析目录", idle.handle.displayName)
     }
 
     @Test

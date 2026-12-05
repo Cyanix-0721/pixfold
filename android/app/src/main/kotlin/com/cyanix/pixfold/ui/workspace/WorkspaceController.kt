@@ -293,7 +293,16 @@ class WorkspaceController(
                 }
                 loadingHandle = handle
                 listRejected = rememberResult == RememberResult.RejectedAllPinned
-                executeLoad(handle)
+                // 2026-12-05 用户裁决:选完目录**不立刻扫描**,与冷启动一致落到懒启动态
+                // [WorkspaceState.Idle],真正进入工作流时才 load。
+                // 理由:激活的工作区不一定马上要用,选完就全量扫一遍只是墨迹(千级文件要几秒)。
+                // 唯一例外是被拒(列表满且全钉住):那时目录没能进列表、授权也未必持久,
+                // 保持原先「立刻扫描」以给出确定的成败反馈,而不是留一个可能打不开的 Idle。
+                if (rememberResult == RememberResult.RejectedAllPinned) {
+                    executeLoad(handle)
+                } else {
+                    state = WorkspaceState.Idle(handle)
+                }
             } finally {
                 refreshListings()
             }
