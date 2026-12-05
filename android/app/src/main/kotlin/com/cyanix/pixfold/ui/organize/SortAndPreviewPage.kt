@@ -100,6 +100,7 @@ const val TAG_RESET_MANUAL = "reset-manual"
 const val TAG_SORT_RULE_EDITOR = "sort-rule-editor"
 const val TAG_CUSTOM_RULE_TOGGLE = "custom-rule-toggle"
 const val TAG_COLLECTION_ROW = "collection-row"
+const val TAG_SCANNING_REMAINING = "scanning-remaining"
 
 /**
  * 状态错配时的显式空态 testTag(2026-10-19)。
@@ -246,6 +247,11 @@ fun SortAndPreviewPage(
      * 既有单独使用/测试场景行为完全不变。
      */
     sharedScope: SharedTransitionScope? = null,
+    /**
+     * 首次扫描仍在进行时「还剩多少个目录没查完」（2026-12-05 渐进式加载配套）。
+     * `null` = 已扫完或不适用；>0 时在「共 N 张」那行右侧显示一行轻提示。
+     */
+    scanningRemainingDirs: Int? = null,
 ) {
     var mode by remember { mutableStateOf(initialMode) }
     // 本地状态权威,初值取自 externalState,每次变更上报上层(理由同 NamingPage:
@@ -381,6 +387,21 @@ fun SortAndPreviewPage(
                 }
             },
         )
+
+        // 渐进式加载提示（2026-12-05）：还有目录没扫完时说明「列表还会变多」，
+        // 免得用户觉得集合自己跳出来。扫完即消失，不占常驻高度。
+        val remaining = scanningRemainingDirs
+        if (remaining != null && remaining > 0) {
+            Text(
+                text = pluralStringResource(R.plurals.a_scanning_remaining_dirs, remaining, remaining),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .testTag(TAG_SCANNING_REMAINING),
+            )
+        }
 
         Column(
             modifier = Modifier

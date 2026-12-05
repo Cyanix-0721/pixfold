@@ -114,14 +114,14 @@ interface WorkspaceSource {
      * 让界面能先显示小目录、大目录后台补齐，而不是干等整棵树扫完。
      *
      * 契约：
-     * - [onPartial] 可能在**任意线程**、被调用**多次**；每次给的是一份**完整快照**
-     *   （可直接当 `Ready.collections` 用），不是增量。
+     * - [onUpdate] 可能在**任意线程**、被调用**多次**；每次给的是一份**完整快照**
+     *   （可直接当 `Ready.collections` 用），不是增量；并带上「还剩 N 个目录」。
      * - 快照只会**单调变多**（不会回退）；最终返回值仍是权威的完整结果。
      * - 默认实现直接退化为一次性 [loadCollections]（不回调），故既有假源/测试零改动。
      */
     fun loadCollectionsProgressive(
         handle: WorkspaceHandle,
-        onPartial: (List<ImageCollection>) -> Unit,
+        onUpdate: (ScanUpdate) -> Unit,
     ): LoadResult = loadCollections(handle)
 
     /** 读一个来源文件的原始字节（预览 / 打包用）。读不到返回 `null`。 */
@@ -145,6 +145,17 @@ interface WorkspaceSource {
      */
     fun watchChanges(handle: WorkspaceHandle, onChange: () -> Unit): WorkspaceChangeWatcher? = null
 }
+
+/**
+ * 渐进式扫描的中间快照。
+ *
+ * @param collections 目前已确认的集合（单调变多，可直接当 `Ready.collections` 用）。
+ * @param remainingDirs 还有多少个目录没查完；0 表示扫描已收尾。UI 用它显示「还剩 N 个目录」。
+ */
+data class ScanUpdate(
+    val collections: List<ImageCollection>,
+    val remainingDirs: Int,
+)
 
 /** [WorkspaceSource.loadCollections] 的结果。授权失效是**预期内**状态，不是异常。 */
 sealed interface LoadResult {

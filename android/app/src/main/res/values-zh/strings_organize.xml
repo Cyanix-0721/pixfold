@@ -30,6 +30,9 @@
     <string name="a_chips_collapse_cd">收起集合列表</string>
     <string name="a_chips_expand_cd">展开集合列表</string>
     <string name="a_chips_collapsed_current">当前集合：%1$s</string>
+    <plurals name="a_scanning_remaining_dirs">
+        <item quantity="other">正在扫描：还剩 %1$d 个目录…</item>
+    </plurals>
     <plurals name="a_image_count">
         <item quantity="other">共 %1$d 张</item>
     </plurals>

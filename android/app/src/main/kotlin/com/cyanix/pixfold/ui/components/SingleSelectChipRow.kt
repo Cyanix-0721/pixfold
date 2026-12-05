@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +35,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInWindow
@@ -570,6 +574,10 @@ private fun <T> SingleSelectChip(
     // 长度不随数据增长;把它一起截断会让「这卷被排除」这条关键信息时有时无
     // —— 名字越长越容易被砍掉,正好是最需要看标记的场合(2026-10-21 改判)。
     val label = truncateChipLabel(chipLabel(item)) + chipSuffix(item)
+    // 2026-12-05：渐进式加载时集合会陆续加进来。给每块芯片按 id 做一次淡入，
+    // 新出现的芯片"长出来"而不是硬跳出来；同一 id 重组不会重播（remember(id)）。
+    val appearAlpha = remember(id) { Animatable(0f) }
+    LaunchedEffect(id) { appearAlpha.animateTo(1f, tween(durationMillis = 200)) }
     FilterChip(
         selected = selected,
         onClick = { onSelect(id) },
@@ -595,6 +603,7 @@ private fun <T> SingleSelectChip(
         },
         modifier = Modifier
             .widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH)
+            .graphicsLayer { alpha = appearAlpha.value }
             .testTag(tag)
             .semantics { contentDescription = description }
             .then(
@@ -606,4 +615,3 @@ private fun <T> SingleSelectChip(
             ),
     )
 }
-

@@ -158,7 +158,7 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
     }
 
     override fun loadCollections(handle: WorkspaceHandle): LoadResult =
-        loadInternal(handle, onPartial = null)
+        loadInternal(handle, onUpdate = null)
 
     /**
      * 渐进式扫描（2026-12-05）：并发扫目录的同时，每查完一个目录就调度一次"快照回调"。
@@ -169,12 +169,12 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
      */
     override fun loadCollectionsProgressive(
         handle: WorkspaceHandle,
-        onPartial: (List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit,
-    ): LoadResult = loadInternal(handle, onPartial = onPartial)
+        onUpdate: (com.cyanix.pixfold.domain.source.ScanUpdate) -> Unit,
+    ): LoadResult = loadInternal(handle, onUpdate = onUpdate)
 
     private fun loadInternal(
         handle: WorkspaceHandle,
-        onPartial: ((List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit)?,
+        onUpdate: ((com.cyanix.pixfold.domain.source.ScanUpdate) -> Unit)?,
     ): LoadResult {
         // `Uri.parse` 是**宽容解析**：永不抛异常、永不返回 null，非法串只会得到一个
         // 内容怪异的 Uri。因此这里**没有**「解析失败」这一支 —— 真正的失败判据是
@@ -184,12 +184,14 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         val treeUri = handle.treeUri.toUri()
         // 扫描结束标志：定时取样线程据此退出，且退出后不再推快照（避免旧快照覆盖最终 Ready）。
         val scanning = java.util.concurrent.atomic.AtomicBoolean(true)
+        // 还剩多少个目录任务没跑完（含排队中 + 正在查）。取样器据此显示「还剩 N 个目录」。
+        val pending = java.util.concurrent.atomic.AtomicInteger(1)
         val out = java.util.Collections.synchronizedList(mutableListOf<SourceDoc>())
         return try {
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootName = handle.displayName.ifEmpty { queryDisplayName(treeUri, rootDocId) }
-            val sampler = if (onPartial == null) null else startPartialSampler(out, rootName, onPartial, scanning)
-            collectParallel(treeUri, rootDocId, out)
+            val sampler = if (onUpdate == null) null else startPartialSampler(out, rootName, onUpdate, scanning, pending)
+            collectParallel(treeUri, rootDocId, out, pending)
             scanning.set(false)
             sampler?.join(EMIT_THROTTLE_MS * 2)
             LoadResult.Success(collectionsFrom(rootName, out))
@@ -216,8 +218,9 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
     private fun startPartialSampler(
         out: MutableList<SourceDoc>,
         rootName: String,
-        onPartial: (List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit,
+        onUpdate: (com.cyanix.pixfold.domain.source.ScanUpdate) -> Unit,
         scanning: java.util.concurrent.atomic.AtomicBoolean,
+        pending: java.util.concurrent.atomic.AtomicInteger,
     ): Thread {
         val t = Thread {
             var lastCount = -1
@@ -233,7 +236,14 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
                 lastCount = snap.size
                 try {
                     val cols = collectionsFrom(rootName, snap)
-                    if (cols.isNotEmpty()) onPartial(cols)
+                    if (cols.isNotEmpty()) {
+                        onUpdate(
+                            com.cyanix.pixfold.domain.source.ScanUpdate(
+                                collections = cols,
+                                remainingDirs = pending.get().coerceAtLeast(0),
+                            ),
+                        )
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "partial sampler: 快照回调失败", e)
                 }
@@ -368,10 +378,12 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         treeUri: Uri,
         rootDocId: String,
         out: MutableList<SourceDoc> = java.util.Collections.synchronizedList(mutableListOf()),
+        pending: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger(1),
     ): List<SourceDoc> {
         // 待查队列：元素 = (docId, relPath, depth)
         val queue = java.util.concurrent.LinkedBlockingQueue<Triple<String, String, Int>>()
-        val outstanding = java.util.concurrent.atomic.AtomicInteger(1)
+        val outstanding = pending
+        outstanding.set(1)
         queue.put(Triple(rootDocId, "", 0))
         val pool = java.util.concurrent.Executors.newFixedThreadPool(SCAN_PARALLELISM)
         try {

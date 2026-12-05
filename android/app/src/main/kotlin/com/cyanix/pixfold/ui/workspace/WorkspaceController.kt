@@ -77,6 +77,15 @@ class WorkspaceController(
         private set
 
     /**
+     * 首次扫描还在跑时，**还剩多少个目录没查完**（2026-12-05，渐进式加载配套）。
+     *
+     * `null` = 没在扫（或已扫完）。界面据此显示「正在扫描：还剩 N 个目录」，
+     * 让用户知道「集合列表还会变多」，而不是觉得列表自己莫名其妙地跳。
+     */
+    var scanningRemainingDirs: Int? by mutableStateOf(null)
+        private set
+
+    /**
      * 列表快照。**含 granted 运行时判定**，每次 [openList] 与任何增删改后重算。
      *
      * 不缓存 `granted`：持久授权可能在应用外被撤销（用户在系统设置里删了），
@@ -381,6 +390,7 @@ class WorkspaceController(
         generation++
         isRefreshing = false
         refreshQueued = false
+        scanningRemainingDirs = null
     }
 
     /**
@@ -416,17 +426,20 @@ class WorkspaceController(
         // 让用户先看到小目录、大目录（1600 条那种）后台补，而不是干等整棵树。
         // 快照回调来自 IO 线程，必须先切回主线程再改 Compose 状态。
         val first = withContext(ioDispatcher) {
-            source.loadCollectionsProgressive(handle) { partial ->
-                if (partial.isNotEmpty() && gen == generation) {
+            source.loadCollectionsProgressive(handle) { update ->
+                if (update.collections.isNotEmpty() && gen == generation) {
                     scope.launch {
                         // 二次校验：排队到主线程这段时间里可能已被新一次 load 顶掉。
-                        if (gen == generation && partial.isNotEmpty()) {
-                            state = WorkspaceState.Ready(handle, partial)
+                        if (gen == generation && update.collections.isNotEmpty()) {
+                            state = WorkspaceState.Ready(handle, update.collections)
+                            scanningRemainingDirs = update.remainingDirs.takeIf { it > 0 }
                         }
                     }
                 }
             }
         }
+        // 扫描收尾（不论成功失败）都清掉「还剩 N 个目录」。
+        if (gen == generation) scanningRemainingDirs = null
 
         // 授权失效的自动重试（D2b 退出条件 ③「授权失效恢复流程」）。
         //

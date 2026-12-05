@@ -665,6 +665,8 @@ fun PixFoldApp(
                             // 工具栏列的临时覆盖不回写这里)。
                             portraitDefaultColumns = settings.portraitDefaultColumns,
                             landscapeDefaultColumns = settings.landscapeDefaultColumns,
+                            // 首次扫描未完成时，「正在扫描：还剩 N 个目录」提示（渐进式加载配套）。
+                            scanningRemainingDirs = workspaceController.scanningRemainingDirs,
                             // 工作区条（D2a）：页签行上方的从属信息层。
                             // HANDBOOK §4（2026-10-15 用户裁决）把它定为「范围」而非「任务」，
                             // 故不做成第 4 个页签；选目录入口也长在工作流内部，不进首页。
