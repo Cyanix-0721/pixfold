@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.cyanix.pixfold.R
@@ -394,8 +395,9 @@ class PlanWiringTest {
 
         // 选择"打包后删除源目录"(危险动作)
         rule.onNodeWithTag("policy-source-" + SourcePolicy.Delete.name).performClick()
-        // 卡片上立刻出现红色警告
-        rule.onNodeWithTag(TAG_DELETE_WARNING).assertIsDisplayed()
+        // 卡片上立刻出现红色警告。2026-12-06：卷芯片多了收放把手，页面内容整体下移，
+        // 这张卡在视口内与否取决于滚动位置，故先滚到再断言（它必须在组合里且可见）。
+        rule.onNodeWithTag(TAG_DELETE_WARNING).performScrollTo().assertIsDisplayed()
 
         clickBPackConfirm()
         rule.onNodeWithTag(TAG_CONFIRM_GENERAL).assertIsDisplayed()

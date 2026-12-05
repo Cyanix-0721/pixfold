@@ -3,6 +3,7 @@ package com.cyanix.pixfold.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ComicVolume
 
@@ -37,21 +38,41 @@ fun VolumeChipRow(
     chipLabel: @Composable (ComicVolume) -> String,
     chipSuffix: @Composable (ComicVolume) -> String = { "" },
 ) {
-    SingleSelectChipRow(
-        items = volumes,
-        activeId = activeId,
-        idOf = { it.id },
-        onSelect = onSelect,
-        selectorTag = selectorTag,
-        chipTag = chipTag,
-        allEntryTag = allEntryTag,
-        // 卷芯片的无障碍文案按 id 生成(调用方传入的是 (String) -> String),
-        // 通用底层要的是按条目生成,故在这里把卷映射回 id。
-        chipDescription = { volume -> chipDescription(volume.id) },
+    // 2026-12-06 用户裁决「打包页顶栏集合也要有拖动条」：卷芯片也包进共享
+    // WaterfallChipSection，和集合页一致（不收口 + 可整块收起）。
+    val active = volumes.firstOrNull { it.id == activeId } ?: volumes.firstOrNull()
+    val summary = if (active != null) {
+        stringResource(
+            R.string.a_chips_collapsed_current,
+            stringResource(R.string.a_collection_chip, chipLabel(active), active.pages.size),
+        )
+    } else {
+        ""
+    }
+    WaterfallChipSection(
+        stateKey = selectorTag,
+        collapsedSummary = summary,
         modifier = modifier,
-        allEntryText = { n -> pluralStringResource(R.plurals.volume_all, n, n) },
-        chipLabel = chipLabel,
-        chipSuffix = chipSuffix,
-    )
+    ) {
+        SingleSelectChipRow(
+            items = volumes,
+            activeId = activeId,
+            idOf = { it.id },
+            onSelect = onSelect,
+            selectorTag = selectorTag,
+            chipTag = chipTag,
+            allEntryTag = allEntryTag,
+            // 卷芯片的无障碍文案按 id 生成(调用方传入的是 (String) -> String),
+            // 通用底层要的是按条目生成,故在这里把卷映射回 id。
+            chipDescription = { volume -> chipDescription(volume.id) },
+            allEntryText = { n -> pluralStringResource(R.plurals.volume_all, n, n) },
+            // 2026-12-05 用户裁决：三处统一「不再收口 + 每行等宽填满」，卷芯片也开启。
+            collapseLines = Int.MAX_VALUE,
+            fillRows = true,
+            // 外层 WaterfallChipSection 已是唯一底托，不再叠一层。
+            surface = false,
+            chipLabel = chipLabel,
+            chipSuffix = chipSuffix,
+        )
+    }
 }
-

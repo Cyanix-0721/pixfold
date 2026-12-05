@@ -164,11 +164,17 @@ fun <T> TwoLevelChipRows(
     modifier: Modifier = Modifier,
     childChipSuffix: @Composable (T) -> String = { "" },
     /**
-     * 1 级行最多排几行（收口）。默认 [CHIP_COLLAPSE_LINES]（打包页/元数据页保持收口不变）。
-     * 集合瀑布流传 `Int.MAX_VALUE` —— 2026-12-05 用户裁决：集合侧不再需要「全部 N 项」，
-     * 也不该再被 3 行截断（顶部空间本就该铺满）。
+     * 1 级行最多排几行（收口）。
+     *
+     * 2026-12-05 用户裁决：**统一**为不再收口（打包页 / 元数据页 / 集合页三处一致）——
+     * 「不再需要『全部 N 项』和『收起』的选项，因为已经有更方便的拖动条了」。
+     * 故默认 `Int.MAX_VALUE`；组件仍保留收口能力（传有限值即可），供单测/将来复用。
      */
-    topCollapseLines: Int = CHIP_COLLAPSE_LINES,
+    topCollapseLines: Int = Int.MAX_VALUE,
+    /** 1 级行是否自带底色。集合页由外层 Surface 统一垫底 ⇒ 传 false，避免叠两层。 */
+    topSurface: Boolean = true,
+    /** 1 级行是否每行等宽填满（2026-12-05 用户裁决，三处统一开启）。 */
+    topFillRows: Boolean = true,
 ) {
     // ## 只有一个东西可选时整块不渲染
     //
@@ -271,6 +277,8 @@ fun <T> TwoLevelChipRows(
             // 1 级行垫底色,与浮层内的行区分(2026-10-21 用户裁决「加个遮罩」)。
             emphasized = true,
             collapseLines = topCollapseLines,
+            surface = topSurface,
+            fillRows = topFillRows,
             chipLabel = topChipLabel,
             // 只有 series 芯片需要回报位置 —— 单本点了不展开浮层,不必白量。
             // 按 id 分别存(见上面 anchors 的说明):单个变量会被最后一个芯片覆盖。

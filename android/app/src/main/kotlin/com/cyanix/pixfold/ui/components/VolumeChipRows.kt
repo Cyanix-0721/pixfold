@@ -3,6 +3,8 @@ package com.cyanix.pixfold.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.comic.groupVolumes
 import com.cyanix.pixfold.domain.model.ComicVolume
 
@@ -66,21 +68,41 @@ fun VolumeChipRows(
         }
     }
 
-    TwoLevelChipRows(
-        groups = groups,
-        activeItemId = activeId,
-        idOf = { it.id },
-        onSelect = onSelect,
-        topTags = topTags,
-        childTags = childTags,
-        singleTopChipTag = singleTopChipTag,
-        topChipDescription = topChipDescription,
-        topChipLabel = topChipLabel,
-        topAllEntryText = topAllEntryText,
-        childChipDescription = childChipDescription,
-        childChipLabel = childChipLabel,
-        childChipSuffix = childChipSuffix,
-        childAllEntryText = childAllEntryText,
+    // 2026-12-06：元数据页卷芯片也进共享瀑布流容器（拖动条 + 收起摘要），
+    // 与打包页/集合页一致，不再「不收口且永远展开」。
+    val active = volumes.firstOrNull { it.id == activeId } ?: volumes.firstOrNull()
+    val summary = if (active != null) {
+        val name = active.title.ifEmpty { active.id }
+        stringResource(
+            R.string.a_chips_collapsed_current,
+            stringResource(R.string.a_collection_chip, name, active.pages.size),
+        )
+    } else {
+        ""
+    }
+    WaterfallChipSection(
+        stateKey = topTags.selectorTag,
+        collapsedSummary = summary,
         modifier = modifier,
-    )
+    ) {
+        TwoLevelChipRows(
+            groups = groups,
+            activeItemId = activeId,
+            idOf = { it.id },
+            onSelect = onSelect,
+            topTags = topTags,
+            childTags = childTags,
+            singleTopChipTag = singleTopChipTag,
+            topChipDescription = topChipDescription,
+            topChipLabel = topChipLabel,
+            topAllEntryText = topAllEntryText,
+            childChipDescription = childChipDescription,
+            childChipLabel = childChipLabel,
+            childChipSuffix = childChipSuffix,
+            childAllEntryText = childAllEntryText,
+            // 外层已是唯一底托，内层不再叠。
+            topSurface = false,
+            modifier = Modifier,
+        )
+    }
 }

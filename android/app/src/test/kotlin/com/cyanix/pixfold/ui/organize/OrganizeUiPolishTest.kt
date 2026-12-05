@@ -307,7 +307,9 @@ class OrganizeUiPolishTest {
             "重新展开后收起态当前集合标签应隐藏",
         )
 
-        val chipSrc = readAppSource("src/main/kotlin/com/cyanix/pixfold/ui/organize/CollectionChipRows.kt")
+        // 2026-12-06：瀑布流容器已抽到共享组件 `WaterfallChipSection`，
+        // 集合/打包/元数据三页共用；底托与边框的唯一实现也在那里。
+        val chipSrc = readAppSource("src/main/kotlin/com/cyanix/pixfold/ui/components/WaterfallChipSection.kt")
         assertTrue(chipSrc.contains("surfaceContainerLow"), "CollectionChipRows 应使用 surfaceContainerLow 一体化底托")
         assertTrue(chipSrc.contains("MaterialTheme.shapes.large"), "CollectionChipRows 容器应使用 MaterialTheme.shapes.large")
         assertTrue(chipSrc.contains("pixFoldSurfaceBorder()"), "CollectionChipRows 容器应提供纯黑模式描边")

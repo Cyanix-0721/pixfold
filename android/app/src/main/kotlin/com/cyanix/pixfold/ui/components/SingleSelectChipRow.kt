@@ -9,11 +9,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +137,13 @@ fun <T> SingleSelectChipRow(
     chipTextMaxLines: Int = CHIP_TEXT_MAX_LINES,
     surface: Boolean = true,
     onChipBounds: ((id: String, bounds: Rect) -> Unit)? = null,
+    /**
+     * 每行芯片**等宽拉开填满整行**（2026-12-05 用户裁决「每行等宽填满」）。
+     *
+     * false = 老行为（左对齐、右侧按自然宽度留白）；true 时按行把剩余宽度等分给该行每块。
+     * 单块芯片不会被拉成占满整行（那样像一条按钮），上限见 [CHIP_FILL_MAX_WIDTH]。
+     */
+    fillRows: Boolean = false,
 ) {
     // ## 展开态的重置键是**条目 id 序列**,不是 items 实例
     //
@@ -191,9 +200,11 @@ fun <T> SingleSelectChipRow(
             // CHIP_MAX_WIDTH,横向 6dp 反而显宽。故横收窄到 4、纵放大到 10,
             // 让「行」成为主要分界。
             horizontalGap = 4.dp,
-            verticalGap = 10.dp,
+            // 2026-12-06 用户反馈「chip 之间上下间隔太大」：10 → 6。
+            verticalGap = 6.dp,
             collapseLines = collapseLines,
             expanded = expanded,
+            fillRows = fillRows,
             // ## 收起态写的是**条目总数**,不是被收起的块数
             //
             // 2026-10-24 自查发现的真缺陷:原写法是 `allEntryText(total - hidden)`,
@@ -211,16 +222,16 @@ fun <T> SingleSelectChipRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    // ## 展开态才限高 + 内滚(2026-10-24 评审 C1)
+                    // ## 限高 + 内滚（2026-12-05 起扩展到「不收口」这一档）
                     //
-                    // 收起态本身有 [CHIP_COLLAPSE_LINES] 封顶,不需要滚动容器;给它套
-                    // `heightIn` 反而会在极端字体缩放下平白截断。展开态没有上限,
-                    // 40 卷 ≈ 1200dp 会把宿主页面的 `weight(1f)` 挤成 0 —— 用户既看不到
-                    // 下方内容,**也够不到末尾那枚「收起」芯片**。
+                    // 老逻辑只在展开态限高：收起态有 [CHIP_COLLAPSE_LINES] 封顶，不需要。
+                    // 但 2026-12-05 用户裁决「三处一律不再收口」后，芯片行在**任何**状态下
+                    // 都可能无限长（40 卷 ≈ 1200dp），会把宿主页面的 `weight(1f)` 挤成 0，
+                    // 下方预览永久不可达。故 `collapseLines == Int.MAX_VALUE` 这一档也限高 +
+                    // 内滚 —— 芯片自己滚，预览永远可达。
                     //
-                    // 于是:展开态 318dp 封顶 + 内部竖滚,收起入口永远可达。
                     // 这是「窄屏 + 长列表」的通用取舍,不是给某个页面打的补丁。
-                    if (expanded) {
+                    if (expanded || collapseLines == Int.MAX_VALUE) {
                         Modifier
                             .heightIn(max = CHIP_EXPANDED_MAX_HEIGHT)
                             .verticalScroll(scrollState)
@@ -240,7 +251,7 @@ fun <T> SingleSelectChipRow(
                 }
             },
             indicatorTag = allEntryTag,
-            item = { index ->
+            item = { index, forcedWidth ->
                 // ## 越界守卫不是防御性编程,是实测崩溃
                 //
                 // SubcomposeLayout 的子组合会被复用:items 从 2 项缩成 1 项时,上一轮
@@ -260,6 +271,7 @@ fun <T> SingleSelectChipRow(
                     chipSuffix = chipSuffix,
                     textMaxLines = chipTextMaxLines,
                     onSelect = onSelect,
+                    forcedWidth = forcedWidth,
                     onPositioned = onChipBounds?.let { callback -> { rect -> callback(id, rect) } },
                 )
             },
@@ -277,7 +289,8 @@ private sealed interface ChipSlot {
      */
     data class Probe(val index: Int) : ChipSlot
 
-    data class Item(val index: Int) : ChipSlot
+    /** [forcedWidthPx] 为 -1 表示按自然宽度，否则按该像素宽度强制排布（每行等宽填满）。 */
+    data class Item(val index: Int, val forcedWidthPx: Int = -1) : ChipSlot
 
     data class Indicator(val expanded: Boolean) : ChipSlot
 }
@@ -312,7 +325,8 @@ internal fun ChipFlow(
     indicatorTag: String,
     indicatorLabel: @Composable (hiddenCount: Int) -> String,
     onToggle: () -> Unit,
-    item: @Composable (index: Int) -> Unit,
+    fillRows: Boolean = false,
+    item: @Composable (index: Int, forcedWidth: Dp?) -> Unit,
 ) {
     SubcomposeLayout(modifier = modifier) { constraints ->
         val hGap = horizontalGap.roundToPx()
@@ -368,9 +382,69 @@ internal fun ChipFlow(
         val overLines: Boolean
         val collapsing: Boolean
         val shownCount: Int
-        if (canSkipProbe) {
+        if (fillRows) {
+            // ## 每行等宽填满（2026-12-05 用户裁决）
+            //
+            // 老行为是左对齐、右侧按自然宽度留白 —— 真机上一行 2 块时右边空一大截。
+            // 现在把每行的**剩余宽度**等分给该行每块，让整行铺满。只加不减：每块不会
+            // 被压到比自然宽度还窄（那样文字反而被裁），单块行也不会被拉成整行按钮，
+            // 上限见 CHIP_FILL_MAX_WIDTH。
+            //
+            // ⚠️ 实现取舍（2026-12-05 实测）：**不能**先 Probe 量自然宽、再按结果二次
+            // subcompose —— 60 卷时 Robolectric 直接 OOM（每趟测量都要新开一份 subcomposition，
+            // 反复测量把它压爆）。改成**一趟确定性分行**：按最小芯片宽 + 间距算出每行最多
+            // 放几块，再按块数等分该行宽度。宽度只由 `rowWidth`/`count` 决定，与内容无关，
+            // 因此测量稳定、不会反复重排。
+            // ## 折行按**自然宽度**决定，再把每行剩余宽度均分（只加不减）
+            //
+            // 为什么按自然宽度折行、而不是按固定「每行几块」：定死块数会把短名字也压到
+            // 同样宽（例如 321dp 排 3 块 ⇒ 每块 ~104dp，「chipcheck (30)」被从单词
+            // 中间硬折两行，真机实测很难看）；定死 2 块又会多占一行、把底栏顶出视口。
+            // 按自然宽度折行，长名字本来就更宽、短名字更窄，再均匀补足到整行 —— 既不
+            // 折字，也不留白。
+            val minPx = CHIP_MIN_WIDTH.roundToPx()
+            val fillMaxPx = CHIP_FILL_MAX_WIDTH.roundToPx()
+            val probePlaceables = List(count) { index ->
+                subcompose(ChipSlot.Probe(index)) {
+                    Box(Modifier.clearAndSetSemantics {}) { item(index, null) }
+                }.first().measure(probeConstraints)
+            }
+            val natural = probePlaceables.map { it.width }
+            val naturalRows = rowsOf(natural)
+            val forcedPx = IntArray(count) { -1 }
+            naturalRows.forEach { row ->
+                val n = row.size
+                // 剩余宽度按块数均分；单块行也填，但单块宽度封顶 CHIP_FILL_MAX_WIDTH
+                // （≈86% 行宽），不至于变成一条占满整行的按钮。
+                val used = row.sumOf { natural[it] } + hGap * (n - 1)
+                val leftover = rowWidth - used
+                if (leftover > 0) {
+                    val per = leftover / n
+                    row.forEach { idx ->
+                        val cap = (minOf(fillMaxPx, rowWidth) - natural[idx]).coerceAtLeast(0)
+                        forcedPx[idx] = natural[idx] + minOf(per, cap)
+                    }
+                }
+            }
             shown = List(count) { index ->
-                subcompose(ChipSlot.Item(index)) { item(index) }.first().measure(probeConstraints)
+                val w = forcedPx[index]
+                if (w <= minPx) {
+                    subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
+                } else {
+                    // 注意：key **不能**带宽度。宽度若参与 key，而各测量趟里 `rowWidth`
+                    // 有极微小差异（滚动容器/权重布局下常见），就会每趟都生成新的
+                    // subcomposition，旧的不销毁 ⇒ 内存无限增长，40 卷直接 OOM（实测）。
+                    // 宽度只通过闭包传入；同一 index 复用同一份子组合。
+                    subcompose(ChipSlot.Item(index)) { item(index, w.toDp()) }
+                        .first().measure(Constraints(maxWidth = w))
+                }
+            }
+            overLines = false
+            collapsing = false
+            shownCount = count
+        } else if (canSkipProbe) {
+            shown = List(count) { index ->
+                subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
             }
             val naturalRows = rowsOf(shown.map { it.width })
             overLines = collapseLines < Int.MAX_VALUE && naturalRows.size > collapseLines
@@ -379,7 +453,7 @@ internal fun ChipFlow(
         } else {
             val probePlaceables = List(count) { index ->
                 subcompose(ChipSlot.Probe(index)) {
-                    Box(Modifier.clearAndSetSemantics {}) { item(index) }
+                    Box(Modifier.clearAndSetSemantics {}) { item(index, null) }
                 }.first().measure(probeConstraints)
             }
             val naturalRows = rowsOf(probePlaceables.map { it.width })
@@ -399,7 +473,7 @@ internal fun ChipFlow(
             }
 
             shown = List(shownCount) { index ->
-                subcompose(ChipSlot.Item(index)) { item(index) }.first().measure(probeConstraints)
+                subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
             }
         }
         val hidden = count - shownCount
@@ -568,6 +642,8 @@ private fun <T> SingleSelectChip(
     textMaxLines: Int,
     onSelect: (String) -> Unit,
     onPositioned: ((Rect) -> Unit)? = null,
+    // 非 null 时按该宽度强制排布（每行等宽填满），否则用 CHIP_MIN_WIDTH..CHIP_MAX_WIDTH。
+    forcedWidth: Dp? = null,
 ) {
     val description = chipDescription(item)
     // **截断只作用于名称,后缀完整保留**:后缀是「未勾选」这类固定短标记,
@@ -581,6 +657,9 @@ private fun <T> SingleSelectChip(
     FilterChip(
         selected = selected,
         onClick = { onSelect(id) },
+        // 2026-12-06 用户反馈：文字左右间距过大、上下太小 ⇒ 覆盖 M3 默认 contentPadding。
+        // 只动内边距，不动 48dp 触控目标（minimumInteractiveComponentSize 仍在）。
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         label = {
             Text(
                 text = label,
@@ -602,7 +681,9 @@ private fun <T> SingleSelectChip(
             )
         },
         modifier = Modifier
-            .widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH)
+            .then(
+                if (forcedWidth != null) Modifier.width(forcedWidth) else Modifier.widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH),
+            )
             .graphicsLayer { alpha = appearAlpha.value }
             .testTag(tag)
             .semantics { contentDescription = description }

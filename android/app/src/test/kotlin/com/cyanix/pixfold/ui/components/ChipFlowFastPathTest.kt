@@ -44,7 +44,7 @@ class ChipFlowFastPathTest {
                 indicatorTag = "indicator",
                 indicatorLabel = { "收起" },
                 onToggle = {},
-                item = { index ->
+                item = { index, _ ->
                     compositions.incrementAndGet()
                     Box(
                         Modifier
@@ -84,7 +84,7 @@ class ChipFlowFastPathTest {
                 indicatorTag = "indicator",
                 indicatorLabel = { "all" },
                 onToggle = {},
-                item = { index ->
+                item = { index, _ ->
                     compositions.incrementAndGet()
                     Box(
                         Modifier
@@ -120,7 +120,7 @@ class ChipFlowFastPathTest {
                 indicatorTag = "indicator",
                 indicatorLabel = { "all 12" },
                 onToggle = {},
-                item = { index ->
+                item = { index, _ ->
                     Box(
                         Modifier
                             .size(width = 96.dp, height = 32.dp)

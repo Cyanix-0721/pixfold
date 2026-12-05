@@ -1,53 +1,17 @@
 package com.cyanix.pixfold.ui.organize
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.source.groupCollections
 import com.cyanix.pixfold.ui.components.ChipRowTags
 import com.cyanix.pixfold.ui.components.TwoLevelChipRows
 import com.cyanix.pixfold.ui.components.TwoLevelGroup
-import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import com.cyanix.pixfold.ui.components.WaterfallChipSection
 
 /** 1 级芯片(series 或单本)的 testTag 生成器 —— 只用于 series,单本沿用 [collectionTag]。 */
 fun groupTag(key: String) = "collection-group-$key"
@@ -69,9 +33,6 @@ const val TAG_COLLECTION_WATERFALL_PILL = "collection-waterfall-pill"
 
 /** 集合瀑布流收起态时展示「当前选中集合」的单行摘要标签 testTag。 */
 const val TAG_COLLECTION_COLLAPSED_LABEL = "collection-collapsed-label"
-
-private val WATERFALL_HANDLE_HEIGHT = 28.dp
-private val WATERFALL_DRAG_THRESHOLD = 16.dp
 
 /**
  * 集合切换芯片行 —— **两级**(用户 2026-10-19 裁决,原话「芯片分2级别,series或单本作为
@@ -117,13 +78,6 @@ fun CollectionChipRows(
     }
     if (groups.sumOf { it.members.size } <= 1) return
 
-    var localExpanded by rememberSaveable { mutableStateOf(true) }
-    val isExpanded = waterfallExpanded ?: localExpanded
-    val setExpanded: (Boolean) -> Unit = { next ->
-        localExpanded = next
-        onWaterfallExpandedChange?.invoke(next)
-    }
-
     val activeCollection = collections.firstOrNull { it.id == activeId } ?: collections.firstOrNull()
     val activeDisplayName = activeCollection?.let { c ->
         if (c.seriesName.isNotEmpty()) "${c.seriesName} / ${c.name}" else c.name
@@ -133,21 +87,14 @@ fun CollectionChipRows(
     }.orEmpty()
     val collapsedSummary = stringResource(R.string.a_chips_collapsed_current, activeChipText)
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = pixFoldSurfaceBorder(),
+    WaterfallChipSection(
+        stateKey = "collections",
+        collapsedSummary = collapsedSummary,
+        expanded = waterfallExpanded,
+        onExpandedChange = onWaterfallExpandedChange,
+        modifier = modifier,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-            ) {
-                TwoLevelChipRows(
+        TwoLevelChipRows(
                     groups = groups,
                     activeItemId = activeId,
                     idOf = { it.id },
@@ -155,6 +102,8 @@ fun CollectionChipRows(
                     // 2026-12-05 用户裁决：集合瀑布流不再需要「全部 N 项」/「收起」——
                     // 已有下方拖动条可整块收起。故不收口（Int.MAX_VALUE），顶部空间铺满。
                     topCollapseLines = Int.MAX_VALUE,
+                    // 外层 Surface 已垫底 ⇒ 内层不再叠一层底色（用户：叠在拖动条背景上不好看）。
+                    topSurface = false,
                     topTags = ChipRowTags(
                         selectorTag = TAG_COLLECTION_ROW,
                         chipTag = ::groupTag,
@@ -190,135 +139,8 @@ fun CollectionChipRows(
                         )
                     },
                     childAllEntryText = { n -> pluralsAllEntry(n) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier,
                 )
-            }
-            CollectionWaterfallHandle(
-                expanded = isExpanded,
-                collapsedSummary = collapsedSummary,
-                onExpand = { setExpanded(true) },
-                onCollapse = { setExpanded(false) },
-                onToggle = { setExpanded(!isExpanded) },
-            )
-        }
-    }
-}
-
-/**
- * 集合瀑布流底部的收放拉手横条：上拉或轻点隐藏瀑布流为下方网格/列表腾出显示空间，
- * 下拉或轻点重新展开；收起态下展示当前选中集合的单行摘要与旋转箭头，避免失去位置感。
- */
-@Composable
-private fun CollectionWaterfallHandle(
-    expanded: Boolean,
-    collapsedSummary: String,
-    onExpand: () -> Unit,
-    onCollapse: () -> Unit,
-    onToggle: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { WATERFALL_DRAG_THRESHOLD.toPx() } }
-    val currentExpanded by rememberUpdatedState(expanded)
-    val currentOnExpand by rememberUpdatedState(onExpand)
-    val currentOnCollapse by rememberUpdatedState(onCollapse)
-    var isDragging by remember { mutableStateOf(false) }
-    val pillWidth by animateDpAsState(
-        targetValue = if (isDragging) 48.dp else 36.dp,
-        label = "collection-handle-pill",
-    )
-    val cd = stringResource(if (expanded) R.string.a_chips_collapse_cd else R.string.a_chips_expand_cd)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = if (expanded) WATERFALL_HANDLE_HEIGHT else 48.dp)
-            .pointerInput(dragThresholdPx) {
-                var accumulatedDragPx = 0f
-                var toggledThisGesture = false
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        accumulatedDragPx = 0f
-                        toggledThisGesture = false
-                        isDragging = true
-                    },
-                    onDragEnd = {
-                        accumulatedDragPx = 0f
-                        toggledThisGesture = false
-                        isDragging = false
-                    },
-                    onDragCancel = {
-                        accumulatedDragPx = 0f
-                        toggledThisGesture = false
-                        isDragging = false
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (toggledThisGesture) return@detectVerticalDragGestures
-                        accumulatedDragPx += dragAmount
-                        if (currentExpanded && accumulatedDragPx <= -dragThresholdPx) {
-                            toggledThisGesture = true
-                            currentOnCollapse()
-                        } else if (!currentExpanded && accumulatedDragPx >= dragThresholdPx) {
-                            toggledThisGesture = true
-                            currentOnExpand()
-                        }
-                    },
-                )
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onToggle,
-            )
-            .semantics { contentDescription = cd }
-            .testTag(TAG_COLLECTION_WATERFALL_HANDLE),
-        contentAlignment = Alignment.Center,
-    ) {
-        // 2026-12-05 用户裁决：
-        // ① 去掉手柄右端的三角箭头 —— 它和「拖动条」功能重复(都能切换收起/展开)。
-        // ② 收起态不再把摘要和小条一起缩到右边，而是**和展开态一样把拖动条居中**放在底部；
-        //    摘要仍显示在拖动条上方(缩小占位)，让用户知道当前选的是哪个集合。
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (!expanded) {
-                Text(
-                    text = collapsedSummary,
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {}
-                        .testTag(TAG_COLLECTION_COLLAPSED_LABEL),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .height(WATERFALL_HANDLE_HEIGHT)
-                    .padding(top = if (expanded) 0.dp else 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(pillWidth)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                alpha = if (isDragging) 0.72f else 0.42f,
-                            ),
-                        )
-                        .testTag(TAG_COLLECTION_WATERFALL_PILL),
-                )
-            }
-        }
     }
 }
 
