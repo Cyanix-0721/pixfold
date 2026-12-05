@@ -305,7 +305,7 @@ class WorkspaceController(
                 // 唯一例外是被拒(列表满且全钉住):那时目录没能进列表、授权也未必持久,
                 // 保持原先「立刻扫描」以给出确定的成败反馈,而不是留一个可能打不开的 Idle。
                 if (rememberResult == RememberResult.RejectedAllPinned) {
-                    executeLoad(handle)
+                    executeLoad(handle, generation)
                 } else {
                     state = WorkspaceState.Idle(handle)
                 }
@@ -395,9 +395,10 @@ class WorkspaceController(
         closeWatcher()
         state = WorkspaceState.Loading
         loadingHandle = handle
+        val myGen = generation
         job = scope.launch {
             try {
-                executeLoad(handle)
+                executeLoad(handle, myGen)
             } finally {
                 // 无论读到与否，列表都可能已经变了（成功时被移到最前）。放在 finally 里
                 // 而不是每个分支末尾：`return@launch` 那条也是分支，漏掉就会留下一个
@@ -407,10 +408,25 @@ class WorkspaceController(
         }
     }
 
-    private suspend fun executeLoad(handle: WorkspaceHandle) {
+    private suspend fun executeLoad(handle: WorkspaceHandle, gen: Int) {
         // 阻塞遍历必须离开主线程：851 张实测约 1 秒，千级更久，
         // 留在主线程就是肉眼可见的掉帧甚至 ANR。
-        val first = withContext(ioDispatcher) { source.loadCollections(handle) }
+        //
+        // 2026-12-05：改成**渐进式**——边扫边把已扫到的部分集合推给界面，
+        // 让用户先看到小目录、大目录（1600 条那种）后台补，而不是干等整棵树。
+        // 快照回调来自 IO 线程，必须先切回主线程再改 Compose 状态。
+        val first = withContext(ioDispatcher) {
+            source.loadCollectionsProgressive(handle) { partial ->
+                if (partial.isNotEmpty() && gen == generation) {
+                    scope.launch {
+                        // 二次校验：排队到主线程这段时间里可能已被新一次 load 顶掉。
+                        if (gen == generation && partial.isNotEmpty()) {
+                            state = WorkspaceState.Ready(handle, partial)
+                        }
+                    }
+                }
+            }
+        }
 
         // 授权失效的自动重试（D2b 退出条件 ③「授权失效恢复流程」）。
         //

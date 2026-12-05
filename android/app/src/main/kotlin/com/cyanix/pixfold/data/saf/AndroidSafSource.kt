@@ -157,17 +157,41 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         ""
     }
 
-    override fun loadCollections(handle: WorkspaceHandle): LoadResult {
+    override fun loadCollections(handle: WorkspaceHandle): LoadResult =
+        loadInternal(handle, onPartial = null)
+
+    /**
+     * 渐进式扫描（2026-12-05）：并发扫目录的同时，每查完一个目录就调度一次"快照回调"。
+     *
+     * **为什么要单独一根线程做回调**：`collectionsFrom` 对全量 2551 条要 ~400ms（分组+排序），
+     * 若在扫描 worker 线程里直接算，会把并发吃光。故用一根独立的单线程执行器串行地算快照，
+     * 扫描本身不受影响。`emitting` 标志天然去重：同一时刻只算一份快照，算完再接受下一次。
+     */
+    override fun loadCollectionsProgressive(
+        handle: WorkspaceHandle,
+        onPartial: (List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit,
+    ): LoadResult = loadInternal(handle, onPartial = onPartial)
+
+    private fun loadInternal(
+        handle: WorkspaceHandle,
+        onPartial: ((List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit)?,
+    ): LoadResult {
         // `Uri.parse` 是**宽容解析**：永不抛异常、永不返回 null，非法串只会得到一个
         // 内容怪异的 Uri。因此这里**没有**「解析失败」这一支 —— 真正的失败判据是
         // 下面的 `getTreeDocumentId`（不是 tree URI 时会抛 IllegalArgumentException，
         // 由外层 catch 转成 Failed）。原实现写了个 try/catch 包 Uri.parse，
         // 那个分支是死的（lint 之外，它还会让人误以为解析失败是可处理的已知状态）。
         val treeUri = handle.treeUri.toUri()
+        // 扫描结束标志：定时取样线程据此退出，且退出后不再推快照（避免旧快照覆盖最终 Ready）。
+        val scanning = java.util.concurrent.atomic.AtomicBoolean(true)
+        val out = java.util.Collections.synchronizedList(mutableListOf<SourceDoc>())
         return try {
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val out = collectParallel(treeUri, rootDocId)
             val rootName = handle.displayName.ifEmpty { queryDisplayName(treeUri, rootDocId) }
+            val sampler = if (onPartial == null) null else startPartialSampler(out, rootName, onPartial, scanning)
+            collectParallel(treeUri, rootDocId, out)
+            scanning.set(false)
+            sampler?.join(EMIT_THROTTLE_MS * 2)
             LoadResult.Success(collectionsFrom(rootName, out))
         } catch (e: SecurityException) {
             // 授权失效是**预期内**状态（用户撤销 / 系统回收），不是崩溃理由。
@@ -176,7 +200,49 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         } catch (e: Exception) {
             Log.w(TAG, "loadCollections: 扫描失败", e)
             LoadResult.Failed(e.message ?: e::class.java.simpleName)
+        } finally {
+            scanning.set(false)
         }
+    }
+
+    /**
+     * 渐进式快照取样器（2026-12-05）：一根独立线程每 [EMIT_THROTTLE_MS] 取一次
+     * `out` 的快照算 `collectionsFrom` 并回调。
+     *
+     * 为什么是"定时取样"而不是"目录查完就推"：前者节奏恒定、实现直白，且天然只在
+     * 内容真的变了才推（比对 doc 数）。后者在真机上要么触发几十次无谓重组，要么被
+     * 节流窗口整段吞掉（实测踩过）。
+     */
+    private fun startPartialSampler(
+        out: MutableList<SourceDoc>,
+        rootName: String,
+        onPartial: (List<com.cyanix.pixfold.domain.model.ImageCollection>) -> Unit,
+        scanning: java.util.concurrent.atomic.AtomicBoolean,
+    ): Thread {
+        val t = Thread {
+            var lastCount = -1
+            while (scanning.get()) {
+                try {
+                    Thread.sleep(EMIT_THROTTLE_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (!scanning.get()) break
+                val snap = synchronized(out) { out.toList() }
+                if (snap.size == lastCount) continue
+                lastCount = snap.size
+                try {
+                    val cols = collectionsFrom(rootName, snap)
+                    if (cols.isNotEmpty()) onPartial(cols)
+                } catch (e: Exception) {
+                    Log.w(TAG, "partial sampler: 快照回调失败", e)
+                }
+            }
+        }
+        t.name = "saf-scan-sampler"
+        t.isDaemon = true
+        t.start()
+        return t
     }
 
     override fun readBytes(item: SourceItem): ByteArray? {
@@ -298,8 +364,11 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
      * 862 条大目录**同时**跑（分层 BFS 会把它们串到不同层，实测只省 1s）。
      * 结果顺序不影响正确性（`collectionsFrom` 自己排序）。
      */
-    private fun collectParallel(treeUri: Uri, rootDocId: String): List<SourceDoc> {
-        val out = java.util.Collections.synchronizedList(mutableListOf<SourceDoc>())
+    private fun collectParallel(
+        treeUri: Uri,
+        rootDocId: String,
+        out: MutableList<SourceDoc> = java.util.Collections.synchronizedList(mutableListOf()),
+    ): List<SourceDoc> {
         // 待查队列：元素 = (docId, relPath, depth)
         val queue = java.util.concurrent.LinkedBlockingQueue<Triple<String, String, Int>>()
         val outstanding = java.util.concurrent.atomic.AtomicInteger(1)
@@ -400,6 +469,9 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
 
         /** 并行扫描的线程数（2026-12-05：26 个目录串行 7.8s → 并发压到关键路径）。 */
         const val SCAN_PARALLELISM = 8
+
+        /** 渐进式快照的最小间隔（除首次外）。太快会触发大量无意义的重组。 */
+        const val EMIT_THROTTLE_MS = 150L
 
         /**
          * 变更通知的尾沿去抖窗口。

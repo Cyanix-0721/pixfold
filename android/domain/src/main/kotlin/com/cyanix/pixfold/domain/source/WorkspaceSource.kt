@@ -109,6 +109,21 @@ interface WorkspaceSource {
      */
     fun loadCollections(handle: WorkspaceHandle): LoadResult
 
+    /**
+     * **渐进式**扫描（2026-12-05）：边扫边把「已经扫到的部分结果」回调出去，
+     * 让界面能先显示小目录、大目录后台补齐，而不是干等整棵树扫完。
+     *
+     * 契约：
+     * - [onPartial] 可能在**任意线程**、被调用**多次**；每次给的是一份**完整快照**
+     *   （可直接当 `Ready.collections` 用），不是增量。
+     * - 快照只会**单调变多**（不会回退）；最终返回值仍是权威的完整结果。
+     * - 默认实现直接退化为一次性 [loadCollections]（不回调），故既有假源/测试零改动。
+     */
+    fun loadCollectionsProgressive(
+        handle: WorkspaceHandle,
+        onPartial: (List<ImageCollection>) -> Unit,
+    ): LoadResult = loadCollections(handle)
+
     /** 读一个来源文件的原始字节（预览 / 打包用）。读不到返回 `null`。 */
     fun readBytes(item: SourceItem): ByteArray?
 
