@@ -49,6 +49,7 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
     private val resolver: ContentResolver = appContext.contentResolver
     private val treeStore = SafTreeStore(appContext)
 
+
     /**
      * 全部已记住的工作区，顺序即显示顺序。
      *
@@ -165,14 +166,7 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         val treeUri = handle.treeUri.toUri()
         return try {
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val out = mutableListOf<SourceDoc>()
-            collect(
-                treeUri = treeUri,
-                parentDocId = rootDocId,
-                parentRelPath = "",
-                depth = 0,
-                out = out,
-            )
+            val out = collectParallel(treeUri, rootDocId)
             val rootName = handle.displayName.ifEmpty { queryDisplayName(treeUri, rootDocId) }
             LoadResult.Success(collectionsFrom(rootName, out))
         } catch (e: SecurityException) {
@@ -290,6 +284,77 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         }
     }
 
+    /**
+     * 并行版 [collect]：同层/跨层目录的 `query` 并发发起。
+     *
+     * **为什么有用**（2026-12-05 真机实测）：单次 `resolver.query(childrenUri)` 的耗时
+     * 取决于该目录**条目数**——1600 条的目录一次 ~5s、862 条 ~2s，其余几十条的都
+     * <30ms。那是 provider（ExternalStorageProvider）侧逐条枚举文件的开销，去列、
+     * 加 projection 都压不下来。但目录之间彼此独立，可以并发 —— 把「26 个目录串行 7.8s」
+     * 压到「关键路径 = 最慢那一个目录」。
+     *
+     * 目录树本身要先查父再查子（有依赖），故用「动态工作队列」而非分层 BFS：
+     * 一个目录查出子目录后**立刻**把子任务塞回队列，让深层的 1600 条大目录能跟浅层的
+     * 862 条大目录**同时**跑（分层 BFS 会把它们串到不同层，实测只省 1s）。
+     * 结果顺序不影响正确性（`collectionsFrom` 自己排序）。
+     */
+    private fun collectParallel(treeUri: Uri, rootDocId: String): List<SourceDoc> {
+        val out = java.util.Collections.synchronizedList(mutableListOf<SourceDoc>())
+        // 待查队列：元素 = (docId, relPath, depth)
+        val queue = java.util.concurrent.LinkedBlockingQueue<Triple<String, String, Int>>()
+        val outstanding = java.util.concurrent.atomic.AtomicInteger(1)
+        queue.put(Triple(rootDocId, "", 0))
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(SCAN_PARALLELISM)
+        try {
+            val workers = (0 until SCAN_PARALLELISM).map {
+                pool.submit {
+                    while (true) {
+                        val task = queue.poll(120, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        if (task == null) {
+                            if (outstanding.get() == 0) break else continue
+                        }
+                        val (docId, relPath, depth) = task
+                        try {
+                            if (depth <= MAX_DEPTH) {
+                                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                                queryChildren(childrenUri) { cDocId, name, mime, size, modified ->
+                                    val cRel = if (relPath.isEmpty()) name else "$relPath/$name"
+                                    val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                                    out += SourceDoc(
+                                        documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, cDocId).toString(),
+                                        displayName = name,
+                                        mimeType = mime,
+                                        sizeBytes = size,
+                                        lastModifiedEpochMillis = modified,
+                                        relPath = cRel,
+                                    )
+                                    if (isDir) {
+                                        outstanding.incrementAndGet()
+                                        queue.put(Triple(cDocId, cRel, depth + 1))
+                                    }
+                                }
+                            }
+                        } finally {
+                            outstanding.decrementAndGet()
+                        }
+                    }
+                }
+            }
+            // Future.get() 会把工作线程里的异常包成 ExecutionException —— 拆包后原样抛出,
+            // 让外层 loadCollections 的 SecurityException / Exception 分支照常生效。
+            workers.forEach { f ->
+                try {
+                    f.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw e.cause ?: e
+                }
+            }
+        } finally {
+            pool.shutdown()
+        }
+        return out
+    }
+
     private inline fun queryChildren(
         childrenUri: Uri,
         onRow: (docId: String, name: String, mime: String, size: Long, modified: Long) -> Unit,
@@ -332,6 +397,9 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
          * 漫画库常见结构是 `库/系列/卷/图`，4 层够用；再深说明用户选错了目录。
          */
         const val MAX_DEPTH = 4
+
+        /** 并行扫描的线程数（2026-12-05：26 个目录串行 7.8s → 并发压到关键路径）。 */
+        const val SCAN_PARALLELISM = 8
 
         /**
          * 变更通知的尾沿去抖窗口。
