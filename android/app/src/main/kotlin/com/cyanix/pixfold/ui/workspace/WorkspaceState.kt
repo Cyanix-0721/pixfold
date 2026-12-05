@@ -103,9 +103,9 @@ fun LoadResult.toWorkspaceState(handle: WorkspaceHandle): WorkspaceState = when 
  * 3. `Ready` 但**空列表**时**不**回退 mock：用户选了一个空目录，就该看到「没有图片」，
  *    悄悄塞回演示数据会让人以为扫到了东西。
  */
-fun WorkspaceState.collectionsOr(mock: List<ImageCollection>): List<ImageCollection> = when (this) {
+fun WorkspaceState.collectionsOr(): List<ImageCollection> = when (this) {
     is WorkspaceState.Ready -> collections
-    else -> mock
+    else -> emptyList()
 }
 
 /** 界面是否处于「可以开始整理」的状态（有真实集合，或仍在用 mock 演示）。 */

@@ -80,15 +80,15 @@ class WorkspaceStateTest {
     }
 
     @Test
-    fun `只有 Ready 用真实集合 其余一律回退 mock`() {
-        assertEquals(realCollections, WorkspaceState.Ready(handle, realCollections).collectionsOr(mockCollections))
+    fun `只有 Ready 用真实集合 其余一律空(不再回退演示数据)`() {
+        assertEquals(realCollections, WorkspaceState.Ready(handle, realCollections).collectionsOr())
 
-        // 这几条是既有测试的生存条件：未扫描 / 无授权时界面必须照旧显示 mock。
-        assertEquals(mockCollections, WorkspaceState.Idle(handle).collectionsOr(mockCollections))
-        assertEquals(mockCollections, WorkspaceState.None.collectionsOr(mockCollections))
-        assertEquals(mockCollections, WorkspaceState.Loading.collectionsOr(mockCollections))
-        assertEquals(mockCollections, WorkspaceState.Denied(handle).collectionsOr(mockCollections))
-        assertEquals(mockCollections, WorkspaceState.Failed("x").collectionsOr(mockCollections))
+        // 2026-12-05 用户裁决:运行时不再回退演示数据,非 Ready 一律空。
+        assertEquals(emptyList(), WorkspaceState.Idle(handle).collectionsOr())
+        assertEquals(emptyList(), WorkspaceState.None.collectionsOr())
+        assertEquals(emptyList(), WorkspaceState.Loading.collectionsOr())
+        assertEquals(emptyList(), WorkspaceState.Denied(handle).collectionsOr())
+        assertEquals(emptyList(), WorkspaceState.Failed("x").collectionsOr())
     }
 
     @Test
@@ -97,7 +97,7 @@ class WorkspaceStateTest {
         // 悄悄塞回演示数据会让人以为扫到了东西 —— 这是数据正确性问题，不是体验问题。
         val empty = WorkspaceState.Ready(handle, emptyList())
 
-        assertEquals(emptyList(), empty.collectionsOr(mockCollections))
+        assertEquals(emptyList(), empty.collectionsOr())
     }
 
     @Test

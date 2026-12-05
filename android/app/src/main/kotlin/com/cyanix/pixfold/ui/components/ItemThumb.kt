@@ -101,7 +101,9 @@ fun ItemThumb(
                     .fillMaxSize()
                     .testTag(TAG_ITEM_THUMB_IMAGE),
             )
-        } else {
+        } else if (item.uri == null) {
+            // 仅「无真实 uri」(测试 / 演示构造数据)时才画程序化占位(文件名 + 配色)。
+            // 真实文件(uri 非空)加载中/失败不再闪「中心文件名」占位(2026-12-05 用户裁决)。
             ProceduralThumb(
                 seed = item.seed,
                 fileName = item.fileName,
@@ -111,6 +113,9 @@ fun ItemThumb(
                     .fillMaxSize()
                     .testTag(TAG_ITEM_THUMB_PLACEHOLDER),
             )
+        } else {
+            // 真实图尚未解码出来(加载中 / 失败):保持空白,不画文件名占位。
+            Box(modifier = Modifier.fillMaxSize().testTag(TAG_ITEM_THUMB_PLACEHOLDER))
         }
     }
 }

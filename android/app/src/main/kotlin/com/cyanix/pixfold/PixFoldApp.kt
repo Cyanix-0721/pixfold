@@ -27,8 +27,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
-import com.cyanix.pixfold.domain.mock.MockData
-import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
@@ -405,7 +403,7 @@ fun PixFoldApp(
             //  3. mock 数据：trip(30)+scan(14)+misc(12)+cn(16)，多集合用于演示
             //     「批次默认 + 本组独立」（验收第 7 项），cn 是中文数字自然序的可证伪样例。
             val collections = remember(workspaceState) {
-                workspaceState.collectionsOr(MockData.workspaceA.collections)
+                workspaceState.collectionsOr()
             }
 
             // 懒启动：用户已经在首页点了工作流，等这次加载真正成功后补上导航。
@@ -480,10 +478,8 @@ fun PixFoldApp(
             // 绝不在首页 / 整理页或主线程触发 SAF Binder IPC 与 ZIP/XML 读取（P0 #1）。
             val baseVolumes = remember(collections, packTreeUri, workspaceHandle?.displayName) {
                 if (packTreeUri == null) {
-                    // 没有可用工作区 ⇒ 退回演示数据。这不是「悄悄塞假数据」:
-                    // 界面顶部的工作区条同时显示「未选择工作区」,用户看得见自己在
-                    // 哪个状态,与工作流 A 的 `collectionsOr` 是同一套回退口径。
-                    MockDataB.library.volumes
+                    // 没有可用工作区 ⇒ 无卷（2026-12-05 用户裁决:运行时不再回退演示数据）。
+                    emptyList()
                 } else {
                     comicVolumesFrom(
                         collections = collections,
@@ -493,7 +489,7 @@ fun PixFoldApp(
                 }
             }
             val libraryRootPath = workspaceHandle?.displayName
-                ?: MockDataB.library.rootPath
+                ?: ""
             val readyWorkspaceHandle = (workspaceState as? WorkspaceState.Ready)?.handle
             // 工作流 B 的异步探测与实时刷新增量对账由 activeSession.volumeLoader 统一托管：
             // 切换工作区时重置，同工作区集合变更时做增量对账，配置变更重建时保留未保存编辑。
