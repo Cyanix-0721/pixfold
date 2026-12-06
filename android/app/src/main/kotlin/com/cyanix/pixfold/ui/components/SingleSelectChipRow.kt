@@ -240,16 +240,21 @@ fun <T> SingleSelectChipRow(
                     //
                     // 这是「窄屏 + 长列表」的通用取舍,不是给某个页面打的补丁。
                     if (expanded || collapseLines == Int.MAX_VALUE) {
-                        // 2026-12-06：再加一层「不超过可视高度 40%」的护栏 ——
-                        // 矮屏（横屏/分屏/测试机的 195dp 高视口）里 318dp 的固定上限
-                        // 仍会把底栏/下方内容顶出屏幕。取两者较小值。
-                        // 用 LocalWindowInfo 的容器高度（lint 规则要求，不用
-                        // Configuration.screenHeightDp —— 多窗口/分屏下那是整块屏幕）。
-                        val win = androidx.compose.ui.platform.LocalWindowInfo.current
-                        val screenH = with(androidx.compose.ui.platform.LocalDensity.current) {
-                            win.containerSize.height.toDp()
+                        // 2026-12-06 用户裁决：芯片按内容长高，**最高长到碰底栏**。
+                        // 外层 [WaterfallChipSection] 已实测「芯片区顶边 → 底栏顶边」的
+                        // 可用高度并经 [LocalChipMaxHeight] 下发，这里直接用它；
+                        // 超出部分在芯片区内部滚动，不再切掉最后一行。
+                        //
+                        // 没有外层容器时（单测/预览直接用本组件）回退到旧护栏
+                        // `min(318dp, 窗口高 × 28%)`，避免把宿主的 weight(1f) 挤成 0。
+                        val measured = LocalChipMaxHeight.current
+                        val maxH = measured ?: run {
+                            val win = androidx.compose.ui.platform.LocalWindowInfo.current
+                            val screenH = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                win.containerSize.height.toDp()
+                            }
+                            minOf(CHIP_EXPANDED_MAX_HEIGHT, screenH * 0.28f)
                         }
-                        val maxH = minOf(CHIP_EXPANDED_MAX_HEIGHT, screenH * 0.28f)
                         Modifier
                             .heightIn(max = maxH)
                             .verticalScroll(scrollState)

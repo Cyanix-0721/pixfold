@@ -22,7 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +45,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
@@ -81,9 +88,26 @@ fun WaterfallChipSection(
         onExpandedChange?.invoke(next)
     }
 
+    // ## 2026-12-06 用户裁决：芯片按内容长高，最高长到「碰到底栏」，不得越过底栏
+    //
+    // 之前用「窗口高 × 28%」封顶，会把最后一行芯片切掉一半。改成实测：
+    // 芯片区顶边（自身在窗口里的 y）到「底栏顶边」之间的空间就是它的上限，
+    // 超出部分在芯片区内部滚动。底栏高度由 `PageActionBar` 自己实测后写进
+    // [LocalBottomBarHeight]（宿主页只需在根部 provide 一个状态实例）。
+    var topInWindowPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val containerHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val available = (
+        containerHeight -
+            with(density) { topInWindowPx.toDp() } -
+            LocalBottomBarHeight.current.height -
+            WATERFALL_HANDLE_RESERVE
+        ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { topInWindowPx = it.positionInWindow().y }
             .padding(horizontal = 8.dp, vertical = 2.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -95,7 +119,9 @@ fun WaterfallChipSection(
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) { content() }
+                CompositionLocalProvider(LocalChipMaxHeight provides available) {
+                    Box(modifier = Modifier.fillMaxWidth()) { content() }
+                }
             }
             WaterfallDragHandle(
                 expanded = isExpanded,
@@ -228,3 +254,26 @@ const val TAG_WATERFALL_PILL = "collection-waterfall-pill"
 const val TAG_WATERFALL_COLLAPSED_LABEL = "collection-collapsed-label"
 
 private val WATERFALL_DRAG_THRESHOLD = 16.dp
+
+/**
+ * 底栏高度状态（2026-12-06）：`PageActionBar` 实测自己的高度写进来，
+ * 芯片区读它把上限算到「刚好碰到底栏」。宿主页在页面根部
+ * `CompositionLocalProvider(LocalBottomBarHeight provides remember { BottomBarHeightState() })`。
+ */
+class BottomBarHeightState {
+    var height by mutableStateOf(0.dp)
+}
+
+val LocalBottomBarHeight = compositionLocalOf { BottomBarHeightState() }
+
+/**
+ * 芯片行可用高度上限。由 [WaterfallChipSection] 实测后下发；
+ * [SingleSelectChipRow] 读它决定限高 + 内滚的阈值（没有它时回退到保守常量）。
+ */
+val LocalChipMaxHeight = compositionLocalOf<Dp?> { null }
+
+/** 把手自身占的高度（收起态摘要 + pill 行），算上限时要先扣掉。 */
+private val WATERFALL_HANDLE_RESERVE = 48.dp
+
+/** 芯片区至少保留这么高，避免极端布局下被压成 0。 */
+private val CHIP_MIN_SECTION_HEIGHT = 96.dp

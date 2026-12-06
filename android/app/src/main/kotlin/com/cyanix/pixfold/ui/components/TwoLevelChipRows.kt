@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -310,6 +311,10 @@ fun <T> TwoLevelChipRows(
                 containerWidth = container.width - with(LocalDensity.current) { 16.dp.toPx() },
                 onDismiss = { openSeriesKey = null },
             ) {
+                // 浮层在独立 Popup 窗口里：外层 [WaterfallChipSection] 下发的
+                // 「到页面底栏为止」的可用高度对它没有意义（浮层有自己的卡片上限），
+                // 故在这里显式清空，让 2 级行回退到自己的默认护栏。
+                CompositionLocalProvider(LocalChipMaxHeight provides null) {
                 SingleSelectChipRow(
                     items = openGroup.members,
                     // 2 级行的选中态用条目 id;若当前 id 不属于本分组(刚切成系列但还没选具体本),
@@ -334,6 +339,7 @@ fun <T> TwoLevelChipRows(
                     // 卡片已有底色,内层不再垫底托 —— 两层灰叠在一起会读成嵌套的框。
                     surface = false,
                 )
+                }
             }
         }
     }

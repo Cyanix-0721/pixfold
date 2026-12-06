@@ -18,12 +18,15 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.cyanix.pixfold.ui.components.BottomBarHeightState
+import com.cyanix.pixfold.ui.components.LocalBottomBarHeight
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -746,6 +749,9 @@ fun LibrarySteps(
         // 返回入口已随「底栏化」迁入各页自己的底栏(用户 2026-09-25 指定:
         // 左 = 退回、右 = 推进)。原先常驻在 TabRow 与内容之间的那个返回按钮已删除 ——
         // 它把内容夹在中间,且与底栏的推进按钮分处两端,不符合统一的底栏布局。
+        // 2026-12-06：底栏高度状态在这里 provide 一次，供步骤内的芯片瀑布流与
+        // PageActionBar 共享（芯片按内容长高，上限 = 到「底栏顶边」为止）。
+        CompositionLocalProvider(LocalBottomBarHeight provides remember { BottomBarHeightState() }) {
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,
@@ -967,6 +973,7 @@ fun LibrarySteps(
                 }
             }
         }
+        } // CompositionLocalProvider(LocalBottomBarHeight)
 
         // ---- 工作流 C 的三个弹窗（2026-10-26 规格 §8.3–§8.5）----
         //

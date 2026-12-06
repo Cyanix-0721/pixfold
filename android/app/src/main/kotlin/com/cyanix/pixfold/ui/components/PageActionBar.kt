@@ -14,6 +14,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -68,9 +70,14 @@ fun PageActionBar(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    // 2026-12-06：把自己实测的高度写进 [LocalBottomBarHeight]，芯片区据此把
+    // 上限算到「刚好碰到底栏」（用户裁决：芯片按内容长高，但不得越过底栏）。
+    val barState = LocalBottomBarHeight.current
+    val density = LocalDensity.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { barState.height = with(density) { it.size.height.toDp() } }
             .testTag(TAG_PAGE_ACTION_BAR),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
