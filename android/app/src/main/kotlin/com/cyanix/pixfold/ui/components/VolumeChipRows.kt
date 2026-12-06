@@ -79,10 +79,8 @@ fun VolumeChipRows(
     val active = volumes.firstOrNull { it.id == activeId } ?: volumes.firstOrNull()
     val summary = if (active != null) {
         val name = active.title.ifEmpty { active.id }
-        stringResource(
-            R.string.a_chips_collapsed_current,
-            stringResource(R.string.a_collection_chip, name, active.pages.size),
-        )
+        // 2026-12-06 用户裁决：收起态不带「当前集合：」前缀。
+        stringResource(R.string.a_collection_chip, name, active.pages.size)
     } else {
         ""
     }

@@ -2,6 +2,7 @@ package com.cyanix.pixfold.ui.organize
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import com.cyanix.pixfold.ui.components.BoundedBelowChipsRegion
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -196,6 +197,10 @@ fun NamingPage(
             onWaterfallExpandedChange = onWaterfallExpandedChange,
         )
 
+        // 2026-12-06：芯片之下的全部内容（标题/摘要/冲突提示/汇总 + 列表）收进共享的
+        // 「有界 + 裁剪」区域（见 BoundedBelowChipsRegion）—— 芯片长到碰底栏时这里被裁掉，
+        // 底栏永远留在屏内。
+        BoundedBelowChipsRegion {
         Text(
             // 标题用**清洗后**的名字(`derived.title`),与最终产出的 CBZ 名同源;
             // 芯片行则用原始目录名(`name`)——那里要能对上文件管理器里的目录(用户 2026-10-19 裁决)。
@@ -298,6 +303,7 @@ fun NamingPage(
                 )
             }
         }
+        } // BoundedBelowChipsRegion
 
         // 底栏:左 = 返回排序,右 = 下一步:执行计划(用户 2026-09-25 指定)。
         // 任一回调为 null 时不渲染底栏 —— 测试直接组合本页,底栏凭空出现会改变可视区域。

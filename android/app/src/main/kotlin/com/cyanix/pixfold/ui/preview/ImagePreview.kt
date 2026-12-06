@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -185,6 +186,8 @@ fun ImagePreview(
     var scale by remember(items.size) { mutableFloatStateOf(MIN_SCALE) }
     var offsetX by remember(items.size) { mutableFloatStateOf(0f) }
     var offsetY by remember(items.size) { mutableFloatStateOf(0f) }
+    // 未缩放时左右滑动的累计位移（2026-12-06 用户裁决）。
+    var swipeAccum by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val zoomSpring = remember {
         spring(
@@ -288,6 +291,26 @@ fun ImagePreview(
                 .semantics {
                     stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scale))
                     contentDescription = imageCd
+                }
+                .pointerInput(items.size) {
+                    // 2026-12-06 用户裁决：未缩放时左右滑动切换图片（已缩放时仍是平移）。
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val delta = swipeAccum
+                            swipeAccum = 0f
+                            if (scale > MIN_SCALE) return@detectHorizontalDragGestures
+                            val threshold = size.width * 0.18f
+                            when {
+                                delta <= -threshold && hasNext -> switchPage(PreviewState(safeIndex + 1, items.size, MIN_SCALE, 0f, 0f))
+                                delta >= threshold && hasPrevious -> switchPage(PreviewState(safeIndex - 1, items.size, MIN_SCALE, 0f, 0f))
+                            }
+                        },
+                        onDragCancel = { swipeAccum = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            swipeAccum += dragAmount
+                        },
+                    )
                 }
                 .pointerInput(items.size) {
                     // 以双指 centroid 为**焦点**缩放 + 跟随 pan（2026-12-05：不再一律从屏幕中心缩放）。
@@ -418,7 +441,6 @@ fun ImagePreview(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    PreviewGestureHintPill(scaleProvider = scaleProvider)
                     PreviewZoomResetPill(
                         scaleProvider = scaleProvider,
                         onReset = { animateViewTo(MIN_SCALE, 0f, 0f) },
@@ -527,32 +549,6 @@ fun ImagePreview(
  * 隔离的手势提示胶囊：仅在缩放 `<= 1.05×` 时显示，读取 [scaleProvider] 仅限本叶子作用域，
  * 不触发外层 [ImagePreview] / `ImagePreviewContent` 重组。
  */
-@Composable
-private fun PreviewGestureHintPill(
-    scaleProvider: () -> Float,
-) {
-    val visible by remember(scaleProvider) {
-        derivedStateOf { scaleProvider() <= ZOOM_PILL_THRESHOLD }
-    }
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)),
-        exit = fadeOut(animationSpec = tween(90, easing = FastOutLinearInEasing)),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f),
-        ) {
-            Text(
-                text = stringResource(R.string.preview_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-        }
-    }
-}
-
 /**
  * 隔离的缩放复位胶囊：仅在缩放 `> 1.05×` 时出现，显示当前倍率（如 `2.0×`）并满足 `>= 48dp` 触控区，
  * 点击后平滑复位回 `1×` 与居中偏移，不触发外层 [ImagePreview] / `ImagePreviewContent` 重组。

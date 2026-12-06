@@ -346,7 +346,7 @@ fun LibrarySteps(
     // 卷芯片瀑布流的展开/收起态也提到这一层 —— 元数据页(步骤 2)与打包页(步骤 3)
     // 共用同一份，用户在一处收起，切到另一处仍是收起的（2026-12-06 用户反馈「打包页
     // 顶栏集合缩放状态没和整理图片同步」）。
-    var waterfallExpanded by rememberSaveable { mutableStateOf(true) }
+    var waterfallExpanded by rememberSaveable { mutableStateOf(false) }
     var sourcePolicy by remember { mutableStateOf(SourcePolicy.Keep) }
     var cleanEmptyDirs by remember { mutableStateOf(false) }
     var confirmFlow by remember { mutableStateOf(ConfirmFlowState()) }
@@ -751,7 +751,9 @@ fun LibrarySteps(
         // 它把内容夹在中间,且与底栏的推进按钮分处两端,不符合统一的底栏布局。
         // 2026-12-06：底栏高度状态在这里 provide 一次，供步骤内的芯片瀑布流与
         // PageActionBar 共享（芯片按内容长高，上限 = 到「底栏顶边」为止）。
-        CompositionLocalProvider(LocalBottomBarHeight provides remember { BottomBarHeightState() }) {
+        CompositionLocalProvider(
+            LocalBottomBarHeight provides remember { BottomBarHeightState() },
+        ) {
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,

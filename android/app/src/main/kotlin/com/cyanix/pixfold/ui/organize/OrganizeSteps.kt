@@ -291,7 +291,7 @@ fun OrganizeSteps(
         mutableStateOf(initialActiveCollectionId ?: collections.firstOrNull()?.id.orEmpty())
     }
     // 顶部集合瀑布流的展开/收起状态在「排序与预览」与「命名结构」间共享继承，切换页签不分裂。
-    var waterfallExpanded by rememberSaveable { mutableStateOf(true) }
+    var waterfallExpanded by rememberSaveable { mutableStateOf(false) }
     // 命名结构与覆盖是**批次级**(规格 §6.3:overrides 全局一份,不属于某个集合),
     // 故在此持有 —— 切集合、来回切 Tab 都不会丢失用户的覆盖。
     // 工作流 A 的危险动作(默认关闭)+ 确认流程 + 执行报告
@@ -480,7 +480,9 @@ fun OrganizeSteps(
         val sharedScope = this
         // 2026-12-06：底栏高度状态在这里 provide 一次，供步骤内的芯片瀑布流与
         // PageActionBar 共享（芯片按内容长高，上限 = 到「底栏顶边」为止）。
-        CompositionLocalProvider(LocalBottomBarHeight provides remember { BottomBarHeightState() }) {
+        CompositionLocalProvider(
+            LocalBottomBarHeight provides remember { BottomBarHeightState() },
+        ) {
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,

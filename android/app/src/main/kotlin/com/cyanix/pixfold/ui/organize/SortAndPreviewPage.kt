@@ -77,6 +77,7 @@ import com.cyanix.pixfold.domain.organize.toggleCustomRule
 import com.cyanix.pixfold.domain.organize.updatePageOrder
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.ui.components.DragReorderGrid
+import com.cyanix.pixfold.ui.components.BoundedBelowChipsRegion
 import com.cyanix.pixfold.ui.components.DragReorderList
 import com.cyanix.pixfold.ui.components.LANDSCAPE_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PORTRAIT_MAX_COLUMNS
@@ -403,6 +404,10 @@ fun SortAndPreviewPage(
             )
         }
 
+        // 2026-12-06：芯片之下的全部内容收进共享的「有界 + 裁剪」区域
+        // （见 BoundedBelowChipsRegion）—— 芯片长到碰底栏时这里被压到 0 高并裁掉，
+        // 底栏（非加权、最后一项）永远留在屏内。
+        BoundedBelowChipsRegion {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -565,6 +570,7 @@ fun SortAndPreviewPage(
                 sharedScope = sharedScope,
             )
         }
+        } // 有界区域结束（芯片之下的内容）
 
         // 步骤 2 入口(验收第 8/9/10 项)常驻底栏右侧。仅在上层接入多步骤流程时出现。
         // 用户裁决(2026-09-25):推进类动作统一放底栏右侧,与返回类(左侧)分列。

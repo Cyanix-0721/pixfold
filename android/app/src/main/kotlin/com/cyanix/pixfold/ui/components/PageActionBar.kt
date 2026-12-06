@@ -77,7 +77,9 @@ fun PageActionBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { barState.height = with(density) { it.size.height.toDp() } }
+            .onGloballyPositioned {
+                barState.height = with(density) { it.size.height.toDp() }
+            }
             .testTag(TAG_PAGE_ACTION_BAR),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {

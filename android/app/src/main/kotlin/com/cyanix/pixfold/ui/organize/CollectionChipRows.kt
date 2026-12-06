@@ -85,7 +85,8 @@ fun CollectionChipRows(
     val activeChipText = activeCollection?.let { c ->
         stringResource(R.string.a_collection_chip, activeDisplayName, c.images.size)
     }.orEmpty()
-    val collapsedSummary = stringResource(R.string.a_chips_collapsed_current, activeChipText)
+    // 2026-12-06 用户裁决：收起态不再带「当前集合：」前缀，只显示集合本身。
+    val collapsedSummary = activeChipText
 
     WaterfallChipSection(
         stateKey = "collections",

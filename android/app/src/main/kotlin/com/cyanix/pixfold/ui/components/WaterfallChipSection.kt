@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -81,7 +83,8 @@ fun WaterfallChipSection(
     onExpandedChange: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    var localExpanded by rememberSaveable(stateKey) { mutableStateOf(true) }
+    // 2026-12-06 用户裁决：**默认收起**（下方内容优先可见，点拖动条/下拉再展开）。
+    var localExpanded by rememberSaveable(stateKey) { mutableStateOf(false) }
     val isExpanded = expanded ?: localExpanded
     val setExpanded: (Boolean) -> Unit = { next ->
         localExpanded = next
@@ -96,11 +99,24 @@ fun WaterfallChipSection(
     // [LocalBottomBarHeight]（宿主页只需在根部 provide 一个状态实例）。
     var topInWindowPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
-    val containerHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val bar = LocalBottomBarHeight.current
+    // 上限 = 「芯片区顶边 → 底栏顶边」的真实距离 − 把手 − 中间不可压缩内容。
+    // 用底栏**顶边**（而不是「容器高 − 底栏高」）才稳：中间还有排序页的
+    // 「共 N 张 + 排序规则」这类非加权子项，只给底栏留位会把它们连同底栏一起顶出屏幕
+    // （2026-12-06 真机实测缺陷）。首帧底栏还没量到时回退到容器高度估算。
+    // ⚠️ 不能用「底栏当前顶边 − 芯片区顶边」：内容一旦溢出、底栏被顶到屏幕外，
+    // 量到的顶边比屏幕还低，上限反而变大 ⇒ 越量越高、正反馈失控（真机实测）。
+    // 用「容器高度 − 芯片区顶边 − 底栏高度」是稳定的，不依赖任何已溢出的位置。
+    val rawSpan = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } -
+        with(density) { topInWindowPx.toDp() }
+    // 2026-12-06 用户裁决：芯片区要**一路长到碰底栏**（不再给中间内容预留）。
+    // 底栏必须始终显示 ⇒ 宿主把「芯片区之下的内容」改成 `weight(1f, fill = false)`，
+    // 空间不够时它们被压缩而不是把底栏顶出屏幕（见 SortAndPreviewPage / NamingPage）。
+    // 底栏保留量取实测值与下限的较大者：实测值在芯片已挤占空间时会被压小，
+    // 只用实测会正反馈失控（真机实测底栏被顶出屏幕）。
     val available = (
-        containerHeight -
-            with(density) { topInWindowPx.toDp() } -
-            LocalBottomBarHeight.current.height -
+        rawSpan -
+            maxOf(bar.height, BOTTOM_BAR_MIN_RESERVE) -
             WATERFALL_HANDLE_RESERVE
         ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
 
@@ -120,7 +136,14 @@ fun WaterfallChipSection(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
                 CompositionLocalProvider(LocalChipMaxHeight provides available) {
-                    Box(modifier = Modifier.fillMaxWidth()) { content() }
+                    // 2026-12-06 用户反馈「框内上间距太低，和其他方向不统一」：
+                    // 芯片行自带 horizontal 10dp / vertical 2dp，顶部只剩 2dp，
+                    // 与左右 10dp 不对称。这里统一给内容四周留白。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 0.dp, end = 0.dp, top = 8.dp, bottom = 0.dp),
+                    ) { content() }
                 }
             }
             WaterfallDragHandle(
@@ -272,8 +295,35 @@ val LocalBottomBarHeight = compositionLocalOf { BottomBarHeightState() }
  */
 val LocalChipMaxHeight = compositionLocalOf<Dp?> { null }
 
-/** 把手自身占的高度（收起态摘要 + pill 行），算上限时要先扣掉。 */
-private val WATERFALL_HANDLE_RESERVE = 48.dp
+/**
+ * 卡片内部「把手 + 各层内边距」占的高度，算上限时要先扣掉。
+ * 组成：把手行 28dp + 内容区上内边距 8dp + Surface 上下各 2dp + 余量。
+ * 少算会把底栏**轻微压扁**（2026-12-06 真机：展开态底栏 133px vs 收起态 140px）。
+ */
+private val WATERFALL_HANDLE_RESERVE = 40.dp
 
 /** 芯片区至少保留这么高，避免极端布局下被压成 0。 */
 private val CHIP_MIN_SECTION_HEIGHT = 96.dp
+
+/**
+ * 芯片区之下的「有界 + 裁剪」区域（2026-12-06 用户要求抽出来，别每页各写一遍）。
+ *
+ * 三个页面的共同结构是：芯片瀑布流（非加权、按内容长到碰底栏）→ 下面的内容 → 底栏。
+ * 中间内容必须**可压缩且被裁剪**，否则芯片区一长高，它们被压到 0 高仍会画出来、
+ * 把底栏顶出屏幕。各页只需把「芯片之下的全部内容」放进这里，底栏留在外层即可。
+ *
+ * 必须是 `ColumnScope` 扩展：`weight` 只在 Column 作用域里可用。
+ */
+@Composable
+fun ColumnScope.BoundedBelowChipsRegion(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .clipToBounds(),
+        content = content,
+    )
+}
+
+/** 底栏保留量的下限（PageActionBar 实测约 40dp；只防「被压到 0 高」的正反馈）。 */
+private val BOTTOM_BAR_MIN_RESERVE = 40.dp
