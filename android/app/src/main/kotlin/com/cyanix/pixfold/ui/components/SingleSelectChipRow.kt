@@ -688,35 +688,51 @@ private fun <T> SingleSelectChip(
     // 新出现的芯片"长出来"而不是硬跳出来；同一 id 重组不会重播（remember(id)）。
     val appearAlpha = remember(id) { Animatable(0f) }
     LaunchedEffect(id) { appearAlpha.animateTo(1f, tween(durationMillis = 200)) }
-    // 2026-12-06：回到 M3 `FilterChip`（自绘 Box 方案在离线渲染与单测里均未验证通过，先撤回）。
-    FilterChip(
-        selected = selected,
-        onClick = { onSelect(id) },
-        contentPadding = PaddingValues(
-            horizontal = CHIP_CONTENT_PADDING_HORIZONTAL,
-            vertical = CHIP_CONTENT_PADDING_VERTICAL,
-        ),
-        label = {
-            Text(
-                text = label,
-                style = if (selected) {
-                    MaterialTheme.typography.labelLargeEmphasized
-                } else {
-                    MaterialTheme.typography.labelLarge
-                },
-                textAlign = TextAlign.Center,
-                softWrap = true,
-                maxLines = textMaxLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
+    // ## 2026-12-06（第三次）：自绘芯片，文字由 Box 显式居中
+    //
+    // M3 `FilterChip` 的 label 在内部 Row 里是非加权子项、以无界约束测量，芯片比
+    // 文字宽时文字贴左 —— 用户三轮反馈的核心。自绘后不再依赖它：芯片是 Box，
+    // 宽度 = 文字宽(含 4dp 内边距) 且夹在 96..156dp（或定宽列），文字作为唯一子项
+    // 由 `contentAlignment = Center` 居中，几何上必然居中。高度固定 48dp（= 触控
+    // 目标），顺带消除 FilterChip「可见 44dp / 布局 48dp」的下方幽灵留白。
+    val chipShape = MaterialTheme.shapes.small
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
         modifier = Modifier
             .then(
-                if (forcedWidth != null) Modifier.width(forcedWidth) else Modifier.widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH),
+                if (forcedWidth != null) {
+                    Modifier.width(forcedWidth)
+                } else {
+                    Modifier.widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH)
+                },
             )
+            // 单行芯片恰好 48dp（= 触控目标）；多行文字时随内容变高（masonry 本就按块高堆叠）。
+            .heightIn(min = CHIP_HEIGHT)
             .graphicsLayer { alpha = appearAlpha.value }
+            .clip(chipShape)
+            .background(containerColor, chipShape)
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, chipShape)
+                },
+            )
+            .clickable(role = Role.Checkbox, onClick = { onSelect(id) })
             .testTag(tag)
-            .semantics { contentDescription = description }
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            }
             .then(
                 if (onPositioned != null) {
                     Modifier.onGloballyPositioned { onPositioned(it.boundsInWindow()) }
@@ -724,5 +740,21 @@ private fun <T> SingleSelectChip(
                     Modifier
                 },
             ),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = if (selected) {
+                MaterialTheme.typography.labelLargeEmphasized
+            } else {
+                MaterialTheme.typography.labelLarge
+            },
+            color = contentColor,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            maxLines = textMaxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = CHIP_CONTENT_PADDING_HORIZONTAL),
+        )
+    }
 }
