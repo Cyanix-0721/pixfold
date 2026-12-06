@@ -32,6 +32,7 @@ import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.comic.setMetaValue
 import com.cyanix.pixfold.domain.sort.moveItemTo
 import com.cyanix.pixfold.domain.library.libraryStateOf
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.text.TAG_WARN_ICON
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +82,9 @@ class PackPreviewPageTest {
                 showPlanSection = showPlanSection,
             )
         }
+        // 2026-12-06 用户裁决：芯片瀑布流**默认收起**，卷芯片不在语义树里。
+        // 点把手展开后，切卷/断芯片文案的用例才有芯片可点。
+        rule.expandChipWaterfall()
     }
 
     private fun scrollTo(tag: String) {

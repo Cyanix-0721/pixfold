@@ -227,16 +227,22 @@ class OrganizeUiPolishTest {
 
     @Test
     fun `collectionChipRows shows active collection label when collapsed and satisfies a11y at 1_3x in zh-rCN`() {
-        verifyCollectionWaterfallCollapsedLabel(fontScale = 1.3f, expectedPrefix = "当前集合：")
+        verifyCollectionWaterfallCollapsedLabel(fontScale = 1.3f)
     }
 
     @Test
     @Config(sdk = [36], qualifiers = PixFoldUiTestDefaults.QUALIFIER_EN_PHONE)
     fun `collectionChipRows shows active collection label when collapsed and satisfies a11y at 1_3x in en`() {
-        verifyCollectionWaterfallCollapsedLabel(fontScale = 1.3f, expectedPrefix = "Current set:")
+        verifyCollectionWaterfallCollapsedLabel(fontScale = 1.3f)
     }
 
-    private fun verifyCollectionWaterfallCollapsedLabel(fontScale: Float, expectedPrefix: String) {
+    /**
+     * 收起态摘要标签的契约（2026-12-06 用户裁决两处变化）：
+     * ① **默认收起** —— 页面一进来就是收起态，不用先点一次；
+     * ② 收起态摘要**不再带「当前集合：」前缀**，只显示集合本身。
+     * 故这里只断「集合名 + 数量」都在，不再断前缀。
+     */
+    private fun verifyCollectionWaterfallCollapsedLabel(fontScale: Float) {
         val collections = listOf(
             collection("trip", "旅行照片", pages = 30),
             seriesBook("海贼王", "op/第01卷", "第01卷", pages = 12),
@@ -254,9 +260,27 @@ class OrganizeUiPolishTest {
         }
         rule.waitForIdle()
 
-        // 展开态：芯片行可见，收起摘要标签不显示
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+        // 默认收起：芯片行不渲染，收起摘要标签显示当前集合（含名与数量）
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
+            "默认收起时集合芯片行应隐藏",
+        )
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
+        val collapsedText = rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .joinToString("") { it.text }
+        assertTrue(
+            collapsedText.contains("旅行照片") && collapsedText.contains("30"),
+            "收起态标签应展示当前集合与数量，实际=\"$collapsedText\"",
+        )
+        assertAllNodesFitViewport(rule)
+        assertAccessibleTargets(rule)
+
+        // 展开态：芯片行可见，收起摘要标签不显示
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
         assertTrue(
             rule.onAllNodesWithTag(TAG_COLLECTION_COLLAPSED_LABEL).fetchSemanticsNodes().isEmpty(),
             "展开态不应显示收起态当前集合标签",
@@ -264,7 +288,8 @@ class OrganizeUiPolishTest {
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
-        // 收起态：显示当前集合（含名与数量）
+        // 切换到系列下的单本后收起：收起态标签同步更新为系列 + 单本 + 数量
+        activeId = "op/第01卷"
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
 
@@ -272,21 +297,6 @@ class OrganizeUiPolishTest {
             rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
             "收起后集合芯片行应隐藏",
         )
-        val collapsedLabel = rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL)
-        collapsedLabel.assertIsDisplayed()
-        val labelText = collapsedLabel.fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .joinToString("") { it.text }
-        assertTrue(
-            labelText.startsWith(expectedPrefix) && labelText.contains("旅行照片") && labelText.contains("30"),
-            "收起态标签应展示当前集合与数量，实际=\"$labelText\"",
-        )
-        assertAllNodesFitViewport(rule)
-        assertAccessibleTargets(rule)
-
-        // 切换到系列下的单本，收起态标签同步更新为系列 + 单本 + 数量
-        activeId = "op/第01卷"
-        rule.waitForIdle()
         val seriesLabelText = rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL)
             .fetchSemanticsNode()
             .config[SemanticsProperties.Text]
@@ -297,15 +307,6 @@ class OrganizeUiPolishTest {
         )
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
-
-        // 再次点击展开，标签消失、芯片行恢复
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
-        assertTrue(
-            rule.onAllNodesWithTag(TAG_COLLECTION_COLLAPSED_LABEL).fetchSemanticsNodes().isEmpty(),
-            "重新展开后收起态当前集合标签应隐藏",
-        )
 
         // 2026-12-06：瀑布流容器已抽到共享组件 `WaterfallChipSection`，
         // 集合/打包/元数据三页共用；底托与边框的唯一实现也在那里。
@@ -555,11 +556,7 @@ class OrganizeUiPolishTest {
             }
         }
         rule.waitForIdle()
-        assertAllNodesFitViewport(rule)
-        assertAccessibleTargets(rule)
-
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
+        // 2026-12-06 用户裁决：默认收起 ⇒ 起始就是收起态，不用先点一次把手。
         rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)

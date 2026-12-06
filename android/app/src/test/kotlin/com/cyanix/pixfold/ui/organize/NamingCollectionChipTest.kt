@@ -20,6 +20,7 @@ import com.cyanix.pixfold.domain.mock.MockData
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.organize.organizeStateOf
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
 import org.junit.Rule
 import org.junit.Test
@@ -90,6 +91,7 @@ class NamingCollectionChipTest {
     fun `步骤2 显示当前集合的芯片选中态`() {
         show()
         goToNamingStep()
+        rule.expandChipWaterfall()
 
         // 步骤 1 默认选中第一个集合 ⇒ 步骤 2 打开时那个芯片必须已选中。
         rule.onNodeWithTag(collectionTag(collections.first().id)).assertIsSelected()
@@ -99,6 +101,7 @@ class NamingCollectionChipTest {
     fun `在步骤2 切集合会改变命名对象`() {
         show()
         goToNamingStep()
+        rule.expandChipWaterfall()
         assertNamingTitle(collections.first())
 
         val second = collections[1]
@@ -113,6 +116,7 @@ class NamingCollectionChipTest {
     fun `步骤2 的切换会带回步骤1`() {
         show()
         goToNamingStep()
+        rule.expandChipWaterfall()
 
         val second = collections[1]
         rule.onNodeWithTag(collectionTag(second.id)).performClick()
@@ -167,30 +171,34 @@ class NamingCollectionChipTest {
     fun `排序页收起瀑布流后切到命名页保持收起，在命名页展开后切回排序页也保持展开`() {
         show()
 
-        // 1. 排序页初始展开：芯片与拉手横条均可见
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-        assertFalse(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
-            "排序页收起瀑布流后，集合芯片应隐藏",
-        )
-
-        // 2. 切到命名页，应继承排序页的「已收起」状态
-        goToNamingStep()
-        assertFalse(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
-            "从已收起的排序页切到命名页时，顶部瀑布流应保持收起状态",
-        )
+        // 1. 排序页默认收起（2026-12-06 用户裁决）：只有拉手横条，芯片不渲染。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
+        assertFalse(
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
+            "默认收起时集合芯片应隐藏",
+        )
 
-        // 3. 在命名页重新展开并切回排序页，排序页也应同步保持展开
+        // 2. 在排序页展开，再切到命名页 —— 展开态必须跨步骤继承
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+
+        goToNamingStep()
+        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+
+        // 3. 在命名页收起，切回排序页 —— 收起态同样必须跨步骤继承
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
+        rule.waitForIdle()
+        assertFalse(
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
+            "在命名页收起后，集合芯片应隐藏",
+        )
 
         rule.onNodeWithTag(TAG_STEP_SORT).performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+        assertFalse(
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
+            "从已收起的命名页切回排序页时，顶部瀑布流应保持收起状态",
+        )
     }
 }

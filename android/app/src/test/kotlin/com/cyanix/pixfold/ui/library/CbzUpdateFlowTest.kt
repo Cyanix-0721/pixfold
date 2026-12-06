@@ -17,6 +17,7 @@ import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
 import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +62,9 @@ class CbzUpdateFlowTest {
     private fun goToMetadata() {
         rule.onNodeWithTag(TAG_B_STEP_METADATA).performClick()
         rule.waitForIdle()
+        // 2026-12-06 用户裁决：芯片瀑布流默认收起（LibrarySteps 共享同一份展开态）。
+        // 展开后 selectArchiveVolume 才点得到卷芯片。
+        rule.expandChipWaterfall()
     }
 
     /**

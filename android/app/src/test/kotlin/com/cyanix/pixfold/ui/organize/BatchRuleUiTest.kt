@@ -13,6 +13,7 @@ import com.cyanix.pixfold.TestText
 import com.cyanix.pixfold.domain.mock.MockData
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SortField
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +45,8 @@ class BatchRuleUiTest {
 
     private fun setPage() {
         rule.setContent { SortAndPreviewPage(collections) }
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先按用户真实路径展开。
+        rule.expandChipWaterfall()
     }
 
     /**

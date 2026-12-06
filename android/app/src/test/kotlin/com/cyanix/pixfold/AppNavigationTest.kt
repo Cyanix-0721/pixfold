@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.cyanix.pixfold.ui.components.TAG_GRID_CARD
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.components.TAG_LIST_ROW
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW
 import com.cyanix.pixfold.ui.preview.TAG_PREVIEW_CLOSE
@@ -136,6 +137,8 @@ class AppNavigationTest {
     fun `preview shows the very card that was tapped when page order differs from declaration order`() {
         rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
 
         // 页序第 1 张是 `第一话`;声明序第 1 张是 `第十二话`(故修复前这里会读到后者)。
@@ -149,6 +152,8 @@ class AppNavigationTest {
     fun `preview follows the collection currently being sorted`() {
         rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
         rule.onAllNodesWithTag(TAG_GRID_CARD)[0].performClick()
 
@@ -169,6 +174,8 @@ class AppNavigationTest {
     fun `renaming in the preview reaches the naming page and is reflected there`() {
         rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
 
         // 页序第一张 = 第一话 = `cn-3`(声明序第一张是第十二话,不能用声明序取 id)。
@@ -207,6 +214,8 @@ class AppNavigationTest {
     fun `edits made in the naming step survive a round trip that recreates the step container`() {
         rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
         rule.onNodeWithTag(TAG_NEXT_STEP).performClick()
 

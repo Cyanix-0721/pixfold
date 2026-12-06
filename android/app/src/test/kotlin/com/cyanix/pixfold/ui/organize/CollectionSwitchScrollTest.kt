@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import com.cyanix.pixfold.domain.mock.MockData
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.ui.components.TAG_SCROLL_TO_TOP
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +60,9 @@ class CollectionSwitchScrollTest {
                 landscapeDefaultColumns = SCROLL_TEST_COLUMNS,
             )
         }
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 本文件整篇都在点集合芯片，
+        // 先按用户真实路径点把手展开。
+        rule.expandChipWaterfall()
     }
 
     /** 用语义动作把网格滚到第 [index] 项(替代真实手势,Robolectric 下更稳定)。 */

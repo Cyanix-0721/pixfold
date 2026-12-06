@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,9 @@ fun PageActionBar(
             .fillMaxWidth()
             .onGloballyPositioned {
                 barState.height = with(density) { it.size.height.toDp() }
+                // 同时上报顶边（取最小值）：芯片区据此算「真实可用底边」，
+                // 不被「底栏已被压扁」的实测高度带偏（见 BottomBarHeightState 注释）。
+                barState.topInWindowPx = minOf(barState.topInWindowPx, it.positionInWindow().y)
             }
             .testTag(TAG_PAGE_ACTION_BAR),
         color = MaterialTheme.colorScheme.surfaceContainer,

@@ -17,6 +17,7 @@ import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.libraryStateOf
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.organize.TAG_COLLECTION_WATERFALL_HANDLE
 import com.cyanix.pixfold.ui.organize.TAG_COLLECTION_COLLAPSED_LABEL
 import org.junit.Rule
@@ -89,13 +90,21 @@ class PackVolumeChipScaleTest {
 
         // 回归：卷芯片必须复用集合页的拖动瀑布流容器（用户 2026-12-06 反馈打包页没有拖动条，
         // 导致顶栏集合一直展开）。没这个节点就无法主动收起让出预览空间。
+        //
+        // 2026-12-06 用户裁决：默认**收起** —— 起始态已是收起，断言顺序跟着翻转：
+        // 先断默认收起态，再点把手展开，再点一次收起，最后重新展开做后续结构断言。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
+        rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertDoesNotExist()
+        rule.expandChipWaterfall()
+        rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertExists()
+        // 收起必须真的让出空间（把手可点两向切换，不是摆设）。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
         rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertDoesNotExist()
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
+        // 后续「不收口 / 每卷可达」的断言必须在展开态做。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertExists()
 
         // 2026-12-05 用户裁决「三处一律不再收口」：不再有「全部 N 卷」收口芯片，
@@ -115,6 +124,8 @@ class PackVolumeChipScaleTest {
     @Test
     fun `every volume is reachable by scrolling the chip area and switching works`() {
         show(manyVolumes(40))
+        // 默认收起 ⇒ 先展开，否则芯片不在语义树里（performScrollTo 会找不到节点）。
+        rule.expandChipWaterfall()
 
         // 不收口 ⇒ 第 40 卷直接可达（芯片区内部竖滚），点它必须真的切卷。
         val target = rule.onNodeWithTag(packVolumeChipTag("scale-40"))
@@ -131,6 +142,8 @@ class PackVolumeChipScaleTest {
     @Test
     fun `five volumes show no all-volumes entry`() {
         show()
+        // 默认收起 ⇒ 先展开，5 个芯片才在树上。
+        rule.expandChipWaterfall()
 
         // 5 卷是今天的真机形态 ⇒ 不降级：不出现多余入口，5 个芯片全部可见。
         rule.onNodeWithTag(TAG_PACK_VOLUME_ALL).assertDoesNotExist()

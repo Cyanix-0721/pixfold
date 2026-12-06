@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.domain.mock.MockData
 import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.ui.components.TAG_GRID_CARD
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.components.TAG_RESET_ALL
 import com.cyanix.pixfold.ui.components.TAG_RESET_ALL_CONFIRM
 import com.cyanix.pixfold.ui.components.TAG_RESET_ALL_DIALOG
@@ -134,6 +135,8 @@ class ResetAllTest {
 
         // 切到第二个集合 —— 制造与初值的可见差异
         val secondId = collections[1].id
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag(secondId)).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(collectionTag(secondId)).assertIsSelected()

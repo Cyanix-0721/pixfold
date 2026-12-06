@@ -20,6 +20,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.domain.model.MetaField
 import com.cyanix.pixfold.ui.organize.TAG_NEXT_STEP
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.organize.TAG_PROPOSAL_LIST
 import com.cyanix.pixfold.ui.organize.collectionTag
 import com.cyanix.pixfold.ui.organize.proposalFieldTag
@@ -112,6 +113,8 @@ class PixFoldSessionViewModelTest {
         // 进入整理图片 → 切到 cn 集合 → 下一步到命名页 → 编辑第一张图覆盖名
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.waitForIdle()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_NEXT_STEP).performClick()
@@ -208,6 +211,8 @@ class PixFoldSessionViewModelTest {
         // 进入整理图片 → 改名
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.waitForIdle()
+        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
+        rule.expandChipWaterfall()
         rule.onNodeWithTag(collectionTag("cn")).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_NEXT_STEP).performClick()

@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
+import com.cyanix.pixfold.ui.components.TAG_WATERFALL_HANDLE
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
 import kotlin.math.max
 import kotlin.test.assertTrue
@@ -287,4 +290,17 @@ private fun describeNode(node: SemanticsNode): String {
         if (!text.isNullOrBlank()) append(", text=${text.take(24)}")
         append(")")
     }
+}
+
+/**
+ * 把芯片瀑布流**展开**（2026-12-06 用户裁决：默认收起）。
+ *
+ * 收起态下整块芯片不在语义树里，任何 `onNodeWithTag(chip)` 都找不到。
+ * 凡是要点芯片、断言芯片的用例，都得先走这一句 —— 它点的是用户真实用的那个把手，
+ * 不是给测试开的后门；组件的默认收起行为本身仍由
+ * `WaterfallChipSection` 的默认值守着。
+ */
+fun ComposeTestRule.expandChipWaterfall() {
+    onNodeWithTag(TAG_WATERFALL_HANDLE).performClick()
+    waitForIdle()
 }

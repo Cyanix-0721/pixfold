@@ -33,6 +33,7 @@ import com.cyanix.pixfold.domain.model.Suggestion
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.libraryStateOf
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +73,9 @@ class MetadataPageTest {
                 contentInsets = WindowInsets(0, 0, 0, 0),
             )
         }
+        // 2026-12-06 用户裁决：芯片瀑布流**默认收起**，卷芯片不在语义树里。
+        // 走用户真实路径点把手展开，本文件所有切卷/点系列芯片的用例才有芯片可点。
+        rule.expandChipWaterfall()
     }
 
     /** 读某个输入框的可编辑文本(label 也会算进 Text,故不能用 assertTextEquals)。 */

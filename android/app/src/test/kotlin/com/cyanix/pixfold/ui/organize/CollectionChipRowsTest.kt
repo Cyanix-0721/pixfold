@@ -23,6 +23,7 @@ import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
 import com.cyanix.pixfold.ui.assertAccessibleTargets
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
 import org.junit.Rule
 import org.junit.Test
@@ -85,6 +86,7 @@ class CollectionChipRowsTest {
     @Test
     fun `单本集合的芯片沿用 collectionTag`() {
         setContent(listOf(collection("trip"), collection("scan")), initial = "trip")
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(collectionTag("trip")).assertIsDisplayed()
         rule.onNodeWithTag(collectionTag("scan")).assertIsDisplayed()
@@ -96,6 +98,7 @@ class CollectionChipRowsTest {
             listOf(collection("trip"), seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "trip",
         )
+        rule.expandChipWaterfall()
 
         // 即使初始选中项属于某个系列,浮层也**不自动展开** —— 否则页面一进来就被
         // 一块遮罩盖住,而用户什么都没点。
@@ -111,6 +114,7 @@ class CollectionChipRowsTest {
             listOf(seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         assertTrue(
             rule.onAllNodesWithTag(TAG_COLLECTION_BOOK_ROW).fetchSemanticsNodes().isEmpty(),
@@ -128,6 +132,7 @@ class CollectionChipRowsTest {
             listOf(seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).assertIsDisplayed()
@@ -151,6 +156,7 @@ class CollectionChipRowsTest {
             ),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S"))
             .assertTextContainsFragments("S", "7")
@@ -163,6 +169,7 @@ class CollectionChipRowsTest {
             listOf(seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).performClick()
         rule.waitForIdle()
@@ -189,6 +196,7 @@ class CollectionChipRowsTest {
             ),
             initial = "A/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}A")).performClick()
         rule.waitForIdle()
@@ -216,6 +224,7 @@ class CollectionChipRowsTest {
             ),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).performClick()
         rule.waitForIdle()
@@ -240,6 +249,7 @@ class CollectionChipRowsTest {
             seriesBook("S", "S/第02卷"),
         )
         setContent(collections, initial = "trip")
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).performClick()
         rule.waitForIdle()
@@ -256,6 +266,7 @@ class CollectionChipRowsTest {
             listOf(seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "S/第01卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).performClick()
         rule.waitForIdle()
@@ -278,6 +289,7 @@ class CollectionChipRowsTest {
             ),
             initial = "A/第01卷",
         )
+        rule.expandChipWaterfall()
 
         // 在 A 里选第二本
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}A")).performClick()
@@ -305,6 +317,7 @@ class CollectionChipRowsTest {
             listOf(seriesBook("S", "S/第01卷"), seriesBook("S", "S/第02卷")),
             initial = "S/第02卷",
         )
+        rule.expandChipWaterfall()
 
         rule.onNodeWithTag(groupTag("${SERIES_PREFIX}S")).performClick()
         rule.waitForIdle()
@@ -334,9 +347,15 @@ class CollectionChipRowsTest {
     fun `多集合时上拉与下拉横条可收起和展开瀑布流并满足无障碍要求`() {
         setContent(listOf(collection("trip"), collection("scan")), initial = "trip")
 
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
         assertAccessibleTargets(rule)
+
+        // 2026-12-06 用户裁决：默认收起 ⇒ 先下拉展开，再上拉收起。
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 140f)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
 
         // 上拉横条收起瀑布流
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performTouchInput {
@@ -351,31 +370,28 @@ class CollectionChipRowsTest {
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
         assertAccessibleTargets(rule)
 
-        // 下拉横条重新展开瀑布流
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performTouchInput {
-            swipeDown(startY = centerY, endY = centerY + 140f)
-        }
-        rule.waitForIdle()
-
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
     }
 
     @Test
     fun `轻点横条同样可切换瀑布流收起与展开`() {
         setContent(listOf(collection("trip"), collection("scan")), initial = "trip")
 
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+        // 2026-12-06 用户裁决：默认收起 ⇒ 第一次轻点是展开，第二次才收起。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
+        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
 
         assertTrue(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
-            "轻点横条后顶部集合瀑布流应收起",
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
+            "轻点横条后顶部集合瀑布流应展开",
         )
 
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
+            "再点一次横条后顶部集合瀑布流应收起",
+        )
     }
 
     // ---- 2026-12-05 用户裁决：集合侧不再收口 / 不再有「全部 N 项」 ----
@@ -386,6 +402,7 @@ class CollectionChipRowsTest {
         // 并补一块「全部 12 项」芯片。用户 2026-12-05 裁决「不再需要全部X项和收起的选项，
         // 因为已经有更方便的拖动条了」⇒ 集合侧改成不收口，所有芯片常驻。
         setContent((1..12).map { collection("c$it") }, initial = "c1")
+        rule.expandChipWaterfall()
 
         assertTrue(
             rule.onAllNodesWithTag(TAG_COLLECTION_GROUP_ALL).fetchSemanticsNodes().isEmpty(),
@@ -406,8 +423,6 @@ class CollectionChipRowsTest {
         // 2026-12-05 用户裁决：「收缩状态时，把这个拖动条和展开状态一样放到中间底部居中
         // 而不是一起收缩到右边」。收起后 handle 里的 pill 中心必须仍在 handle 水平中心附近。
         setContent(listOf(collection("trip"), collection("scan")), initial = "trip")
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
 
         val handle = rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE)
             .getUnclippedBoundsInRoot()

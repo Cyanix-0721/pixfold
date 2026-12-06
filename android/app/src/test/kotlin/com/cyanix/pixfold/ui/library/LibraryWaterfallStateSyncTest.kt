@@ -55,9 +55,20 @@ class LibraryWaterfallStateSyncTest {
     fun `collapse in pack step is still collapsed when going back to metadata step`() {
         show()
 
-        // 步骤 2：元数据，卷芯片行展开
+        // 步骤 2：元数据。2026-12-06 起默认**收起** ⇒ 先断默认态，再点把手展开 ——
+        // 不先展开的话，后面「仍收起」会被默认态白送，断言就没有杀伤力了。
         goToStep(2)
         rule.onAllNodesWithTag(TAG_WATERFALL_HANDLE)[0].assertIsDisplayed()
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_WATERFALL_COLLAPSED_LABEL).fetchSemanticsNodes().isNotEmpty(),
+            "元数据步骤默认应是收起态",
+        )
+        rule.onAllNodesWithTag(TAG_WATERFALL_HANDLE)[0].performClick()
+        rule.waitForIdle()
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_WATERFALL_COLLAPSED_LABEL).fetchSemanticsNodes().isEmpty(),
+            "点把手后元数据步骤应展开",
+        )
 
         // 步骤 3：打包，收起卷芯片行
         goToStep(3)
@@ -77,10 +88,12 @@ class LibraryWaterfallStateSyncTest {
     fun `expand in metadata step is still expanded when going to pack step`() {
         show()
 
-        // 步骤 3 先收起
+        // 步骤 3：默认收起（2026-12-06）—— 先把默认态钉住，证明后面「无摘要」不是没渲染。
         goToStep(3)
-        rule.onAllNodesWithTag(TAG_WATERFALL_HANDLE)[0].performClick()
-        rule.waitForIdle()
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_WATERFALL_COLLAPSED_LABEL).fetchSemanticsNodes().isNotEmpty(),
+            "打包步骤默认应是收起态",
+        )
 
         // 步骤 2 展开
         goToStep(2)

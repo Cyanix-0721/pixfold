@@ -17,6 +17,7 @@ import com.cyanix.pixfold.domain.source.SERIES_PREFIX
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.libraryStateOf
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +64,9 @@ class MetadataVolumeChipStickyTest {
                 contentInsets = WindowInsets(0, 0, 0, 0),
             )
         }
+        // 2026-12-06 用户裁决：芯片瀑布流**默认收起**。本类每个用例都要点/断言芯片，
+        // 故统一在共用入口点把手展开（用户真实路径）。
+        rule.expandChipWaterfall()
     }
 
     /** 把列表滚到最后一个可操作控件（批量设置的应用按钮）。 */

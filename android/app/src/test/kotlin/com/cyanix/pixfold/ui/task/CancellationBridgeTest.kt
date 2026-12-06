@@ -26,6 +26,7 @@ import com.cyanix.pixfold.domain.plan.executeRenamePlanReal
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
 import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.ui.library.LibrarySteps
+import com.cyanix.pixfold.ui.expandChipWaterfall
 import com.cyanix.pixfold.ui.library.TAG_B_STEP_METADATA
 import com.cyanix.pixfold.ui.library.TAG_METADATA_UPDATE
 import com.cyanix.pixfold.ui.library.TAG_UPDATE_CONFIRM_DIALOG
@@ -203,6 +204,8 @@ class CancellationBridgeTest {
         }
         rule.onNodeWithTag(TAG_B_STEP_METADATA).performClick()
         rule.waitForIdle()
+        // 2026-12-06 用户裁决：卷芯片瀑布流默认收起 —— 点卷芯片前先点把手展开。
+        rule.expandChipWaterfall()
         val chip = volumeChipTag(withArchive.id)
         if (rule.onNodeWithTag(chip).let { runCatching { it.fetchSemanticsNode() }.isFailure }) {
             rule.onNodeWithTag(volumeGroupTag(SERIES_PREFIX + withArchive.series)).performClick()

@@ -21,7 +21,6 @@
     <string name="a_series_cd">Series %1$s</string>
     <string name="a_chips_collapse_cd">Hide set list</string>
     <string name="a_chips_expand_cd">Show set list</string>
-    <string name="a_chips_collapsed_current">Current set: %1$s</string>
     <plurals name="a_scanning_remaining_dirs">
         <item quantity="other">Scanning: %1$d folders left…</item>
     </plurals>

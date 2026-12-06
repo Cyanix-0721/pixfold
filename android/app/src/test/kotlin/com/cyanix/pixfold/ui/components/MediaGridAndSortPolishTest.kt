@@ -655,6 +655,14 @@ class MediaGridAndSortPolishTest {
         }
         rule.waitForIdle()
 
+        // 2026-12-06 用户裁决：默认收起 ⇒ 起始就是收起态，摘要标签可见。
+        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
+        assertAllNodesFitViewport(rule)
+        assertAccessibleTargets(rule)
+
+        // 展开态：拉手横条静止宽 36dp 且严格水平居中，收起摘要标签消失。
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
+        rule.waitForIdle()
         val handleBounds = rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).getUnclippedBoundsInRoot()
         val pillBounds = rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_PILL, useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -668,12 +676,10 @@ class MediaGridAndSortPolishTest {
             abs(pillCenterX - handleCenterX) <= 1.0f,
             "展开态拉手横条应严格水平居中于 handle(handleCenterX=$handleCenterX, pillCenterX=$pillCenterX)",
         )
-        assertAllNodesFitViewport(rule)
-        assertAccessibleTargets(rule)
-
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
+        assertTrue(
+            rule.onAllNodesWithTag(TAG_COLLECTION_COLLAPSED_LABEL).fetchSemanticsNodes().isEmpty(),
+            "展开态不应显示收起态摘要标签",
+        )
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
     }

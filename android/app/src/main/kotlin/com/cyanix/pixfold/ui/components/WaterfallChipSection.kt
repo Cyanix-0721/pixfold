@@ -12,12 +12,14 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,18 +109,33 @@ fun WaterfallChipSection(
     // ⚠️ 不能用「底栏当前顶边 − 芯片区顶边」：内容一旦溢出、底栏被顶到屏幕外，
     // 量到的顶边比屏幕还低，上限反而变大 ⇒ 越量越高、正反馈失控（真机实测）。
     // 用「容器高度 − 芯片区顶边 − 底栏高度」是稳定的，不依赖任何已溢出的位置。
-    val rawSpan = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } -
-        with(density) { topInWindowPx.toDp() }
-    // 2026-12-06 用户裁决：芯片区要**一路长到碰底栏**（不再给中间内容预留）。
-    // 底栏必须始终显示 ⇒ 宿主把「芯片区之下的内容」改成 `weight(1f, fill = false)`，
-    // 空间不够时它们被压缩而不是把底栏顶出屏幕（见 SortAndPreviewPage / NamingPage）。
-    // 底栏保留量取实测值与下限的较大者：实测值在芯片已挤占空间时会被压小，
-    // 只用实测会正反馈失控（真机实测底栏被顶出屏幕）。
-    val available = (
-        rawSpan -
-            maxOf(bar.height, BOTTOM_BAR_MIN_RESERVE) -
-            WATERFALL_HANDLE_RESERVE
-        ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
+    // 2026-12-06 真机缺陷（展开态底栏被压 7px）：上限的「底边」不能用窗口全高。
+    // 宿主页根统一 `.windowInsetsPadding(WindowInsets.safeDrawing)`（见 OrganizeSteps /
+    // LibrarySteps，子页拿到的 innerInsets 全 0），所以底栏底边 = 窗口高 − 底部 inset。
+    // 用窗口全高会把底部导航栏那段也算进可长高空间，芯片区每多长 1px，
+    // 作为 Column 非加权末项的底栏就被压 1px（离线 inset=0 复现不了，只能真机核对）。
+    val windowInfo = LocalWindowInfo.current
+    val bottomInsetPx = WindowInsets.safeDrawing.getBottom(density)
+    val contentBottom = with(density) { windowInfo.containerSize.height.toDp() - bottomInsetPx.toDp() }
+    // 首选「底栏顶边的最小观测值」：它是真实可用底边，与底栏当前被压多扁无关。
+    // 底栏自报 height 在被压扁后是压扁值，拿它算上限会让压扁状态自洽（2026-12-06 真机：
+    // 命名页底栏稳定停在 133px、排序页 140px）。首帧还没量到顶边时，才回退到
+    // 「内容区底边 − 底栏实测高度（含下限）」的估算。
+    val chipTop = with(density) { topInWindowPx.toDp() }
+    val available = if (bar.topInWindowPx != Float.MAX_VALUE) {
+        (
+            with(density) { bar.topInWindowPx.toDp() } -
+                chipTop -
+                WATERFALL_HANDLE_RESERVE
+            ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
+    } else {
+        (
+            contentBottom -
+                chipTop -
+                maxOf(bar.height, BOTTOM_BAR_MIN_RESERVE) -
+                WATERFALL_HANDLE_RESERVE
+            ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
+    }
 
     Surface(
         modifier = modifier
@@ -285,6 +302,19 @@ private val WATERFALL_DRAG_THRESHOLD = 16.dp
  */
 class BottomBarHeightState {
     var height by mutableStateOf(0.dp)
+
+    /**
+     * 底栏**顶边**在窗口里的 y（像素），取历史最小值。
+     *
+     * 为什么用顶边而不是 [height]：底栏被芯片区压扁后，自报的 height 就是压扁值，
+     * 芯片区再拿它算上限 ⇒ 压扁状态自洽、永远恢复不了（2026-12-06 真机：命名页底栏
+     * 稳定停在 133px 而排序页 140px）。底栏贴屏底，只要没被顶出屏幕，顶边坐标与
+     * 「当前被压多扁」无关，是真实可用的底边。
+     *
+     * 取最小值是为了抗「被顶出屏幕」：一旦被顶出，顶边会**变大**（更靠下），
+     * 不更新最小值，上限就不会被越撑越高（旧实现的正反馈失控）。
+     */
+    var topInWindowPx by mutableFloatStateOf(Float.MAX_VALUE)
 }
 
 val LocalBottomBarHeight = compositionLocalOf { BottomBarHeightState() }
@@ -297,10 +327,13 @@ val LocalChipMaxHeight = compositionLocalOf<Dp?> { null }
 
 /**
  * 卡片内部「把手 + 各层内边距」占的高度，算上限时要先扣掉。
- * 组成：把手行 28dp + 内容区上内边距 8dp + Surface 上下各 2dp + 余量。
- * 少算会把底栏**轻微压扁**（2026-12-06 真机：展开态底栏 133px vs 收起态 140px）。
+ * 组成：把手行 28dp + 内容区上内边距 8dp + Surface 上下各 2dp
+ * + `SingleSelectChipRow` 外层 Column 的纵向 2dp × 2 = 44dp。
+ * 注意 `ChipFlow` 自己的 `padding(vertical = 2.dp)` 写在 `heightIn(max)` **之后**，
+ * 已含在限高约束内，不能重复扣；外层那 4dp 在限高之外，漏扣就会让卡片比上限高 4dp，
+ * 底栏作为 Column 非加权末项被等量压扁（2026-12-06 真机：展开态底栏 133px vs 收起态 140px）。
  */
-private val WATERFALL_HANDLE_RESERVE = 40.dp
+private val WATERFALL_HANDLE_RESERVE = 44.dp
 
 /** 芯片区至少保留这么高，避免极端布局下被压成 0。 */
 private val CHIP_MIN_SECTION_HEIGHT = 96.dp
