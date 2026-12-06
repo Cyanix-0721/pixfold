@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +53,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,7 +174,10 @@ fun <T> SingleSelectChipRow(
             //    「只有第一层又第二层又没有也很难看」:一层有一层没有读起来像画漏了。
             //    两级都垫,1 级 0.45 / 2 级 0.18,层级关系由深浅表达。
             // 用半透明 surfaceVariant 而不是实色:深浅两套主题下都不需要另配色。
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            // 2026-12-06 用户「内边距还是大了」：这里是芯片行自身的外边距，和
+            // ChipFlow 的内边距叠加后曾达 20dp/侧。外层 WaterfallChipSection 已经
+            // 给了卡片留白，这里横向清零，纵向只留 2dp。
+            .padding(horizontal = 0.dp, vertical = 2.dp)
             .then(
                 if (surface) {
                     Modifier.background(
@@ -200,8 +207,9 @@ fun <T> SingleSelectChipRow(
             // CHIP_MAX_WIDTH,横向 6dp 反而显宽。故横收窄到 4、纵放大到 10,
             // 让「行」成为主要分界。
             horizontalGap = 4.dp,
-            // 2026-12-06 用户反馈「chip 之间上下间隔太大，没有瀑布流感」：10 → 6 → 4。
-            verticalGap = 4.dp,
+            // 2026-12-06 用户反馈「chip 之间上下间隔太大，没有瀑布流感」：10 → 6 → 4 → 2。
+            // 芯片可见高 ~44dp、触控槽 48dp，残留 4dp 已由触控扩展承担，行距再收到 2dp。
+            verticalGap = 2.dp,
             collapseLines = collapseLines,
             expanded = expanded,
             fillRows = fillRows,
@@ -249,7 +257,7 @@ fun <T> SingleSelectChipRow(
                         Modifier
                     },
                 )
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = 10.dp, vertical = 2.dp)
                 .testTag(selectorTag),
             onToggle = {
                 expanded = !expanded
@@ -423,7 +431,10 @@ internal fun ChipFlow(
             for (i in 0 until count) forcedPx[i] = fillColPx
             shown = List(count) { index ->
                 val w = forcedPx[index]
-                if (w <= minPx) {
+                // ⚠️ 判据必须是「没算出来（≤0）」而不是「≤最小宽」：列宽可能正好等于
+                // CHIP_MIN_WIDTH（窄屏 2 列时），那时若回退到自然宽度，芯片会比列窄、
+                // 同一行宽窄不一，看起来就像「文字没居中」（2026-12-06 真机实测）。
+                if (w <= 0) {
                     subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
                 } else {
                     // 注意：key **不能**带宽度。宽度若参与 key，而各测量趟里 `rowWidth`
@@ -677,12 +688,14 @@ private fun <T> SingleSelectChip(
     // 新出现的芯片"长出来"而不是硬跳出来；同一 id 重组不会重播（remember(id)）。
     val appearAlpha = remember(id) { Animatable(0f) }
     LaunchedEffect(id) { appearAlpha.animateTo(1f, tween(durationMillis = 200)) }
+    // 2026-12-06：回到 M3 `FilterChip`（自绘 Box 方案在离线渲染与单测里均未验证通过，先撤回）。
     FilterChip(
         selected = selected,
         onClick = { onSelect(id) },
-        // 2026-12-06 用户反馈：文字左右间距过大、上下太小 ⇒ 覆盖 M3 默认 contentPadding。
-        // 左右再收到 6dp、上下放宽到 8dp；只动内边距，不动 48dp 触控目标。
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(
+            horizontal = CHIP_CONTENT_PADDING_HORIZONTAL,
+            vertical = CHIP_CONTENT_PADDING_VERTICAL,
+        ),
         label = {
             Text(
                 text = label,
@@ -692,20 +705,9 @@ private fun <T> SingleSelectChip(
                     MaterialTheme.typography.labelLarge
                 },
                 textAlign = TextAlign.Center,
-                // 显式给 softWrap:将来有人想改行数时,会先看到这一行注释,
-                // 知道它动的是「可换行」这条用户裁决,而不是排版微调。
                 softWrap = true,
-                // 行数上限是**芯片内文字**的行数(见 [CHIP_TEXT_MAX_LINES]):
-                // 传 CHIP_TEXT_MAX_LINES(两级相同)。overflow 用 Ellipsis 兜超出的行,
-                // 因为这里已有前置的字符级截断(首尾保留),剩下的溢出只可能是
-                // 「4 行塞不下」,再切字符没有意义。
                 maxLines = textMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                // 2026-12-06 用户反馈「文字不居中」：Text 不给宽度时 `textAlign`
-                // 只在折行时起作用，单行永远贴左。定宽芯片（fillRows 传入 forcedWidth）
-                // 里让文本撑满可用宽度，`TextAlign.Center` 才真的居中。
-                // 不定宽（自然宽度/弹层）时不加，避免把芯片撑到父级宽度。
-                modifier = if (forcedWidth != null) Modifier.fillMaxWidth() else Modifier,
             )
         },
         modifier = Modifier

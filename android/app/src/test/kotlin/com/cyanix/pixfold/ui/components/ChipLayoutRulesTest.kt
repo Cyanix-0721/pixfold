@@ -345,8 +345,10 @@ class ChipLayoutRulesTest {
             "1 级行要垫底色(0.45 强调 / 0.18 普通),不能裸着",
         )
         assertTrue(
-            row.contains(".padding(horizontal = 8.dp, vertical = 2.dp)"),
-            "遮罩必须留白不顶边(用户:「遮罩都顶到边缘了很难看」)",
+            // 2026-12-06：用户「内边距四向大」后，行自身横向清零（改由 ChipFlow 的
+            // horizontal = 10.dp 提供与卡片边缘的留白），纵向仍留 2dp。
+            row.contains(".padding(horizontal = 0.dp, vertical = 2.dp)"),
+            "芯片行横向外边距应清零、纵向留 2dp（视觉留白交给 ChipFlow 的 10dp）",
         )
         assertFalse(
             row.contains("Color.Transparent"),

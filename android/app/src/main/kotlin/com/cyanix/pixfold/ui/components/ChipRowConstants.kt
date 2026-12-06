@@ -46,6 +46,18 @@ internal val CHIP_FILL_MAX_WIDTH: Dp = 312.dp
 internal val CHIP_FILL_ROW_MIN_WIDTH: Dp = 148.dp
 
 /**
+ * 芯片内容左右内边距（2026-12-06 用户「四向都有点大」后收到 4dp）。
+ * label 的确定宽度要减掉它 ×2，见 `SingleSelectChip`。
+ */
+internal val CHIP_CONTENT_PADDING_HORIZONTAL: Dp = 4.dp
+
+/** 芯片内容上下内边距（可见高 ≈44dp，接近 48dp 触控目标）。 */
+internal val CHIP_CONTENT_PADDING_VERTICAL: Dp = 12.dp
+
+/** 芯片高度 = 触控目标高度（2026-12-06 自绘芯片后不再有幽灵留白）。 */
+internal val CHIP_HEIGHT: Dp = 48.dp
+
+/**
  * 芯片标签最多保留几个字符(截断时**首尾都保留**)。
  *
  * 10 → 24(2026-10-22)→ **30(2026-10-23)**。

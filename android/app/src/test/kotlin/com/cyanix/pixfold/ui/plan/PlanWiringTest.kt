@@ -396,8 +396,9 @@ class PlanWiringTest {
         // 选择"打包后删除源目录"(危险动作)
         rule.onNodeWithTag("policy-source-" + SourcePolicy.Delete.name).performClick()
         // 卡片上立刻出现红色警告。2026-12-06：卷芯片多了收放把手，页面内容整体下移，
-        // 这张卡在视口内与否取决于滚动位置，故先滚到再断言（它必须在组合里且可见）。
-        rule.onNodeWithTag(TAG_DELETE_WARNING).performScrollTo().assertIsDisplayed()
+        // 这张卡在 LazyColumn 里，未滚到就不会被组合 ⇒ 用列表级滚动把它带进来再断言。
+        rule.onNodeWithTag("pack-list").performScrollToNode(hasTestTag(TAG_DELETE_WARNING))
+        rule.onNodeWithTag(TAG_DELETE_WARNING).assertIsDisplayed()
 
         clickBPackConfirm()
         rule.onNodeWithTag(TAG_CONFIRM_GENERAL).assertIsDisplayed()
