@@ -197,12 +197,9 @@ class NativeChipLayoutTest {
             longCjkW > shortW + 24.dp,
             "长中文芯片(${longCjkW.value}dp)必须明显宽于短标签芯片(${shortW.value}dp)",
         )
-        // 2026-12-06：芯片改为自绘 Box，单行高度固定为 48dp（= 触控目标），
-        // 因此「高」不再随行数线性增长（2 行文字仍 ≤48dp）。这里改为守
-        // 「长芯片至少不矮于短芯片」，折行本身由宽度饱和(156dp)保证。
         assertTrue(
-            longCjkH >= shortH,
-            "长中文芯片高度不应矮于短芯片（实测 ${longCjkH.value}dp vs ${shortH.value}dp）",
+            longCjkH > shortH + 8.dp,
+            "长中文芯片在 156dp 上限内必须真实折成多行（实测高 ${longCjkH.value}dp vs 单行 ${shortH.value}dp）",
         )
 
         assertRowsFitViewport(listOf(shortChip, longCjkChip, longLatinChip))

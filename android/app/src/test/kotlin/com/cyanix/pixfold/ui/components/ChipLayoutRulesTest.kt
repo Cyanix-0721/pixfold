@@ -350,9 +350,12 @@ class ChipLayoutRulesTest {
             row.contains(".padding(horizontal = 0.dp, vertical = 2.dp)"),
             "芯片行横向外边距应清零、纵向留 2dp（视觉留白交给 ChipFlow 的 10dp）",
         )
-        // 2026-12-06：芯片本体改成自绘 Box 后，未选中态的容器色用了 `Color.Transparent`
-        // （M3 FilterChip 内部同样如此）；这里只守「1 级行必须真正垫底色」——
-        // 上面那条 alpha 断言已覆盖，故不再全文禁止 Color.Transparent。
+        // 2026-12-06：芯片本体曾短暂改成自绘 Box（未选中态用 `Color.Transparent`），
+        // 现已回到 M3 `FilterChip`，故把这条守卫恢复原样 —— 不留被削弱的断言。
+        assertFalse(
+            row.contains("Color.Transparent"),
+            "底色不能是透明 —— 一层有一层没有读起来像画漏了",
+        )
         // 二级:浮层卡片必须自己给底色与阴影,并让内层行不再垫底托。
         assertTrue(
             two.contains("color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.98f)"),

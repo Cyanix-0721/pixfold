@@ -688,25 +688,45 @@ private fun <T> SingleSelectChip(
     // 新出现的芯片"长出来"而不是硬跳出来；同一 id 重组不会重播（remember(id)）。
     val appearAlpha = remember(id) { Animatable(0f) }
     LaunchedEffect(id) { appearAlpha.animateTo(1f, tween(durationMillis = 200)) }
-    // ## 2026-12-06（第三次）：自绘芯片，文字由 Box 显式居中
+    // ## 2026-12-06：回到 M3 `FilterChip`，改用官方新增的 `horizontalArrangement`
     //
-    // M3 `FilterChip` 的 label 在内部 Row 里是非加权子项、以无界约束测量，芯片比
-    // 文字宽时文字贴左 —— 用户三轮反馈的核心。自绘后不再依赖它：芯片是 Box，
-    // 宽度 = 文字宽(含 4dp 内边距) 且夹在 96..156dp（或定宽列），文字作为唯一子项
-    // 由 `contentAlignment = Center` 居中，几何上必然居中。高度固定 48dp（= 触控
-    // 目标），顺带消除 FilterChip「可见 44dp / 布局 48dp」的下方幽灵留白。
-    val chipShape = MaterialTheme.shapes.small
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Box(
+    // 前两轮（含一次自绘 Box）都在跟「label 贴左」搏斗。根因是旧认知：以为 label
+    // 在无界约束里、无法居中。实测 material3 **1.5.0-rc01 的 FilterChip 公开重载已带
+    // `horizontalArrangement: Arrangement.Horizontal`**（javap 确认；默认 Start ⇒ 贴左），
+    // 传 `Arrangement.Center` 即由官方负责居中，不需要自绘、不需要动 label 的宽度约束。
+    //
+    // 这比自绘 Box 优雅得多：颜色/描边/圆角/按压反馈/无障碍语义全由 M3 提供，
+    // 我们只补一个排布参数。高度仍由 CHIP_CONTENT_PADDING_VERTICAL 决定可见高，
+    // 触控目标由 M3 的 minimumInteractiveComponentSize 兜到 48dp。
+    FilterChip(
+        selected = selected,
+        onClick = { onSelect(id) },
+        label = {
+            Text(
+                text = label,
+                style = if (selected) {
+                    MaterialTheme.typography.labelLargeEmphasized
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+                textAlign = TextAlign.Center,
+                // 显式给 softWrap:将来有人想改行数时,会先看到这一行注释,
+                // 知道它动的是「可换行」这条用户裁决,而不是排版微调。
+                softWrap = true,
+                // 行数上限是**芯片内文字**的行数(见 [CHIP_TEXT_MAX_LINES]):
+                // 传 CHIP_TEXT_MAX_LINES(两级相同)。overflow 用 Ellipsis 兜超出的行,
+                // 因为这里已有前置的字符级截断(首尾保留),剩下的溢出只可能是
+                // 「4 行塞不下」,再切字符没有意义。
+                maxLines = textMaxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        // 官方排布参数：默认 Start 就是「文字贴左」的成因。
+        horizontalArrangement = Arrangement.Center,
+        contentPadding = PaddingValues(
+            horizontal = CHIP_CONTENT_PADDING_HORIZONTAL,
+            vertical = CHIP_CONTENT_PADDING_VERTICAL,
+        ),
         modifier = Modifier
             .then(
                 if (forcedWidth != null) {
@@ -715,24 +735,9 @@ private fun <T> SingleSelectChip(
                     Modifier.widthIn(min = CHIP_MIN_WIDTH, max = CHIP_MAX_WIDTH)
                 },
             )
-            // 单行芯片恰好 48dp（= 触控目标）；多行文字时随内容变高（masonry 本就按块高堆叠）。
-            .heightIn(min = CHIP_HEIGHT)
             .graphicsLayer { alpha = appearAlpha.value }
-            .clip(chipShape)
-            .background(containerColor, chipShape)
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, chipShape)
-                },
-            )
-            .clickable(role = Role.Checkbox, onClick = { onSelect(id) })
             .testTag(tag)
-            .semantics {
-                contentDescription = description
-                this.selected = selected
-            }
+            .semantics { contentDescription = description }
             .then(
                 if (onPositioned != null) {
                     Modifier.onGloballyPositioned { onPositioned(it.boundsInWindow()) }
@@ -740,21 +745,5 @@ private fun <T> SingleSelectChip(
                     Modifier
                 },
             ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = if (selected) {
-                MaterialTheme.typography.labelLargeEmphasized
-            } else {
-                MaterialTheme.typography.labelLarge
-            },
-            color = contentColor,
-            textAlign = TextAlign.Center,
-            softWrap = true,
-            maxLines = textMaxLines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = CHIP_CONTENT_PADDING_HORIZONTAL),
-        )
-    }
+    )
 }
