@@ -77,6 +77,7 @@ import com.cyanix.pixfold.domain.organize.toggleCustomRule
 import com.cyanix.pixfold.domain.organize.updatePageOrder
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.ui.components.DragReorderGrid
+import com.cyanix.pixfold.ui.components.BottomUpSheet
 import com.cyanix.pixfold.ui.components.BoundedBelowChipsRegion
 import com.cyanix.pixfold.ui.components.DragReorderList
 import com.cyanix.pixfold.ui.components.LANDSCAPE_MAX_COLUMNS
@@ -283,11 +284,10 @@ fun SortAndPreviewPage(
     }
     // W4:每次排序规则变更自增 -> 通知网格/列表回顶(用户 2026-09-17 指定)
     var scrollSignal by remember { mutableIntStateOf(0) }
-    // 排序规则编辑器的展开态(用户 2026-09-25 指定:默认折叠,把高度让给网格)。
-    // 状态 hoist 在本页而不是编辑器内部 —— 编辑器若自持该状态,`SortRuleDirectionTest`
-    // (直接把 SortRuleEditor 当 root 组合)就得先展开才能点字段,徒增一处耦合。
-    // `rememberSaveable` 让它扛住进程重建(与 NamingPage 的 editorExpanded 同一模式)。
-    var ruleExpanded by rememberSaveable { mutableStateOf(false) }
+    // 排序规则编辑面板的开关(2026-12-07 用户裁决:改为底部上滑面板)。
+    // 状态 hoist 在本页而不是面板内部 —— `SortRuleDirectionTest` 直接把 SortRuleEditor
+    // 当 root 组合,面板不该由编辑器自持开关。`rememberSaveable` 扛住进程重建。
+    var ruleSheetOpen by rememberSaveable { mutableStateOf(false) }
     // ---- 列数:三级来源 + 本页临时覆盖(用户 2026-09-26 裁决 + 第二轮补充)----
     //
     //   优先级:本页临时覆盖 > 设置页的默认值(按屏幕方向二选一) > 自适应算式
@@ -345,7 +345,6 @@ fun SortAndPreviewPage(
     val resetManualCd = stringResource(R.string.a_reset_manual_cd)
     val customRuleLabel = stringResource(R.string.a_custom_rule)
     val customRuleCd = stringResource(R.string.a_custom_rule_cd)
-    val scopeText = stringResource(batchLabelRes(isCustom))
 
     Column(
         modifier = modifier
@@ -490,48 +489,11 @@ fun SortAndPreviewPage(
             }
         }
 
-        // ---- 排序规则:摘要栏常驻,编辑器默认折叠(用户 2026-09-25 指定)----
+        // ---- 排序规则:摘要栏常驻;点它从底部升起编辑面板(2026-12-07 用户裁决)----
         RuleSummaryBar(
             summary = ruleSummaryLine(state.effectiveRule(activeId)),
-            scopeLabel = if (ruleExpanded) null else scopeText,
-            expanded = ruleExpanded,
-            onToggle = {
-                val expanding = !ruleExpanded
-                ruleExpanded = expanding
-                // 前插锚定陷阱(P0 命名页 KDoc 已记录同一坑):展开是在视口**上方**插入内容,
-                // LazyList 会锚定"当前首个可见项" ⇒ 画面看起来毫无反应。
-                // 只在**展开**时回顶;折叠时不回 —— 用户很可能滚到深处才折叠,
-                // 此时把他拽回顶部比"没反应"更糟(且折叠后可见项本就由 key 锚定保持不变)。
-                if (expanding) scrollSignal++
-            },
+            onClick = { ruleSheetOpen = true },
         )
-
-        // 排序规则编辑器**并进网格/列表这个唯一滚动容器**的头部(用户 2026-09-26 裁决 A)。
-        //
-        // 此前它是 Column 里的固定(非加权)子项,高度无上限:展开后把 `weight(1f)` 的
-        // 网格/列表挤到 0 高,而编辑器自身不在任何滚动容器内 ⇒ 内容超出屏高后既不能由
-        // 列表滚、也不能自己滚(4 级时编辑器约 2900px > 屏高 2780px)。
-        // 并进滚动容器后,展开态可以一路滑到底;代价是上滑时编辑器会滚出视口
-        // (用户已知悉,同 P0 命名页形态)。
-        //
-        // 摘要栏**留在容器外**:滚到深处仍能一键折叠,且不参与滚动。
-        val ruleEditorHeader: (@Composable () -> Unit)? = if (ruleExpanded) {
-            {
-                // 作用范围随"本组独立"切换(验收第 7 项)
-                SortRuleEditor(
-                    rule = state.effectiveRule(activeId),
-                    scopeLabel = scopeText,
-                    onRuleChange = { newRule ->
-                        updateState(applyRuleToCollection(state, activeId, newRule))
-                        // W4(用户 2026-09-17 指定):规则变更后**自动回顶**。
-                        // 因为重排会让"当前位置"失去意义(用户看到的是中段而非新首项)。
-                        scrollSignal++
-                    },
-                )
-            }
-        } else {
-            null
-        }
 
         when (mode) {
             ViewMode.Grid -> DragReorderGrid(
@@ -550,7 +512,7 @@ fun SortAndPreviewPage(
                     .weight(1f),
                 columns = columns,
                 scrollToTopSignal = scrollSignal,
-                header = ruleEditorHeader,
+                header = null,
                 sharedScope = sharedScope,
             )
 
@@ -566,7 +528,7 @@ fun SortAndPreviewPage(
                     .fillMaxWidth()
                     .weight(1f),
                 scrollToTopSignal = scrollSignal,
-                header = ruleEditorHeader,
+                header = null,
                 sharedScope = sharedScope,
             )
         }
@@ -585,6 +547,19 @@ fun SortAndPreviewPage(
                             .testTag(TAG_NEXT_STEP)
                             .semantics { contentDescription = nextCd },
                     ) { Text(stringResource(R.string.a_next)) }
+                },
+            )
+        }
+    }
+
+    // 排序规则编辑面板(底部上滑;改动即时生效,下拉/点外部收回)。
+    if (ruleSheetOpen) {
+        BottomUpSheet(onDismissRequest = { ruleSheetOpen = false }) {
+            SortRuleEditor(
+                rule = state.effectiveRule(activeId),
+                onRuleChange = { newRule ->
+                    updateState(applyRuleToCollection(state, activeId, newRule))
+                    scrollSignal++
                 },
             )
         }
@@ -646,29 +621,20 @@ private fun ruleSummaryLine(rule: SortRule): String {
 }
 
 /**
- * 折叠摘要栏。结构与 [SchemeSummaryBar] 同构(**刻意不抽公共组件**:
- * `SchemeEditor.kt` 已被 P0 真机核对过,不为复用去动它),差异是这里多一行作用范围。
+ * 摘要栏:排序规则的入口。结构与 [SchemeSummaryBar] 同构。
  *
- * @param scopeLabel 作用范围文案;**展开态传 null** —— 展开后编辑器自己的标题行
- *   已显示同一文案,再渲染一次会让精确文本匹配命中两个节点。
+ * 2026-12-07 起点击它不再「就地展开」,而是打开底部上滑的编辑面板([BottomUpSheet]);
+ * 三角提示与作用范围小标签一并去掉(作用范围由页面上「本组独立」开关表达)。
  */
 @Composable
 private fun RuleSummaryBar(
     summary: String,
-    scopeLabel: String?,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val toggleCd = stringResource(
-        if (expanded) R.string.a_rule_summary_collapse_cd else R.string.a_rule_summary_expand_cd,
-    )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "rule-summary-chevron",
-    )
+    val openCd = stringResource(R.string.a_rule_summary_expand_cd)
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag(TAG_RULE_SUMMARY_BAR),
@@ -681,40 +647,19 @@ private fun RuleSummaryBar(
                 .fillMaxWidth()
                 // 触控目标 ≥48dp(约束 7);内容只有一行文字,靠最小高度撑开
                 .heightIn(min = 48.dp)
-                .clickable(onClick = onToggle)
+                .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag(TAG_RULE_SUMMARY_TOGGLE)
-                .semantics {
-                    contentDescription = toggleCd
-                },
+                .semantics { contentDescription = openCd },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (scopeLabel != null) {
-                    PixFoldStatusPill(
-                        text = scopeLabel,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-            // 单箭头平滑旋转 0°↔180°：展开朝上(提示"点它收起")，折叠朝下
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_drop_down),
-                contentDescription = null, // 语义由整行的 contentDescription 统一播报
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
     }

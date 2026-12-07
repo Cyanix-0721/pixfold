@@ -85,6 +85,8 @@
     <!-- ============ 大图预览(ImagePreview / PreviewState) ============ -->
     <string name="preview_no_images">没有可预览的图片</string>
     <string name="preview_close_cd">关闭预览</string>
+    <!-- 底部上滑面板：顶部把手的无障碍说明 -->
+    <string name="bottom_sheet_drag_cd">可下拉收回</string>
     <string name="preview_previous">上一页</string>
     <string name="preview_next">下一页</string>
     <string name="preview_page_label">第 %1$d / %2$d 页</string>

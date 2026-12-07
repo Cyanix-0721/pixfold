@@ -39,6 +39,8 @@ import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.source.WorkspaceListing
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.ui.components.ChipRowTags
+import com.cyanix.pixfold.ui.components.DialogBlurController
+import com.cyanix.pixfold.ui.components.DialogBlurHost
 import com.cyanix.pixfold.ui.components.PackProgressDialog
 import com.cyanix.pixfold.ui.components.SingleSelectChipRow
 import com.cyanix.pixfold.ui.components.TAG_PACK_PROGRESS_DIALOG
@@ -678,7 +680,8 @@ class VisualRegressionSnapshotTest {
     @Test
     fun sortPageExpanded_dark() {
         renderSortPageDark(expandRuleEditor = true)
-        rule.onRoot().captureRoboImage(
+        // 展开态现在是独立 Dialog 窗口(底部上滑面板):需截整屏才能拍到背景模糊+面板。
+        captureScreenRoboImage(
             filePath = snapshotPath("sort_page_expanded_dark"),
             roborazziOptions = roborazziOptions,
         )
@@ -693,11 +696,15 @@ class VisualRegressionSnapshotTest {
                     pureBlack = false,
                 ),
             ) {
-                SortAndPreviewPage(
-                    collections = MockData.workspaceA.collections,
-                    contentInsets = WindowInsets(0, 0, 0, 0),
-                    onNext = {},
-                )
+                // 包一层模糊宿主：弹窗打开时背景才会虚化（与真实 PixFoldApp 一致）。
+                val blur = remember { DialogBlurController() }
+                DialogBlurHost(controller = blur) {
+                    SortAndPreviewPage(
+                        collections = MockData.workspaceA.collections,
+                        contentInsets = WindowInsets(0, 0, 0, 0),
+                        onNext = {},
+                    )
+                }
             }
         }
         rule.waitForIdle()
@@ -719,7 +726,8 @@ class VisualRegressionSnapshotTest {
     @Test
     fun namingPage_expanded_dark() {
         renderNamingPageDark(expandEditor = true)
-        rule.onRoot().captureRoboImage(
+        // 展开态现在是独立 Dialog 窗口:需截整屏才能拍到背景模糊+面板。
+        captureScreenRoboImage(
             filePath = snapshotPath("naming_page_expanded_dark"),
             roborazziOptions = roborazziOptions,
         )
@@ -742,15 +750,18 @@ class VisualRegressionSnapshotTest {
                     pureBlack = false,
                 ),
             ) {
-                NamingPage(
-                    collection = trip,
-                    order = order,
-                    collections = collections,
-                    initialState = initial,
-                    contentInsets = WindowInsets(0, 0, 0, 0),
-                    onBack = {},
-                    onNext = {},
-                )
+                val blur = remember { DialogBlurController() }
+                DialogBlurHost(controller = blur) {
+                    NamingPage(
+                        collection = trip,
+                        order = order,
+                        collections = collections,
+                        initialState = initial,
+                        contentInsets = WindowInsets(0, 0, 0, 0),
+                        onBack = {},
+                        onNext = {},
+                    )
+                }
             }
         }
         rule.waitForIdle()

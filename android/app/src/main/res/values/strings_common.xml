@@ -103,6 +103,8 @@
     <!-- ============ Image preview (ImagePreview / PreviewState) ============ -->
     <string name="preview_no_images">No images to preview</string>
     <string name="preview_close_cd">Close preview</string>
+    <!-- Bottom sheet: accessibility label for the drag handle -->
+    <string name="bottom_sheet_drag_cd">Drag down to dismiss</string>
     <string name="preview_previous">Previous</string>
     <string name="preview_next">Next</string>
     <string name="preview_page_label">Page %1$d of %2$d</string>

@@ -142,105 +142,12 @@ class SortPagePolishTest {
         assertTrue(collapsed > 0, "折叠态网格不该是 0 高,实际=$collapsed")
     }
 
-    /**
-     * 展开态的编辑器与图片**共用同一个滚动容器**,故编辑器可以随之下滑出视口。
-     *
-     * 这是"编辑器并进滚动区"(用户裁决 A)与"编辑器限高自滚"(被否决的 B)的判别标准:
-     * 只有 A 会让编辑器的根坐标在滚动后向上移动。
-     */
-    @Test
-    fun the_expanded_editor_scrolls_out_of_view_with_the_grid() {
-        setPage()
-        rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
-            .config[SemanticsActions.ScrollToIndex].action?.invoke(0)
-        expandEditor()
-
-        val editorTopBefore = rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).fetchSemanticsNode()
-            .boundsInRoot.top
-        val firstCardTopBefore = firstCardTop()
-
-        // 滚到远处:编辑器在头部,应当被推出视口上方
-        rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
-            .config[SemanticsActions.ScrollToIndex].action?.invoke(20)
-        rule.waitForIdle()
-
-        // 先证明确实滚动了 —— 否则"编辑器消失"可能只是因为它压根没渲染
-        val firstCardTopAfter = firstCardTop()
-        assertTrue(
-            firstCardTopAfter < firstCardTopBefore,
-            "网格没有真的滚动(首卡 top $firstCardTopBefore -> $firstCardTopAfter)," +
-                "本断言其余部分失去意义",
-        )
-
-        val editorTopAfter = runCatching {
-            rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).fetchSemanticsNode().boundsInRoot.top
-        }.getOrNull()
-
-        assertTrue(
-            editorTopAfter == null || editorTopAfter < editorTopBefore,
-            "编辑器没有跟着网格一起滚(前=$editorTopBefore 后=$editorTopAfter):" +
-                "它大概仍留在滚动容器外,展开态因此滑不动",
-        )
-    }
-
     /** 首张网格卡片在根坐标系里的 top;无卡片时返回一个大值。 */
     private fun firstCardTop(): Float {
         val tops = rule.onAllNodesWithTag("grid-card")
             .fetchSemanticsNodes()
             .map { it.boundsInRoot.top }
         return if (tops.isEmpty()) Float.MAX_VALUE else tops.min()
-    }
-
-    /**
-     * 折叠编辑器**不得**把用户拽回顶部。
-     *
-     * 「前插锚定陷阱」的修法是只在**展开**时回顶。若写成"每次切换都回顶",
-     * 用户在深处折叠时会被强行拽走 —— 比"没反应"更糟。
-     *
-     * 用「回到顶部」按钮的可见性当"我是否在顶部"的探针
-     * (与 `CollectionSwitchScrollTest` / `RuleAutoApplyPageTest` 同一手法):
-     * 该按钮只在 `canScrollBackward` 时出现。
-     */
-    @Test
-    fun collapsing_the_rule_editor_keeps_the_current_scroll_position() {
-        setPage()
-        expandEditor()
-
-        scrollGridTo(20)
-        assertTrue(!atTop(), "滚到 20 号后仍显示在顶部,本用例失去意义")
-
-        // 折叠(此时用户在深处)
-        rule.onNodeWithTag(TAG_RULE_SUMMARY_TOGGLE).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).assertDoesNotExist()
-
-        assertTrue(
-            !atTop(),
-            "折叠编辑器把用户拽回了顶部:折叠不该改变滚动位置(只有展开才需要回顶)",
-        )
-    }
-
-    /**
-     * 展开编辑器时**必须**回顶 —— 这是「前插锚定陷阱」的修法本身。
-     *
-     * 展开是在视口**上方**插入内容,LazyList 会锚定"当前首个可见项"(按 key 解析),
-     * 于是画面看起来毫无反应:用户点了展开,编辑器和图片都没动。
-     *
-     * 判别方法:先滚到远处(折叠态),再展开;若没有 `requestScrollToItem(0)`,
-     * 「回到顶部」按钮会**依然可见**(说明仍在深处);有回顶则它消失。
-     */
-    @Test
-    fun expanding_the_rule_editor_scrolls_back_to_top() {
-        setPage()
-        scrollGridTo(20)
-        assertTrue(!atTop(), "滚到 20 号后仍显示在顶部,本用例失去意义")
-
-        expandEditor()
-
-        assertTrue(
-            atTop(),
-            "展开编辑器后没有回到顶部:前插锚定陷阱未修,用户点展开会看不到任何反应",
-        )
     }
 
     /**
