@@ -102,7 +102,7 @@ fun ItemThumb(
                     .testTag(TAG_ITEM_THUMB_IMAGE),
             )
         } else if (item.uri == null) {
-            // 仅「无真实 uri」(测试 / 演示构造数据)时才画程序化占位(文件名 + 配色)。
+        // 仅「无真实 uri」(测试构造数据)时才画程序化占位(文件名 + 配色)。
             // 真实文件(uri 非空)加载中/失败不再闪「中心文件名」占位(2026-12-05 用户裁决)。
             ProceduralThumb(
                 seed = item.seed,

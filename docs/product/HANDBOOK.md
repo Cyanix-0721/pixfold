@@ -242,13 +242,14 @@ PixFold 不是把两个 Python 脚本简单搬进一个窗口，也不是单纯�
 | 2 | 选完工作区后停首页还是自动跳 | **甲** = 停首页 | `PixFoldApp` 的 `onPickWorkspace` 只 `launch(null)`,扫描完不导航 |
 | 3 | 未选工作区时两张大卡禁用吗 | **乙** = 禁用，首页变成「先选文件夹」引导页 | `HomeScreen.canStartWorkflow` + `WorkflowEntry(enabled=)` |
 
-**为什么裁决 1 不能简单「全删」**:`WorkspaceState.collectionsOr` 在非 Ready 状态一律回退
-`MockData` ⇒ 授权失效后界面上照样有一整列**看着正常**的图片,用户会以为在编辑真实文件。
-所以 Denied/Failed 必须保留重选入口;None/Ready 才可以不画（前者首页已有入口,后者无事可做）。
+**为什么裁决 1 不能简单「全删」**:2026-12-07 起 `WorkspaceState.collectionsOr` 在非 Ready
+状态一律返回**空表**（运行时不再回退演示数据）。授权失效后工作流里没有任何可操作的真实内容,
+用户唯一能做的就是重选目录 ⇒ Denied/Failed 必须保留重选入口;None/Ready 才可以不画
+（前者首页已有入口,后者无事可做）。
 
-**为什么裁决 3 不能用现成的 `WorkspaceState.canOrganize`**:它在 None/Denied/Failed 都返
-`true`（D1 的 mock 演示语义）。首页入口要回答的是「点进去操作的是不是**你自己的**文件」——
-两个问题不同,必须另立 `canStartWorkflow`（Ready 且 collections 非空才放行）。
+**为什么裁决 3 另立 `canStartWorkflow`**:首页入口要回答的是「点进去操作的是不是**你自己的**
+文件」,与「界面处于哪种工作区状态」是两个问题。`canStartWorkflow` 只在 Ready 且 collections
+非空时放行（Idle 放行:点下去才真正扫描）。旧的 `canOrganize` 已于 2026-12-07 随演示数据一并删除。
 
 **与「不做第三个大卡」的关系**:入口仍然不是大卡 —— 它是两张卡**之下**的从属层一行
 「当前工作区: … [更换]」,位置与本节上一段的目标形态逐字一致,只是把它从「将来」落到了现在。

@@ -3,6 +3,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.pitest)
+    // 测试夹具（MockData / MockDataB）放 src/testFixtures，只进测试类路径，
+    // 不再随生产代码打进 APK。
+    `java-test-fixtures`
 }
 
 // 工具链 21、字节码 17:
@@ -26,6 +29,8 @@ java {
 
 dependencies {
     testImplementation(kotlin("test"))
+    // 本模块自己的测试也要用这些夹具（2026-12-07）。
+    testImplementation(testFixtures(project(":domain")))
 }
 
 tasks.test {

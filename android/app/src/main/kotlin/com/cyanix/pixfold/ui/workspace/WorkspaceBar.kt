@@ -67,8 +67,8 @@ const val TAG_WORKSPACE_LOADING = "workspace-loading"
  * | [WorkspaceState.Denied] | 授权已失效，请重新选择 | 选择文件夹 |
  * | [WorkspaceState.Failed] | 无法读取该文件夹 | 选择文件夹 |
  *
- * **无授权时也显示「未选择工作区」而不是整条隐藏**：用户需要知道当前看的是演示数据，
- * 否则会以为 D1 的 mock 数据是真扫出来的。文案见 `workspace_demo_note`。
+ * **无授权时也显示「未选择工作区」而不是整条隐藏**：用户需要知道当前没有可用目录，
+ * 而不是面对一个说不清为什么空着的界面。文案见 `workspace_demo_note`。
  *
  * 状态由调用方持有（本组件无状态），符合本项目「本地状态权威 + 初值取自上层 +
  * 每次变更上报」的约定。

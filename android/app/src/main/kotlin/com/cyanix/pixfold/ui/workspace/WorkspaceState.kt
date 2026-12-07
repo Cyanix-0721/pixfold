@@ -12,12 +12,12 @@ import com.cyanix.pixfold.domain.source.WorkspaceHandle
  * 而界面还需要表达「还没选过目录」和「正在扫描」。把两者之间的映射写成**纯函数**
  * （见 [toWorkspaceState]）就能离线单测，不必拉起 Android 环境。
  *
- * **为什么 [None] 不是错误**：D1 阶段全部数据来自 mock，用户从没选过目录是**正常初态**。
- * 见 [collectionsOr]：没有真实工作区时回退 mock，D1 的演示与既有 491 个测试因此不受影响。
+ * **为什么 [None] 不是错误**：用户从没选过目录是**正常初态**，不是错误状态。
+ * [collectionsOr] 对它返回空表 —— 运行时不再回退演示数据（2026-12-07 删除）。
  */
-sealed interface WorkspaceState {
+ sealed interface WorkspaceState {
 
-    /** 从未选过目录（或用户「忘记」了它）。界面按 mock 数据演示。 */
+    /** 从未选过目录（或用户「忘记」了它）。界面显示空态与选择入口。 */
     data object None : WorkspaceState
 
     /**
@@ -96,28 +96,14 @@ fun LoadResult.toWorkspaceState(handle: WorkspaceHandle): WorkspaceState = when 
 /**
  * 当前应该展示的集合。
  *
- * **回退规则（有意为之）**：只有 [WorkspaceState.Ready] 用真实扫描结果，其余一律用 mock。
- * 理由：
- * 1. D1 的既有测试全部建立在 mock 数据上，默认无授权时必须照旧工作；
- * 2. 用户没选目录时界面不该是一片空白 —— 两条工作流仍可完整演示；
- * 3. `Ready` 但**空列表**时**不**回退 mock：用户选了一个空目录，就该看到「没有图片」，
- *    悄悄塞回演示数据会让人以为扫到了东西。
+ * 只有 [WorkspaceState.Ready] 用真实扫描结果，其余一律返回**空表**。
+ * 2026-12-07 起运行时不再回退演示数据：没有真实目录就什么都不显示，
+ * 免得用户把样例数据当成自己扫出来的文件去整理（那是最坏的一种失败）。
  */
 fun WorkspaceState.collectionsOr(): List<ImageCollection> = when (this) {
     is WorkspaceState.Ready -> collections
     else -> emptyList()
 }
-
-/** 界面是否处于「可以开始整理」的状态（有真实集合，或仍在用 mock 演示）。 */
-val WorkspaceState.canOrganize: Boolean
-    get() = when (this) {
-        WorkspaceState.None -> true
-        is WorkspaceState.Idle -> true
-        WorkspaceState.Loading -> false
-        is WorkspaceState.Ready -> collections.isNotEmpty()
-        is WorkspaceState.Denied -> true
-        is WorkspaceState.Failed -> true
-    }
 
 /**
  * 工作流页面里要不要挂那条工作区条（2026-10-24 用户裁决 乙/甲/乙 的第 1 条）。
@@ -126,7 +112,7 @@ val WorkspaceState.canOrganize: Boolean
  *
  * | 状态 | 显示 | 理由 |
  * | --- | --- | --- |
- * | [None] | ❌ | 选目录的入口已经搬到首页；工作流里再放一条「当前显示演示数据 + 选择文件夹」是同一个功能摆两处 |
+ * | [None] | ❌ | 选目录的入口已经搬到首页；工作流里再放一条「选择文件夹」是同一个功能摆两处 |
  * | [Idle] | ❌ | 只是暂未扫描，属于正常态；这条在首页已经承担了「我在哪个目录」 |
  * | [Loading] | ✅ | 扫描可能几秒（千级文件更久），不说明的话用户只会觉得点不动 |
  * | [Ready] | ❌ | 一切正常时这条是纯噪声 —— 首页那一条已经承担了「我在哪个目录」 |
@@ -135,10 +121,8 @@ val WorkspaceState.canOrganize: Boolean
  *
  * ## 为什么 Denied / Failed **不能**跟着一起删
  *
- * [collectionsOr] 在非 `Ready` 状态下一律回退 mock。也就是说授权失效后，
- * 界面上**照样有一整列看起来正常的图片**，用户会以为自己在整理真实文件 ——
- * 排序、改名一路做下去，最后因为读不到文件而全部失败，或者更糟：做完了才发现
- * 什么都没写进自己的文件夹。这条条是那种处境下**唯一**的重选入口。
+ * 授权失效或读取失败后，工作流里没有任何可操作的真实内容（[collectionsOr] 返回空表）。
+ * 用户此刻唯一能做的就是把目录重新选好，所以这条是那种处境下**唯一**的恢复入口。
  *
  * 把「正常时收起」和「异常时常驻」拆成两个状态判断，而不是在调用点各写一遍 `when`,
  * 是因为两处调用点（工作流 A / B）必须**同时**改 —— 只改一处的表现是「换个工作流进去
