@@ -200,6 +200,8 @@
 
 | 2026-12-10 | **series 二级展开改为底部抽屉 + 抽屉内两级转场；排序规则取消级数上限 + 摘要自动换行**（用户多轮裁决最终定案）：①废弃「series 原位内联框/方向自适应」路线，改 `WaterfallChipSection` 为**底部抽屉入口**——页面只留一行可点摘要（去掉 ▾ 与外部拖动条），点击复用 `BottomUpSheet` 从底部弹出；②`TwoLevelChipRows` 改抽屉内**两级转场**——第一层所有 series + 单本，点 series 转场只看它的单本、顶部「← 返回」，删旧内联框死代码（`ChildChipsBox`/`SeriesBoxContent`/`insertedBlock`）；③排序规则**取消 4 级上限**（`SortRule` 删 `MAX_LEVELS`，`SortRuleEditor` 去级数禁用、标题去 `/4` 分母），`RuleSummaryBar` 摘要超 2 条**自动换行**；④`HANDBOOK` §5.1 同步「多级排序不限级数」；⑤测试：删/改 33 条旧交互守卫，新增「点入口开抽屉 / 点 series 转场 / 返回回第一层」断言，黄金图重录（含 4 张新增 dark/pureBlack）。五闸 `--visual` 全绿 `gate-last.rc=0`、app **1179** / domain **994** 全绿；真机 PJX110：抽屉弹出 + 转场 + 返回、入口无 ▾、7 条规则摘要完整换行、能加到 7 级。 | `5f4a2aa` | `WaterfallChipSection.kt` + `TwoLevelChipRows.kt` + `SingleSelectChipRow.kt` + `SortAndPreviewPage.kt` + `SortRuleEditor.kt` + `Sort.kt` + `strings_organize`×2 + `HANDBOOK.md` + 12 测试 + 14 张黄金图 |
 
+| 2026-12-07 | **输入法弹出底栏留白修复**（用户报「文本框调出输入法时底栏被顶得老高、按钮下大片空白」）：根因 = targetSdk 36 强制 edge-to-edge 下 `MainActivity` 未声明 `windowSoftInputMode`，系统默认落到 `adjustPan`；pan 把整窗内容上移，与页面根 `windowInsetsPadding(WindowInsets.safeDrawing)`(含 ime) 的让开叠加，双重让开把底栏顶得比键盘高、下方留大片空白（焦点框越靠下 pan 越多 ⇒ 「有概率」）。修法 = manifest 显式 `android:windowSoftInputMode="adjustResize"`，resize 下系统不 pan、只由 Compose ime inset 让一次。**真机 PJX110 命名页聚焦输入框实证**：底栏按钮底→键盘顶 434px(124dp) 空白 → 70px(20dp) 正常留白；dumpsys 印证 ime 顶 y=1733、imeHeight=1047。四道闸门全绿（app 1188 / domain 995 测试 0 失败，gate-last.rc=0）。 | `a468993` | `AndroidManifest.xml` |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。
