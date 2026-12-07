@@ -122,37 +122,23 @@ fun compTextTag(i: Int) = "scheme-comp-text-$i"
 const val TAG_SCHEME_EXT_POLICY = "scheme-ext-policy"
 
 /**
- * 命名结构编辑器的**折叠摘要栏**(常驻在命名页顶部,不随建议表滚动)。
+ * 命名结构编辑器的**摘要栏**(常驻在命名页顶部,不随建议表滚动)。
  *
- * 左侧一行摘要([summary],由 `namingSummaryLine` 用**真实建议名**做样本),右侧一个
- * 箭头指示当前展开态;整行可点,点击切换展开 / 收起。
+ * 左侧一行摘要([summary],由 `namingSummaryLine` 用**真实建议名**做样本);整行可点,
+ * 点击打开底部上滑的编辑面板。
  *
- * **为什么默认折叠**(P0,2026-09-24):真机(361dp × 794dp)实测展开态的编辑器
- * 高达 **692dp = 视口的 87%**,首屏连一条建议行都放不下 —— 而"预览是主工作区"
- * (约束 3)要求用户一进页面就能看到建议名。折叠后固定区约 140dp,首屏可容 6~7 行。
- *
- * 展开态的编辑器**不作为固定区块**,而是插进建议表这个**唯一滚动容器**的头部:
- * 否则编辑器增长(用户加组件)会再次把主工作区挤到 0 高,那正是 P0 的成因。
- *
- * @param expanded 当前展开态(由上层持有,故切换集合 / 重组都不丢)。
- * @param onToggle 点击回调(上层翻转展开态)。
+ * **2026-12-07 用户裁决**:编辑器不再「就地展开」(真机实测展开态高达 692dp = 视口 87%,
+ * 首屏连一条建议行都放不下),改为 [BottomUpSheet] 底部上滑面板 —— 编辑器有独立空间,
+ * 内容可在面板内滚动,主工作区不再被吃掉。三角提示与「是否展开」态一并去掉。
  */
 @Composable
 fun SchemeSummaryBar(
     summary: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // stringResource 不能进 semantics{} 的 lambda(非 @Composable 上下文),先取出来
-    val toggleCd = stringResource(
-        if (expanded) R.string.a_scheme_toggle_collapse_cd else R.string.a_scheme_toggle_expand_cd,
-    )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "scheme-summary-chevron",
-    )
+    val openCd = stringResource(R.string.a_scheme_toggle_expand_cd)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -167,14 +153,11 @@ fun SchemeSummaryBar(
                 .fillMaxWidth()
                 // 触控目标 ≥48dp(约束 7);摘要行本身只有一行文字,靠最小高度撑开
                 .heightIn(min = 48.dp)
-                .clickable(onClick = onToggle)
+                .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag(TAG_SCHEME_TOGGLE)
-                .semantics {
-                    contentDescription = toggleCd
-                },
+                .semantics { contentDescription = openCd },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = summary,
@@ -183,13 +166,6 @@ fun SchemeSummaryBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-            )
-            // 单箭头平滑旋转 0°↔180°：展开朝上(提示"点它收起")，折叠朝下
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_drop_down),
-                contentDescription = null, // 语义由整行的 contentDescription 统一播报
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
     }

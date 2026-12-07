@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -119,8 +120,9 @@ class ReplacementFieldTest {
      */
     private fun openSanitizeDialog() {
         expandEditor()
-        rule.onNodeWithTag(TAG_PROPOSAL_LIST)
-            .performScrollToNode(hasTestTag(TAG_SCHEME_SANITIZE_INFO))
+        // 编辑器现在在底部上滑面板（Dialog）内，滚动交给它自己的可滚动容器：
+        // performScrollTo() 会自动找到最近的可滚动祖先。
+        rule.onNodeWithTag(TAG_SCHEME_SANITIZE_INFO).performScrollTo()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_SCHEME_SANITIZE_INFO).performClick()
         rule.waitForIdle()

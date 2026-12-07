@@ -2,11 +2,15 @@ package com.cyanix.pixfold.ui.organize
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
@@ -14,6 +18,8 @@ import com.cyanix.pixfold.domain.mock.MockData
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SortField
 import com.cyanix.pixfold.ui.expandChipWaterfall
+import com.cyanix.pixfold.ui.components.TAG_BOTTOM_SHEET
+import com.cyanix.pixfold.ui.components.TAG_BOTTOM_SHEET_HANDLE
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,17 +116,13 @@ class BatchRuleUiTest {
     }
 
     @Test
-    fun `batch label shows for non-custom collection and custom label after toggle`() {
+    fun `custom rule toggle reflects batch-default vs per-group state`() {
         setPage()
-        val active = collections.first()
-
-        // 默认:非独立 -> 显示"批次默认"
-        rule.onNodeWithText(batchLabel(false)).assertIsDisplayed()
-
+        // 作用范围不再用摘要栏里的小标签重复显示（2026-12-07 删掉「批次默认规则」chip），
+        // 唯一表达就是右上角这颗「本组独立」开关本身 —— 直接断它的开关状态。
+        rule.onNodeWithTag(TAG_CUSTOM_RULE_TOGGLE).assertIsOff()
         rule.onNodeWithTag(TAG_CUSTOM_RULE_TOGGLE).performClick()
-
-        // 转独立 -> 文案变为"本组独立"
-        rule.onNodeWithText(batchLabel(true)).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_CUSTOM_RULE_TOGGLE).assertIsOn()
     }
 
     @Test
@@ -160,7 +162,7 @@ class BatchRuleUiTest {
         // **关键补充**(变异测试发现):切回 trip 时必须记得"它仍是独立集合"。
         // 若页面把 apply 走了批次路径,独立标记会被抹掉 -> 这里会显示"批次默认规则"。
         rule.onNodeWithTag(collectionTag("trip")).performClick()
-        rule.onNodeWithText(batchLabel(true)).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_CUSTOM_RULE_TOGGLE).assertIsOn()
         assertTrue(
             hasCardWithText(tripDescendingFirst),
             "切回独立集合时应仍是降序(规则被保留),首张应为 $tripDescendingFirst",
@@ -231,24 +233,27 @@ class BatchRuleUiTest {
     }
 
     @Test
-    fun `rule editor is collapsed by default and toggles`() {
+    fun `rule editor opens in a bottom sheet and dismisses by pulling down`() {
         setPage()
 
-        // 默认折叠:摘要栏在,编辑器不在(把高度让给网格 —— 用户 2026-09-25 指定)
+        // 默认:摘要栏在,编辑器不在(点它才打开底部面板 —— 2026-12-07 用户裁决)
         rule.onNodeWithTag(TAG_RULE_SUMMARY_BAR).assertIsDisplayed()
         rule.onNodeWithTag(TAG_RULE_SUMMARY_TOGGLE).assertIsDisplayed()
         rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).assertDoesNotExist()
 
-        // 折叠态仍须显示当前规则(约束 2「建议 ≠ 事实」:折叠的是编辑入口,不是事实本身)
+        // 折叠态仍须显示当前规则(约束 2「建议 ≠ 事实」)
         val summaryPrefix = TestText.of(R.string.a_rule_summary, "").trim()
         rule.onNodeWithText(summaryPrefix, substring = true).assertIsDisplayed()
 
-        // 展开 -> 编辑器出现
+        // 点摘要栏 -> 底部上滑面板打开,编辑器在面板里
         expandRuleEditor()
-        rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_BOTTOM_SHEET).assertExists()
+        rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).assertExists()
 
-        // 再点收起 -> 编辑器消失
-        rule.onNodeWithTag(TAG_RULE_SUMMARY_TOGGLE).performClick()
+        // 下拉把手超过阈值 -> 面板收回,编辑器随之消失
+        rule.onNodeWithTag(TAG_BOTTOM_SHEET_HANDLE).performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 300f)
+        }
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_SORT_RULE_EDITOR).assertDoesNotExist()
     }

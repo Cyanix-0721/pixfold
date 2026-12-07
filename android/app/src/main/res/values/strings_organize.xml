@@ -40,7 +40,6 @@
     <string name="a_next">Next</string>
     <string name="a_next_cd">Next: naming structure</string>
     <string name="a_rule_summary">Sort rule: %1$s</string>
-    <string name="a_rule_summary_collapse_cd">Collapse sort rule</string>
     <string name="a_rule_summary_expand_cd">Expand sort rule</string>
     <string name="a_view_grid">Grid</string>
     <string name="a_view_list">List</string>
@@ -68,12 +67,11 @@
 
     <!-- ============ Step 2 · naming structure (SchemeEditor) ============ -->
     <plurals name="a_scheme_title">
-        <item quantity="one">Naming structure (%1$d component enabled)</item>
-        <item quantity="other">Naming structure (%1$d components enabled)</item>
+        <item quantity="one">Naming structure (%1$d item enabled)</item>
+        <item quantity="other">Naming structure (%1$d items enabled)</item>
     </plurals>
-    <string name="a_scheme_add">Add component</string>
-    <string name="a_scheme_add_cd">Add naming component</string>
-    <string name="a_scheme_toggle_collapse_cd">Collapse naming structure</string>
+    <string name="a_scheme_add">Add</string>
+    <string name="a_scheme_add_cd">Add naming item</string>
     <string name="a_scheme_toggle_expand_cd">Expand naming structure</string>
     <string name="a_scheme_root_dir">Root folder name</string>
     <string name="a_scheme_index_start">Start number</string>
@@ -97,14 +95,14 @@
     <string name="a_scheme_example_cd">Cleaning example</string>
     <string name="a_scheme_got_it">Got it</string>
     <string name="a_scheme_got_it_cd">Got it</string>
-    <string name="a_scheme_comp_enable_cd">Enable component %1$d</string>
+    <string name="a_scheme_comp_enable_cd">Enable item %1$d</string>
     <string name="a_scheme_comp_remove">Remove</string>
-    <string name="a_scheme_comp_remove_cd">Remove component %1$d</string>
+    <string name="a_scheme_comp_remove_cd">Remove item %1$d</string>
     <string name="a_scheme_comp_sep">Separator</string>
     <string name="a_scheme_comp_text">Text</string>
-    <string name="a_scheme_comp_up_cd">Move component %1$d up</string>
-    <string name="a_scheme_comp_down_cd" tools:ignore="PluralsCandidate">Move component %1$d down</string>
-    <string name="a_scheme_kind_label">Component</string>
+    <string name="a_scheme_comp_up_cd">Move item %1$d up</string>
+    <string name="a_scheme_comp_down_cd" tools:ignore="PluralsCandidate">Move item %1$d down</string>
+    <string name="a_scheme_kind_label">Item</string>
     <string name="a_scheme_case_label">Case</string>
     <string name="a_scheme_ext_label">Extension</string>
 

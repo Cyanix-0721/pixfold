@@ -190,10 +190,10 @@
     <!-- ============ 命名结构摘要(namingSummaryLine) ============ -->
     <!-- 复数键 -->
     <plurals name="domain_naming_summary_enabled">
-        <item quantity="other">%1$d 个组件启用</item>
+        <item quantity="other">%1$d 项启用</item>
     </plurals>
     <plurals name="domain_naming_summary_with_head">
-        <item quantity="other">%1$s · %2$d 个组件启用</item>
+        <item quantity="other">%1$s · %2$d 项启用</item>
     </plurals>
     <!-- 手工调整披露段(docs/notes/decisions-archive.md §11 第 10 条);中文侧只写 other(lint UnusedQuantity)
          ⚠️ 前导空格用 `\u0020` —— AAPT2 会 trim 字面量首尾空白(与 domain_list_separator 同坑)。 -->

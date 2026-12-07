@@ -505,9 +505,10 @@ class PackPreflightPanelTest {
     }
 
     @Test
-    fun `zip64 requirement is shown as a warning not a blocker`() {
-        // 承重：Zip64 是**标准扩展**，写完照样能读。把它渲染成阻断会让
-        // 4 GiB 以上的卷完全无法打包 —— 这正是 `PackPreflight` KDoc 反复强调的一条。
+    fun `zip64 requirement is never shown to the user`() {
+        // 2026-12-07 用户裁决：Zip64 是纯告知、用户看到也改变不了行为 ⇒ 界面不展示。
+        // domain 的判定与测试仍保留（`Zip64AssessmentTest` / `PackPreflightTest`），
+        // 只是不再有 UI 出口。
         show(
             ready(
                 warnings = listOf(
@@ -515,24 +516,8 @@ class PackPreflightPanelTest {
                 ),
             ),
         )
-        rule.onAllNodesWithTag(TAG_PACK_PREFLIGHT_WARNING).assertCountEquals(1)
+        rule.onAllNodesWithTag(TAG_PACK_PREFLIGHT_WARNING).assertCountEquals(0)
         rule.onAllNodesWithTag(TAG_PACK_PREFLIGHT_BLOCKER).assertCountEquals(0)
-    }
-
-    @Test
-    fun `zip64 reason is spelled out instead of showing a raw enum`() {
-        show(
-            ready(
-                warnings = listOf(
-                    PackWarning.Zip64Required("Vol 01.cbz", Zip64Reason.CentralDirOffsetTooLarge),
-                ),
-            ),
-        )
-        // 用户看不懂 CentralDirOffsetTooLarge。屏幕上必须是「整个包达到 4 GB 以上」。
-        rule.onNodeWithText(
-            TestText.of(R.string.pack_warn_zip64_reason_offset),
-            substring = true,
-        ).assertIsDisplayed()
     }
 
     @Test

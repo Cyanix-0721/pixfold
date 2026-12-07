@@ -972,12 +972,10 @@ private fun preflightRows(preflight: PackUiPreflight): List<PreflightRow> = when
                 is com.cyanix.pixfold.domain.pack.PackWarning.EstimateIsLowerBound ->
                     stringResource(R.string.pack_warn_estimate_lower_bound, warning.volumeCount)
 
-                is com.cyanix.pixfold.domain.pack.PackWarning.Zip64Required ->
-                    stringResource(
-                        R.string.pack_warn_zip64,
-                        stringResource(zip64ReasonRes(warning.reason)),
-                    )
-            }
+                // Zip64 是纯告知、不影响任何决策 —— 用户看到也改变不了行为，没必要知道（2026-12-07 裁决）。
+                // 判定与测试仍在 domain 层保留（`assessZip64Need` / `Zip64AssessmentTest`）。
+                is com.cyanix.pixfold.domain.pack.PackWarning.Zip64Required -> null
+            } ?: continue
             rows += PreflightRow(text, R.string.pack_error_space, blocking = false)
         }
 
@@ -991,11 +989,4 @@ private fun preflightRows(preflight: PackUiPreflight): List<PreflightRow> = when
         }
         rows
     }
-}
-
-/** Zip64 触发原因 → 文案键。三条与 `Zip64Reason` 声明序一一对应。 */
-private fun zip64ReasonRes(reason: com.cyanix.pixfold.domain.pack.Zip64Reason): Int = when (reason) {
-    com.cyanix.pixfold.domain.pack.Zip64Reason.TooManyEntries -> R.string.pack_warn_zip64_reason_entries
-    com.cyanix.pixfold.domain.pack.Zip64Reason.EntryTooLarge -> R.string.pack_warn_zip64_reason_entry_size
-    com.cyanix.pixfold.domain.pack.Zip64Reason.CentralDirOffsetTooLarge -> R.string.pack_warn_zip64_reason_offset
 }

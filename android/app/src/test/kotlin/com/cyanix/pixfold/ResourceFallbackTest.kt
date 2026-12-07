@@ -84,7 +84,7 @@ class ResourceFallbackTest {
     @Test
     fun manual_adjustment_segment_keeps_its_leading_space() {
         // ⚠️ **AAPT2 会 trim 资源字面量的首尾空白**:`<item> · %1$d …</item>` 编译后前导空格消失,
-        // 拼接出来读作 `…2 个组件启用· 1 处手工调整`(缺空格)。
+        // 拼接出来读作 `…2 项启用· 1 处手工调整`(缺空格)。
         // 这正是本项目在 `domain_list_separator` 上踩过的同一个坑,存活写法是 `\u0020`。
         //
         // 为什么必须写死字面量、不能经 `TestText` 从同一份资源取期望值:**那样期望值与实际值
@@ -96,7 +96,7 @@ class ResourceFallbackTest {
         val withHead = context.resources.getQuantityString(
             R.plurals.domain_naming_summary_with_head, 2, "x.jpg", 2,
         )
-        assertEquals("x.jpg · 2 个组件启用\u0020· 含 3 处手工调整", withHead + manual)
+        assertEquals("x.jpg · 2 项启用\u0020· 含 3 处手工调整", withHead + manual)
     }
 
     @Config(sdk = [36])

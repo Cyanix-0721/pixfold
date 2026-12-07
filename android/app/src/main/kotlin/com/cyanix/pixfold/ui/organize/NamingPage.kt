@@ -3,6 +3,7 @@ package com.cyanix.pixfold.ui.organize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import com.cyanix.pixfold.ui.components.BoundedBelowChipsRegion
+import com.cyanix.pixfold.ui.components.BottomUpSheet
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -165,17 +166,11 @@ fun NamingPage(
         if (conflictOnly) proposals.filter { it.warnings.isNotEmpty() } else proposals
     }
 
-    // 展开态**hoist 到本页**(而非编辑器内部):编辑器整体是 LazyColumn 的一个 item,
-    // 状态放在 item 里会随回收一起丢失。`rememberSaveable` 让它还能扛住进程重建。
-    var editorExpanded by rememberSaveable { mutableStateOf(false) }
+    // 命名结构编辑面板的开关(2026-12-07 用户裁决:改为底部上滑面板)。
+    // 状态 hoist 在本页而不是面板内部,`rememberSaveable` 扛住进程重建。
+    var schemeSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    // 展开后必须**主动滚回列表顶部**:编辑器是**前插**到 LazyColumn 首项的,
-    // 而 LazyList 会锚定"当前第一个可见项"不使其跳动 —— 结果是编辑器被插到视口**上方**,
-    // 用户点了展开却看不到编辑器(实测:14 项既有测试全部因此失败)。
-    LaunchedEffect(editorExpanded) {
-        if (editorExpanded) listState.scrollToItem(0)
-    }
 
     Column(
         modifier = modifier
@@ -225,8 +220,7 @@ fun NamingPage(
             summary = namingSummaryLine(effective, proposals.firstOrNull()?.finalName, order.manualCount)
                 .map { textOf(it) }
                 .joinToString(""),
-            expanded = editorExpanded,
-            onToggle = { editorExpanded = !editorExpanded },
+            onClick = { schemeSheetOpen = true },
         )
 
         if (skipped > 0) {
@@ -261,16 +255,6 @@ fun NamingPage(
             contentPadding = PaddingValues(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            if (editorExpanded) {
-                item(key = "editor") {
-                    SchemeEditor(
-                        state = state,
-                        effective = effective,
-                        onChange = { update(it) },
-                    )
-                }
-            }
-
             if (shown.isEmpty()) {
                 item(key = "empty") {
                     Text(
@@ -345,6 +329,17 @@ fun NamingPage(
                         ) { Text(stringResource(R.string.a_naming_next)) }
                     }
                 },
+            )
+        }
+    }
+
+    // 命名结构编辑面板(底部上滑;改动即时生效,下拉/点外部收回)。
+    if (schemeSheetOpen) {
+        BottomUpSheet(onDismissRequest = { schemeSheetOpen = false }) {
+            SchemeEditor(
+                state = state,
+                effective = effective,
+                onChange = { update(it) },
             )
         }
     }

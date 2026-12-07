@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
@@ -322,22 +323,20 @@ class OrganizeUiPolishTest {
         )
     }
 
-    // ================= 4. RuleSummaryBar & SchemeSummaryBar 平滑旋转箭头 =================
+   // ================= 4. RuleSummaryBar & SchemeSummaryBar 平滑旋转箭头 =================
 
-    @Test
-    fun `ruleSummaryBar and schemeSummaryBar animate chevron rotation instead of icon swap`() {
+   @Test
+    fun `summary bars no longer draw a chevron`() {
         val sortSrc = readAppSource("src/main/kotlin/com/cyanix/pixfold/ui/organize/SortAndPreviewPage.kt")
         val schemeSrc = readAppSource("src/main/kotlin/com/cyanix/pixfold/ui/organize/SchemeEditor.kt")
         val ruleBarBody = functionBody(sortSrc, "private fun RuleSummaryBar(")
         val schemeBarBody = functionBody(schemeSrc, "fun SchemeSummaryBar(")
 
-        assertTrue(ruleBarBody.contains("animateFloatAsState"), "RuleSummaryBar 应使用 animateFloatAsState 旋转箭头")
-        assertTrue(ruleBarBody.contains("rotationZ"), "RuleSummaryBar 应通过 graphicsLayer rotationZ 旋转箭头")
-        assertFalse(ruleBarBody.contains("ic_arrow_drop_up"), "RuleSummaryBar 不应再硬切 ic_arrow_drop_up")
-
-        assertTrue(schemeBarBody.contains("animateFloatAsState"), "SchemeSummaryBar 应使用 animateFloatAsState 旋转箭头")
-        assertTrue(schemeBarBody.contains("rotationZ"), "SchemeSummaryBar 应通过 graphicsLayer rotationZ 旋转箭头")
-        assertFalse(schemeBarBody.contains("ic_arrow_drop_up"), "SchemeSummaryBar 不应再硬切 ic_arrow_drop_up")
+        // 2026-12-07：摘要栏改为点开底部上滑面板，三角与旋转动画一并去掉。
+        assertFalse(ruleBarBody.contains("ic_arrow_drop"), "RuleSummaryBar 不应再有三角")
+        assertFalse(ruleBarBody.contains("chevronRotation"), "RuleSummaryBar 不应再有箭头旋转")
+        assertFalse(schemeBarBody.contains("ic_arrow_drop"), "SchemeSummaryBar 不应再有三角")
+        assertFalse(schemeBarBody.contains("chevronRotation"), "SchemeSummaryBar 不应再有箭头旋转")
     }
 
     // ================= 5. SchemeEditor 361dp 不溢出 + ProposalTable 48dp 紧凑恢复按钮 =================
@@ -515,7 +514,7 @@ class OrganizeUiPolishTest {
         rule.onNodeWithTag(TAG_SCHEME_ADD).performClick()
         rule.waitForIdle()
         // DEFAULT_COMPONENTS 含 3 个内置组件（0..2），新增 CustomText 下标为 3
-        rule.onNodeWithTag(TAG_PROPOSAL_LIST).performScrollToNode(hasTestTag(compTextTag(3)))
+        rule.onNodeWithTag(compTextTag(3)).performScrollTo()
         rule.waitForIdle()
         rule.onNodeWithTag(compTextTag(3)).assertIsDisplayed()
         assertAllNodesFitViewport(rule)
@@ -527,7 +526,7 @@ class OrganizeUiPolishTest {
         assertTrue(tableSrc.contains("R.drawable.ic_undo"), "ProposalTable 恢复按钮应使用 ic_undo 矢量图标")
 
         // 滚到全局选项行，验证 rootDir 在第 1 行、indexStart + indexPadding 并排在第 2 行且全部在 361dp 内
-        rule.onNodeWithTag(TAG_PROPOSAL_LIST).performScrollToNode(hasTestTag(TAG_SCHEME_SANITIZE))
+        rule.onNodeWithTag(TAG_SCHEME_SANITIZE).performScrollTo()
         rule.waitForIdle()
         val rootDirBounds = rule.onNodeWithTag(TAG_SCHEME_ROOT_DIR).getUnclippedBoundsInRoot()
         val startBounds = rule.onNodeWithTag(TAG_SCHEME_INDEX_START).getUnclippedBoundsInRoot()

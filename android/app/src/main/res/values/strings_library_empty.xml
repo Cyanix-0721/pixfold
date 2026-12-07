@@ -74,14 +74,6 @@
          而这里其实不是计数语义（是「有若干项没有尺寸」的告知），硬套 plurals 会让译文更难读。 -->
     <string name="pack_warn_estimate_lower_bound">The estimate is a lower bound (files without a size: %1$d).</string>
 
-    <!-- 需要 Zip64：单卷超过 2^32 或条目数超过 65535，ZIP 标准扩展仍可正常写出。
-         刻意说「仍可写出」—— 它是告知不是阻断（PackPreflight 的 KDoc 写死了这条）。 -->
-    <string name="pack_warn_zip64">This volume needs ZIP64: %1$s. It will still be written normally.</string>
-
-    <string name="pack_warn_zip64_reason_entries">more than 65535 entries</string>
-    <string name="pack_warn_zip64_reason_entry_size">a single file is 4 GB or larger</string>
-    <string name="pack_warn_zip64_reason_offset">the archive is 4 GB or larger</string>
-
     <!-- 空间无法判定（非 external-storage 树 / StatFs 失败）。
          刻意不显示「空间充足」：那是假的承诺。 -->
     <string name="pack_warn_space_unknown">Free space could not be determined on this folder.</string>

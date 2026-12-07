@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextClearance
@@ -30,6 +31,7 @@ import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.naming.setRootDirNameOnScheme
 import com.cyanix.pixfold.domain.sort.PageOrderState
 import com.cyanix.pixfold.domain.sort.pageOrderOf
+import com.cyanix.pixfold.ui.components.TAG_BOTTOM_SHEET
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -198,12 +200,11 @@ class NamingPageTest {
     fun `expanding the editor really shows it on screen`() {
         show()
         expandEditor()
-        val editor = rule.onNodeWithTag(TAG_SCHEME_EDITOR).fetchSemanticsNode().boundsInRoot
-        val viewport = rule.onRoot().fetchSemanticsNode().boundsInRoot.height
-        assertTrue(
-            editor.top < viewport,
-            "展开后编辑器顶部应落在视口内:editor.top=${editor.top} viewport=$viewport",
-        )
+        // 编辑器现在在底部上滑面板（Dialog，独立窗口）里：点开后「面板在 + 编辑器在」即为可见。
+        // 不能再用 onRoot().boundsInRoot 量坐标 —— Dialog 存在时 isRoot 会同时匹配主窗口与
+        // Dialog 两个 root（onRoot() 抛 expected 1 but found 2）。
+        rule.onNodeWithTag(TAG_BOTTOM_SHEET).assertExists()
+        rule.onNodeWithTag(TAG_SCHEME_EDITOR).assertExists()
     }
 
     @Test
@@ -275,8 +276,7 @@ class NamingPageTest {
         // 新组件默认是 CustomText(空文本)-> 空组件整体跳过,名字不变
         assertFieldAfterScroll(firstId, "根.jpg")
         // 给它填文本才生效。本用例初始只有 1 个组件 -> 新组件下标为 1。
-        rule.onNodeWithTag(TAG_PROPOSAL_LIST)
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag(compTextTag(1)))
+        rule.onNodeWithTag(compTextTag(1)).performScrollTo()
         rule.onNodeWithTag(compTextTag(1)).performTextInput("X")
         assertFieldAfterScroll(firstId, "根_X.jpg")
     }
@@ -390,8 +390,7 @@ class NamingPageTest {
         show()
         expandEditor()
         // 先把该行滚进视口(纵向),再断言横向也没被挤出屏幕
-        rule.onNodeWithTag(TAG_PROPOSAL_LIST)
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag(TAG_SCHEME_SANITIZE))
+        rule.onNodeWithTag(TAG_SCHEME_SANITIZE).performScrollTo()
         rule.waitForIdle()
 
         rule.onNodeWithTag(TAG_SCHEME_SANITIZE).assertIsDisplayed()

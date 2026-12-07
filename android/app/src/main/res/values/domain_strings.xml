@@ -200,12 +200,12 @@
 
     <!-- ============ Naming scheme summary (namingSummaryLine) ============ -->
     <plurals name="domain_naming_summary_enabled">
-        <item quantity="one">%1$d component enabled</item>
-        <item quantity="other">%1$d components enabled</item>
+        <item quantity="one">%1$d item enabled</item>
+        <item quantity="other">%1$d items enabled</item>
     </plurals>
     <plurals name="domain_naming_summary_with_head">
-        <item quantity="one">%1$s · %2$d component enabled</item>
-        <item quantity="other">%1$s · %2$d components enabled</item>
+        <item quantity="one">%1$s · %2$d item enabled</item>
+        <item quantity="other">%1$s · %2$d items enabled</item>
     </plurals>
     <!-- 手工调整披露段(docs/notes/decisions-archive.md §11 第 10 条)。段首自带分隔符,与上一键留白习惯一致。
          ⚠️ 前导空格必须写成 `\u0020`:AAPT2 会 trim 资源字面量的首尾空白,
