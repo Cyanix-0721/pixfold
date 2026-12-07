@@ -91,10 +91,8 @@ class LibraryPreflightWiringTest {
                 ),
                 blockers = emptyList(),
                 warnings = listOf(
-                    com.cyanix.pixfold.domain.pack.PackWarning.Zip64Required(
-                        outputDisplay = plan.outputDisplay,
-                        reason = Zip64Reason.CentralDirOffsetTooLarge,
-                    ),
+                    // 用「估算只是下界」当屏幕可见的告知项样例：Zip64 已不再上屏。
+                    com.cyanix.pixfold.domain.pack.PackWarning.EstimateIsLowerBound(3),
                 ),
                 estimatedBytes = 5L * 1024 * 1024 * 1024,
                 availableBytes = 20L * 1024 * 1024 * 1024,
@@ -147,7 +145,7 @@ class LibraryPreflightWiringTest {
         rule.onAllNodesWithTag(TAG_PACK_PREFLIGHT).assertCountEquals(1)
         rule.onAllNodesWithTag(TAG_PACK_PREFLIGHT_WARNING).assertCountEquals(1)
         rule.onNodeWithText(
-            TestText.of(R.string.pack_warn_zip64_reason_offset),
+            TestText.of(R.string.pack_warn_estimate_lower_bound, 3),
             substring = true,
         ).assertExists()
     }
