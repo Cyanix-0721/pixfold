@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -50,10 +51,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.comic.defaultCbzName
 import com.cyanix.pixfold.domain.comic.setMetaValue
+import com.cyanix.pixfold.domain.comic.unchangedFromSuggestion
 import com.cyanix.pixfold.domain.comic.useSuggestion
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.batchApplyToLibrary
@@ -311,11 +314,7 @@ fun MetadataPage(
                             field = MetaField.Title,
                             value = volume.title,
                             volume = volume,
-                            suggestionText = stringResource(
-                                R.string.meta_suggestion_with_source,
-                                volume.titleSug.value.orEmpty(),
-                                volume.titleSug.source,
-                            ),
+                            suggestionText = suggestionValue(volume.titleSug.value, volume.titleSug.source),
                             onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Title, MetaValue.Text(it)))) },
                             onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Title))) },
                         )
@@ -323,11 +322,7 @@ fun MetadataPage(
                             field = MetaField.Series,
                             value = volume.series,
                             volume = volume,
-                            suggestionText = stringResource(
-                                R.string.meta_suggestion_with_source,
-                                volume.seriesSug.value.orEmpty(),
-                                volume.seriesSug.source,
-                            ),
+                            suggestionText = suggestionValue(volume.seriesSug.value, volume.seriesSug.source),
                             onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Series, MetaValue.Text(it)))) },
                             onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Series))) },
                         )
@@ -335,11 +330,7 @@ fun MetadataPage(
                             field = MetaField.Writer,
                             value = volume.writer,
                             volume = volume,
-                            suggestionText = stringResource(
-                                R.string.meta_suggestion_with_source,
-                                volume.writerSug.value.orEmpty(),
-                                volume.writerSug.source,
-                            ),
+                            suggestionText = suggestionValue(volume.writerSug.value, volume.writerSug.source),
                             // 「按目录结构获取」已上移到**页签行**右侧(作用于当前卷全部字段,
                             // 不只作者) —— 用户 2026-10-22 裁决。本行只留「恢复建议值」。
                             onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Writer, MetaValue.Text(it)))) },
@@ -645,6 +636,20 @@ private fun VolumeHeader(volume: ComicVolume, onToggleIncluded: (Boolean) -> Uni
 }
 
 /**
+ * 「建议：值（来源）」里的**值部分**：来源为空时只给值、不套一对空括号；
+ * 值为 null/空白时用「无」占位（2026-12-07 用户：建议为「无」时不要后面跟空的 ()）。
+ */
+@Composable
+private fun suggestionValue(value: String?, source: String): String {
+    val shown = value?.takeIf { it.isNotBlank() } ?: stringResource(R.string.meta_no_value)
+    return if (source.isBlank()) {
+        shown
+    } else {
+        stringResource(R.string.meta_suggestion_with_source, shown, source)
+    }
+}
+
+/**
  * 单个文本字段:标签 + 输入框 + 建议来源 + 恢复建议值。
  *
  * 建议文本**始终可见**(验收第 11 项:建议值带来源),而不是只在悬停/展开时才出现 ——
@@ -701,7 +706,7 @@ private fun TextFieldRow(
                 description = resetCd,
                 onClick = onReset,
                 tag = metaResetTag(field),
-                enabled = field in volume.overridden,
+                enabled = !unchangedFromSuggestion(volume, field),
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -736,7 +741,6 @@ private fun VolumeNumberRow(
     // 已并入 `TextKey.PendingVolume`(领域不再导出成品字符串)。
     val volumeLabel = textOf(MetaField.Volume.textKey)
     val pendingVolume = textOf(TextKey.PendingVolume)
-    val noValue = stringResource(R.string.meta_no_value)
     val resetCd = stringResource(R.string.meta_reset_cd, volumeLabel)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -753,6 +757,7 @@ private fun VolumeNumberRow(
                 },
                 label = { Text(volumeLabel) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = volume.volume == null,
                 supportingText = if (volume.volume == null) {
                     { Text(pendingVolume) }
@@ -768,18 +773,14 @@ private fun VolumeNumberRow(
                 description = resetCd,
                 onClick = onReset,
                 tag = metaResetTag(MetaField.Volume),
-                enabled = MetaField.Volume in volume.overridden,
+                enabled = !unchangedFromSuggestion(volume, MetaField.Volume),
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(
                 R.string.meta_suggestion_prefix,
-                stringResource(
-                    R.string.meta_suggestion_with_source,
-                    suggested ?: noValue,
-                    volume.volumeSug.source,
-                ),
+                suggestionValue(suggested?.toString(), volume.volumeSug.source),
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -809,7 +810,6 @@ private fun LanguageRow(
     // 「恢复建议值 LanguageISO」里的 LanguageISO 是 ComicInfo.xml 的**标签名**,不翻译,
     // 故这里刻意用 `domain_meta_field_language`(`translatable="false"`)而非界面语言。
     val resetCd = stringResource(R.string.meta_reset_cd, languageLabel)
-    val noValue = stringResource(R.string.meta_no_value)
     val currentLabel = textOf(volume.language.textKey)
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -851,7 +851,7 @@ private fun LanguageRow(
                 description = resetCd,
                 onClick = onReset,
                 tag = metaResetTag(MetaField.Language),
-                enabled = MetaField.Language in volume.overridden,
+                enabled = !unchangedFromSuggestion(volume, MetaField.Language),
             )
         }
 
@@ -859,11 +859,7 @@ private fun LanguageRow(
         Text(
             text = stringResource(
                 R.string.meta_suggestion_prefix,
-                stringResource(
-                    R.string.meta_suggestion_with_source,
-                    volume.langSug.value ?: noValue,
-                    volume.langSug.source,
-                ),
+                suggestionValue(volume.langSug.value, volume.langSug.source),
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

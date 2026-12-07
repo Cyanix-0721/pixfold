@@ -37,6 +37,23 @@ class ComicMetadataTest {
     private fun item(id: String, ext: String = "jpg") =
         SourceItem(id, "c", "", "img$id", ext, 1024, 0, 0, 0)
 
+    @Test
+    fun `unchangedFromSuggestion tracks value not the overridden mark`() {
+        // 初始:值取自建议 ⇒ 无差异(恢复按钮应禁用)
+        assertTrue(unchangedFromSuggestion(aot2, MetaField.Title))
+        assertTrue(unchangedFromSuggestion(aot2, MetaField.Volume), "卷号初始取自建议")
+        // 人工改动 ⇒ 有差异(按钮启用)
+        var v = setMetaValue(aot2, MetaField.Title, MetaValue.Text("改过了"))
+        assertFalse(unchangedFromSuggestion(v, MetaField.Title))
+        // 手工把值改回与建议相同 ⇒ 差异消失;此时 overridden 标记仍在,
+        // 但「恢复建议值」已无意义,按钮必须判为禁用(2026-12-07 用户报告的正是这种残留)
+        assertTrue(MetaField.Title in v.overridden, "前提:改回原值后 overridden 标记仍在")
+        v = setMetaValue(v, MetaField.Title, MetaValue.Text(v.titleSug.value ?: ""))
+        assertTrue(unchangedFromSuggestion(v, MetaField.Title))
+        // 语言:建议是「未设置」,Unset 即无差异
+        assertTrue(unchangedFromSuggestion(aot2, MetaField.Language))
+    }
+
     // ================= L15 构建初值:语言必须人工确认 =================
 
     @Test

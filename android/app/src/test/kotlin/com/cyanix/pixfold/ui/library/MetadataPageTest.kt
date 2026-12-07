@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -186,6 +187,32 @@ class MetadataPageTest {
     @Test
     fun `reset button is disabled for untouched fields`() {
         show()
+        scrollTo(metaResetTag(MetaField.Title))
+        rule.onNodeWithTag(metaResetTag(MetaField.Title)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `suggestion with no source shows no empty parentheses`() {
+        // 建议值缺失、来源为空 ⇒ 「建议：无」而不是「建议：无（）」（2026-12-07 用户）
+        val base = library.volumes.first { it.id == "aot-2" }
+        val v = base.copy(title = "", titleSug = Suggestion(null, ""))
+        show(listOf(v))
+        scrollTo(metaSuggestionTag(MetaField.Title))
+        val text = rule.onNodeWithTag(metaSuggestionTag(MetaField.Title))
+            .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+        assertTrue(!text.contains("（）") && !text.contains("()"), "不应出现空括号：$text")
+        assertTrue(text.contains("none") || text.contains("无"), "无来源时应显示占位：$text")
+    }
+
+    @Test
+    fun `reset button greys out after value is edited back to the suggestion`() {
+        // 用户把值改掉再手工改回原样 ⇒ 恢复按钮应置灰（2026-12-07 用户报告：残留还亮着）
+        show()
+        val original = fieldText(MetaField.Title)
+        rule.onNodeWithTag(metaFieldTag(MetaField.Title)).performTextReplacement("改过了")
+        scrollTo(metaResetTag(MetaField.Title))
+        rule.onNodeWithTag(metaResetTag(MetaField.Title)).assertIsEnabled()
+        rule.onNodeWithTag(metaFieldTag(MetaField.Title)).performTextReplacement(original)
         scrollTo(metaResetTag(MetaField.Title))
         rule.onNodeWithTag(metaResetTag(MetaField.Title)).assertIsNotEnabled()
     }

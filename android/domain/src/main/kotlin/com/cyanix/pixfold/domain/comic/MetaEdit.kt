@@ -183,6 +183,25 @@ fun useSuggestion(volume: ComicVolume, field: MetaField): ComicVolume {
 }
 
 /**
+ * 当前字段值是否**仍等于建议值**（即「恢复建议值」点了也不会有任何改变）。
+ *
+ * 「恢复建议值」按钮的**启用判据**用它，而不是 [ComicVolume.overridden] 标记 ——
+ * overridden 只表示"人工改动过、批量设置别覆盖"，用户把值**手工改回**与建议值相同时
+ * 标记仍在，但此时恢复已无意义、按钮应置灰（2026-12-07 真机缺陷：初始四字段因标记
+ * 残留全部 enabled，值却都等于建议值）。判据与 [useSuggestion] 的落点严格同源：
+ * 本函数为 true ⇔ [useSuggestion] 不会改变该字段的值。
+ */
+fun unchangedFromSuggestion(volume: ComicVolume, field: MetaField): Boolean = when (field) {
+    MetaField.Title -> volume.title == (volume.titleSug.value ?: "")
+    MetaField.Series -> volume.series == (volume.seriesSug.value ?: "")
+    MetaField.Writer -> volume.writer == (volume.writerSug.value ?: "")
+    MetaField.Volume -> volume.volume == volume.volumeSug.value
+    MetaField.Language -> volume.language == LangChoice.Unset
+    MetaField.CbzName -> volume.cbzFileName == defaultCbzName(volume)
+    MetaField.OutputDir -> volume.outputDir == volume.outputDirSug
+}
+
+/**
  * **按目录结构自动获取**:把 `dir*` 快照(纯目录推导,不受 `ComicInfo.xml` 影响)一次性
  * 写进**当前卷全部字段**。
  *
