@@ -101,21 +101,6 @@ class WorkspaceStateTest {
     }
 
     @Test
-    fun `扫描中与空目录不可开始整理`() {
-        assertFalse(WorkspaceState.Loading.canOrganize)
-        assertFalse(WorkspaceState.Ready(handle, emptyList()).canOrganize)
-    }
-
-    @Test
-    fun `无授权或扫描失败时仍可整理 走 mock 演示`() {
-        assertTrue(WorkspaceState.Idle(handle).canOrganize, "Idle 只是还没扫，与 None 同样可演示")
-        assertTrue(WorkspaceState.None.canOrganize)
-        assertTrue(WorkspaceState.Denied(handle).canOrganize)
-        assertTrue(WorkspaceState.Failed("x").canOrganize)
-        assertTrue(WorkspaceState.Ready(handle, realCollections).canOrganize)
-    }
-
-    @Test
     fun `Idle 在工作流页不挂工作区条 正常态不占位置`() {
         assertFalse(WorkspaceState.Idle(handle).showsWorkspaceBar)
     }

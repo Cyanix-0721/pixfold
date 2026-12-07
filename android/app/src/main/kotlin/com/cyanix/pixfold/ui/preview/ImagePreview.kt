@@ -144,7 +144,7 @@ private fun previewRequestPx(displayPx: Int): Int =
  *   [ImagePreviewTest] 等单独使用场景无需构造它。
  *   传值后顶部出现「重命名」按钮,写回的是**命名页同一份**覆盖表。
  * @param imageSource 预览专用图片来源。App 传入**不走 512px 缩略图缓存**的全尺寸解码源;
- *   为 null 时退回 [LocalThumbnailSource],既有测试与演示路径行为不变。
+ *   为 null 时退回 [LocalThumbnailSource],既有测试路径行为不变。
  */
 @Composable
 fun ImagePreview(
@@ -164,7 +164,7 @@ fun ImagePreview(
         SideEffect { observe("ImagePreview") }
     }
     // 预览专用的图片来源（App 传入不走 512px 缩略图缓存的全尺寸解码源）。
-    // 为 null 时退回全局缩略图源：既有 UI 测试与 D1 演示路径行为不变。
+    // 为 null 时退回全局缩略图源：既有 UI 测试路径行为不变。
     val source = imageSource ?: LocalThumbnailSource.current
     if (items.isEmpty()) {
         Box(modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {

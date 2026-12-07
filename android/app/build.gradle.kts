@@ -148,6 +148,9 @@ repositories.withType<MavenArtifactRepository>().configureEach {
 
 dependencies {
     implementation(project(":domain"))
+    // MockData / MockDataB 已移到 :domain 的 testFixtures（2026-12-07），
+    // 只进测试类路径，生产 APK 不再含演示数据。
+    testImplementation(testFixtures(project(":domain")))
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)

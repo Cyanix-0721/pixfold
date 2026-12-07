@@ -88,7 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 应用根:主题、设置、演示数据与**根导航图**。
+ * 应用根:主题、设置与**根导航图**。
  *
  * 路由由 **Navigation 3** 的 type-safe `NavKey` + `NavBackStack` 接管(2026-11-14 全量迁移;
  * 更早的 `navigation-compose` 时期见 `docs/notes/d1-navigation-compose-migration.md`)。
@@ -400,15 +400,8 @@ fun PixFoldApp(
                 onPackRouteHandled()
             }
 
-            // 工作流 A 的数据源（D2a）：**有真实工作区就用扫描结果，否则回退 mock**。
-            //
-            // 回退规则写在 `collectionsOr` 里并单独单测过，三条约束：
-            //  1. 从未选过目录（None）/ 正在扫描（Loading）/ 授权失效（Denied）⇒ 用 mock，
-            //     D1 的演示与既有 491 个测试因此不受影响；
-            //  2. `Ready` 但列表为空 ⇒ **不回退**（用户选了个空目录，就该看到「没有图片」，
-            //     悄悄塞回演示数据会让人以为扫到了东西）；
-            //  3. mock 数据：trip(30)+scan(14)+misc(12)+cn(16)，多集合用于演示
-            //     「批次默认 + 本组独立」（验收第 7 项），cn 是中文数字自然序的可证伪样例。
+            // 工作流 A 的数据源（D2a）：只有真实扫描成功（Ready）才有集合，其余一律空表。
+            // 规则写在 `collectionsOr` 里并单独单测过；2026-12-07 起运行时不再回退演示数据。
             val collections = remember(workspaceState) {
                 workspaceState.collectionsOr()
             }
@@ -636,9 +629,8 @@ fun PixFoldApp(
                     // 真实改名 / 撤销的平台端口（D4b）。两者**必须成对**注入：
                     // 真实报告靠 `ExecEntry.uri` 支撑撤销，模拟报告里它是 null。
                     //
-                    // 没有工作区时（演示数据）不注入 —— mock 的 `SourceItem.uri` 全是
-                    // null，真实改名会逐项报「缺少文件标识」。这时走 D1 模拟才是对的：
-                    // 界面明确显示「未选择工作区」，用户不会误以为动过磁盘。
+                    // 没有工作区时不注入 —— 此时界面上没有任何真实内容可操作，
+                    // 不注入真实改名/撤销端口，免得误触后对不存在的文件报错。
                     val renameActions = remember(packTreeUri) {
                         packTreeUri?.let { SafRenameActions(context) }
                     }
