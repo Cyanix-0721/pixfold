@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -220,6 +221,59 @@ class ImagePreviewTest {
         rule.setContent { ImagePreview(items, initialIndex = 1, onClose = {}) }
         rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(2, 3))
         rule.onNodeWithTag(TAG_PREVIEW_IMAGE).performTouchInput { swipeRight() }
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(1, 3))
+    }
+
+    // ================= 滑动翻页动画(2026-12-08 用户裁决:要能看到切换页的那种滑动) =================
+
+    /**
+     * 三页常驻:有相邻页时就应预先组合好(旧版"抬手瞬间硬切"永远只有当前页)。
+     * 相邻页设计上位于视口外(由 viewport 守卫跳过),但节点存在正是"能看到切换"的前提。
+     */
+    @Test
+    fun `adjacent pages are precomposed for prev and next`() {
+        rule.setContent { ImagePreview(items, initialIndex = 1, onClose = {}) }
+        rule.onAllNodesWithTag("preview-image-prev").assertCountEquals(1)
+        rule.onAllNodesWithTag("preview-image-next").assertCountEquals(1)
+    }
+
+    @Test
+    fun `first page has no previous page node`() {
+        rule.setContent { ImagePreview(items, initialIndex = 0, onClose = {}) }
+        rule.onAllNodesWithTag("preview-image-prev").assertCountEquals(0)
+        rule.onAllNodesWithTag("preview-image-next").assertCountEquals(1)
+    }
+
+    @Test
+    fun `last page has no next page node`() {
+        rule.setContent { ImagePreview(items, initialIndex = 2, onClose = {}) }
+        rule.onAllNodesWithTag("preview-image-next").assertCountEquals(0)
+        rule.onAllNodesWithTag("preview-image-prev").assertCountEquals(1)
+    }
+
+    @Test
+    fun `drag past threshold flips to next page`() {
+        rule.setContent { ImagePreview(items, initialIndex = 0, onClose = {}) }
+        val wPx = rule.onNodeWithTag(TAG_PREVIEW_IMAGE).fetchSemanticsNode().size.width.toFloat()
+        rule.onNodeWithTag(TAG_PREVIEW_IMAGE).performTouchInput {
+            down(center)
+            moveBy(Offset(-wPx * 0.6f, 0f))
+            up()
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(2, 3))
+    }
+
+    @Test
+    fun `small drag below threshold keeps the page`() {
+        rule.setContent { ImagePreview(items, initialIndex = 0, onClose = {}) }
+        val wPx = rule.onNodeWithTag(TAG_PREVIEW_IMAGE).fetchSemanticsNode().size.width.toFloat()
+        rule.onNodeWithTag(TAG_PREVIEW_IMAGE).performTouchInput {
+            down(center)
+            moveBy(Offset(-wPx * 0.1f, 0f))
+            up()
+        }
+        rule.waitForIdle()
         rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(1, 3))
     }
 

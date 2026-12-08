@@ -182,7 +182,11 @@ fun assertAllNodesFitViewport(
     assertTrue(roots.isNotEmpty(), "语义树根节点不应为空")
     val violations = mutableListOf<String>()
 
+    // 预览页左右相邻张是设计上位于视口外的预载页(跟随手指滑入),允许溢出——跳过其整棵子树。
+    val offscreenAllowedTags = setOf("preview-image-prev", "preview-image-next")
     fun visit(node: SemanticsNode) {
+        val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+        if (tag != null && tag in offscreenAllowedTags) return
         if (node.layoutInfo.isPlaced && node.size.width > 0 && node.size.height > 0) {
             val leftDp = node.positionInRoot.x / density
             val rightDp = (node.positionInRoot.x + node.size.width) / density
