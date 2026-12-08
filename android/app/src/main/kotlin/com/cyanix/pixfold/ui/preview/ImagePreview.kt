@@ -15,7 +15,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +89,8 @@ const val TAG_PREVIEW_ZOOM_RESET = "preview-zoom-reset"
 const val TAG_PREVIEW_NEXT = "preview-next"
 const val TAG_PREVIEW_PREV = "preview-prev"
 const val TAG_PREVIEW_CLOSE = "preview-close"
+const val TAG_PREVIEW_IMAGE_PREV = "preview-image-prev"
+const val TAG_PREVIEW_IMAGE_NEXT = "preview-image-next"
 
 /** 仅供测试观测 [ImagePreview] 的重组次数；生产环境下为 null，零运行时开销。 */
 internal val LocalPreviewRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }
@@ -186,8 +190,10 @@ fun ImagePreview(
     var scale by remember(items.size) { mutableFloatStateOf(MIN_SCALE) }
     var offsetX by remember(items.size) { mutableFloatStateOf(0f) }
     var offsetY by remember(items.size) { mutableFloatStateOf(0f) }
-    // 未缩放时左右滑动的累计位移（2026-12-06 用户裁决）。
-    var swipeAccum by remember { mutableFloatStateOf(0f) }
+    // 未缩放左右跟手翻页的横向位移(draw 阶段读取,不触发重组)。
+    var swipeOffset by remember(items.size) { mutableFloatStateOf(0f) }
+    // 吸附动画进行中时忽略新手势,避免叠加。
+    var isAnimating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val zoomSpring = remember {
         spring(
@@ -229,6 +235,24 @@ fun ImagePreview(
     fun switchPage(next: PreviewState) {
         pageIndex = next.index
         snapViewTo(MIN_SCALE, 0f, 0f)
+        swipeOffset = 0f
+    }
+
+    /** 松手后把三页位移吸附到 [to](翻页则为整页宽),再落定页码;[flipTo] 为 null 即回弹归位。 */
+    fun settleSwipe(to: Float, flipTo: Int?) {
+        if (isAnimating) return
+        isAnimating = true
+        scope.launch {
+            animate(swipeOffset, to, animationSpec = tween(220, easing = FastOutSlowInEasing)) { v, _ ->
+                swipeOffset = v
+            }
+            if (flipTo != null) {
+                switchPage(PreviewState(flipTo, items.size, MIN_SCALE, 0f, 0f))
+            } else {
+                swipeOffset = 0f
+            }
+            isAnimating = false
+        }
     }
 
     val safeIndex = pageIndex.coerceIn(0, items.size - 1)
@@ -262,55 +286,49 @@ fun ImagePreview(
         val requestWidthPx = previewRequestPx(constraints.maxWidth)
         val requestHeightPx = previewRequestPx(constraints.maxHeight)
 
-        // 图片区:占满可用空间 = 自适应窗口;手势自研。
-        // 预览显示文件名(去掉扩展名),便于确认"当前看的是哪一张"。
-        ItemThumb(
-            item = current,
-            showIndex = true,
-            captionMaxChars = 28,
-            source = source,
-            requestPx = requestWidthPx,
-            requestHeightPx = requestHeightPx,
-            contentScale = ContentScale.Fit,
+        // 图片区:三页横排(上一张 / 当前 / 下一张),未缩放时跟手左右滑翻页(2026-12-08)。
+        // 位移只走 draw 阶段 graphicsLayer,跟手滑动/缩放期间不触发组合重组。
+        val pageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (sharedTransitionScope != null) {
-                        Modifier.pixFoldSharedElement(sharedTransitionScope, "preview-${current.id}")
-                    } else {
-                        Modifier
-                    },
-                )
-                .testTag(TAG_PREVIEW_IMAGE)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offsetX
-                    translationY = offsetY
-                }
-                .semantics {
-                    stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scale))
-                    contentDescription = imageCd
-                }
                 .pointerInput(items.size) {
-                    // 2026-12-06 用户裁决：未缩放时左右滑动切换图片（已缩放时仍是平移）。
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val delta = swipeAccum
-                            swipeAccum = 0f
-                            if (scale > MIN_SCALE) return@detectHorizontalDragGestures
-                            val threshold = size.width * 0.18f
-                            when {
-                                delta <= -threshold && hasNext -> switchPage(PreviewState(safeIndex + 1, items.size, MIN_SCALE, 0f, 0f))
-                                delta >= threshold && hasPrevious -> switchPage(PreviewState(safeIndex - 1, items.size, MIN_SCALE, 0f, 0f))
+                    // 未缩放单指左右拖 → 三页跟手平移;松手按位移阈值吸附翻页或回弹。
+                    // 已缩放或双指交给下方 detectTransformGestures(平移/缩放),不翻页。
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startScale = scale
+                        var lastX = down.position.x
+                        var totalDx = 0f
+                        var multiTouch = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } > 1) multiTouch = true
+                            val primary = event.changes.firstOrNull { it.id == down.id }
+                            if (primary == null || !primary.pressed) break
+                            val dx = primary.position.x - lastX
+                            lastX = primary.position.x
+                            if (!multiTouch && startScale <= MIN_SCALE) {
+                                totalDx += dx
+                                val idx = pageIndex
+                                val canGo = (dx < 0f && idx < items.size - 1) || (dx > 0f && idx > 0)
+                                // 边界外拖给阻尼,避免整页无限跟手。
+                                swipeOffset += if (canGo) dx else dx * 0.3f
                             }
-                        },
-                        onDragCancel = { swipeAccum = 0f },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            swipeAccum += dragAmount
-                        },
-                    )
+                        }
+                        if (!multiTouch && startScale <= MIN_SCALE) {
+                            val idx = pageIndex
+                            val threshold = pageWidthPx * 0.18f
+                            when {
+                                totalDx <= -threshold && idx < items.size - 1 -> settleSwipe(-pageWidthPx, idx + 1)
+                                totalDx >= threshold && idx > 0 -> settleSwipe(pageWidthPx, idx - 1)
+                                else -> settleSwipe(0f, null)
+                            }
+                        } else {
+                            // 双指/缩放路径不翻页:复位位移。
+                            swipeOffset = 0f
+                        }
+                    }
                 }
                 .pointerInput(items.size) {
                     // 以双指 centroid 为**焦点**缩放 + 跟随 pan（2026-12-05：不再一律从屏幕中心缩放）。
@@ -345,7 +363,56 @@ fun ImagePreview(
                         },
                     )
                 },
-        )
+        ) {
+            val pages = buildList {
+                // 三页常驻(不随拖动增删):拖动只改 draw 阶段位移,避免 ItemThumb 被重建重解码而闪黑。
+                if (safeIndex > 0) add(safeIndex - 1 to -1)
+                add(safeIndex to 0)
+                if (safeIndex < items.size - 1) add(safeIndex + 1 to 1)
+            }
+            pages.forEach { (idx, rel) ->
+                val item = items[idx]
+                key(item.id) {
+                ItemThumb(
+                    item = item,
+                    showIndex = true,
+                    captionMaxChars = 28,
+                    source = source,
+                    requestPx = requestWidthPx,
+                    requestHeightPx = requestHeightPx,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (sharedTransitionScope != null && rel == 0) {
+                                Modifier.pixFoldSharedElement(sharedTransitionScope, "preview-${item.id}")
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .then(
+                            when (rel) {
+                                -1 -> Modifier.testTag(TAG_PREVIEW_IMAGE_PREV)
+                                1 -> Modifier.testTag(TAG_PREVIEW_IMAGE_NEXT)
+                                else -> Modifier
+                                    .testTag(TAG_PREVIEW_IMAGE)
+                                    .semantics {
+                                        stateDescription = resources.getString(R.string.preview_zoom_cd, zoomAmount(scale))
+                                        contentDescription = imageCd
+                                    }
+                            },
+                        )
+                        .graphicsLayer {
+                            translationX = rel * pageWidthPx + swipeOffset + if (rel == 0) offsetX else 0f
+                            translationY = if (rel == 0) offsetY else 0f
+                            val s = if (rel == 0) scale else 1f
+                            scaleX = s
+                            scaleY = s
+                        },
+                )
+                }
+            }
+        }
 
         // 顶部:干净的半透明文件名胶囊 + M3E 形变 tonal 关闭按钮 + 改名反馈（单击图片可沉浸收起）
         AnimatedVisibility(
