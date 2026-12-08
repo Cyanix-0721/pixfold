@@ -15,7 +15,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -186,8 +187,6 @@ fun ImagePreview(
     var scale by remember(items.size) { mutableFloatStateOf(MIN_SCALE) }
     var offsetX by remember(items.size) { mutableFloatStateOf(0f) }
     var offsetY by remember(items.size) { mutableFloatStateOf(0f) }
-    // 未缩放时左右滑动的累计位移（2026-12-06 用户裁决）。
-    var swipeAccum by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val zoomSpring = remember {
         spring(
@@ -294,23 +293,36 @@ fun ImagePreview(
                 }
                 .pointerInput(items.size) {
                     // 2026-12-06 用户裁决：未缩放时左右滑动切换图片（已缩放时仍是平移）。
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val delta = swipeAccum
-                            swipeAccum = 0f
-                            if (scale > MIN_SCALE) return@detectHorizontalDragGestures
+                    // 2026-12-08 修复：原用 detectHorizontalDragGestures，但它与下方 detectTransformGestures
+                    // 在同一 pointer 节点竞争——transform 的单指 pan 先消费了水平移动，导致这里的 drag
+                    // 位移收不到、翻页永不触发。改为独立 awaitEachGesture 直接读原始指针位移（不依赖
+                    // consumed 状态），抬手时按阈值判定；双指或已缩放时一律不翻页。
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startScale = scale
+                        var lastX = down.position.x
+                        var totalDx = 0f
+                        var multiTouch = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } > 1) multiTouch = true
+                            val primary = event.changes.firstOrNull { it.id == down.id }
+                            if (primary == null || !primary.pressed) break
+                            val dx = primary.position.x - lastX
+                            lastX = primary.position.x
+                            if (!multiTouch) totalDx += dx
+                        }
+                        if (!multiTouch && startScale <= MIN_SCALE) {
                             val threshold = size.width * 0.18f
+                            val idx = pageIndex
                             when {
-                                delta <= -threshold && hasNext -> switchPage(PreviewState(safeIndex + 1, items.size, MIN_SCALE, 0f, 0f))
-                                delta >= threshold && hasPrevious -> switchPage(PreviewState(safeIndex - 1, items.size, MIN_SCALE, 0f, 0f))
+                                totalDx <= -threshold && idx < items.size - 1 ->
+                                    switchPage(PreviewState(idx + 1, items.size, MIN_SCALE, 0f, 0f))
+                                totalDx >= threshold && idx > 0 ->
+                                    switchPage(PreviewState(idx - 1, items.size, MIN_SCALE, 0f, 0f))
                             }
-                        },
-                        onDragCancel = { swipeAccum = 0f },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            swipeAccum += dragAmount
-                        },
-                    )
+                        }
+                    }
                 }
                 .pointerInput(items.size) {
                     // 以双指 centroid 为**焦点**缩放 + 跟随 pan（2026-12-05：不再一律从屏幕中心缩放）。

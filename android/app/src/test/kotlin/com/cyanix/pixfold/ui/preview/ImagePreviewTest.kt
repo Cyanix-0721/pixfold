@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -198,6 +200,27 @@ class ImagePreviewTest {
         val after = rule.onNodeWithTag(TAG_PREVIEW_IMAGE)
             .fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
         assertEquals(zoomCd(MIN_SCALE), after, "翻页后应复位缩放")
+    }
+
+    /**
+     * 用户 2026-12-06 裁决:未缩放时左右滑动切换前后张。
+     * 真机回归(2026-12-08):已挂 detectHorizontalDragGestures 但**失效**——左右滑不动。
+     * 这两条用真实 swipe 钉死行为,修复前应红。
+     */
+    @Test
+    fun `swipe left on unscaled image goes to next page`() {
+        rule.setContent { ImagePreview(items, initialIndex = 0, onClose = {}) }
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(1, 3))
+        rule.onNodeWithTag(TAG_PREVIEW_IMAGE).performTouchInput { swipeLeft() }
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(2, 3))
+    }
+
+    @Test
+    fun `swipe right on unscaled image goes to previous page`() {
+        rule.setContent { ImagePreview(items, initialIndex = 1, onClose = {}) }
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(2, 3))
+        rule.onNodeWithTag(TAG_PREVIEW_IMAGE).performTouchInput { swipeRight() }
+        rule.onNodeWithTag(TAG_PREVIEW_PAGE_LABEL).assertTextEquals(pageLabel(1, 3))
     }
 
     // ================= 用户 2026-09-25 裁决:预览页加改名入口 =================
