@@ -26,18 +26,10 @@ class SortTest {
     }
 
     @Test
-    fun `a rule accepts up to four levels`() {
-        // 恰好 4 级是合法的(边界内侧);MAX_LEVELS 必须是规格写的 4
-        assertEquals(4, SortRule.MAX_LEVELS, "级数上限是规格 §5.1 的 4")
-        assertEquals(4, SortRule(List(4) { key() }).keys.size, "4 级必须被接受")
-    }
-
-    @Test
-    fun `a rule rejects a fifth level`() {
-        // 边界外侧:5 级必须被拒绝(上限被悄悄放宽 1 时这条会失败)
-        assertFailsWith<IllegalArgumentException>("5 级超出上限,必须被拒绝") {
-            SortRule(List(5) { key() })
-        }
+    fun `a rule accepts any number of levels`() {
+        // 2026-12-10 用户裁决：取消 4 级硬上限，改为不限（软上限，至少 1 级）。
+        assertEquals(6, SortRule(List(6) { key() }).keys.size, "6 级必须被接受")
+        assertEquals(20, SortRule(List(20) { key() }).keys.size, "20 级也必须被接受")
     }
 
     @Test

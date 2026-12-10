@@ -21,18 +21,15 @@ enum class SortField(val textKey: TextKey) {
 data class SortKey(val field: SortField, val ascending: Boolean)
 
 /**
- * keys.size 必须在 1..4 之间(至少 1 级、最多 4 级)。
+ * keys.size 必须 >= 1（至少 1 级）。级数**不设硬上限**（2026-12-10 用户裁决「不限，软上限」）。
+ *
+ * 实际受可用排序字段数自然约束：可用的排序键只有 6 个，多到超过 6 级也无新字段可用。
  *
  * `require` 的消息是**开发者诊断**(面向日志与堆栈),不是用户可见文案,故保持中文常量。
  */
 data class SortRule(val keys: List<SortKey>) {
     init {
         require(keys.isNotEmpty()) { "排序规则至少需要 1 级" }
-        require(keys.size <= MAX_LEVELS) { "排序规则最多 $MAX_LEVELS 级" }
-    }
-
-    companion object {
-        const val MAX_LEVELS = 4
     }
 }
 

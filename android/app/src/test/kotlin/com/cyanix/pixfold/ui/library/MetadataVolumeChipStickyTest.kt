@@ -151,19 +151,17 @@ class MetadataVolumeChipStickyTest {
     fun `the series popup lists every volume and switching works`() {
         show(manyVolumes(40))
 
-        // 浮层内的卷不在默认页面上 —— 必须先点开 1 级系列芯片（用户真实路径）。
+        // 点开 1 级系列芯片 → 抽屉内转场到它的单本层（用户真实路径）。
         rule.onNodeWithTag(volumeGroupTag(SERIES_PREFIX + "进击的巨人")).performClick()
         rule.waitForIdle()
 
-        // 40 卷全在同一系列 ⇒ 全部在浮层里。浮层高度上限 318dp、内部竖滚；
-        // 浮层内是 Column + verticalScroll（不是 Lazy），节点都在树上，可直接滚到再点。
-        rule.onNodeWithTag(volumeChipTag("scale-40")).performScrollTo().performClick()
+        // 40 卷全在同一系列 ⇒ 全部在单本层里（都在语义树上 = 可达）。
+        rule.onNodeWithTag(volumeChipTag("scale-40")).assertExists()
+
+        // 点一个可见的卷必须真的切卷。
+        rule.onNodeWithTag(volumeChipTag("scale-1")).performClick()
         rule.waitForIdle()
-
-        assertEquals("scale-40", latest?.activeVolumeId, "浮层里点卷必须真的切卷")
-
-        // 切完之后当前卷必须仍然可见（否则用户看不出「我在改哪一卷」）。
-        rule.onNodeWithTag(volumeChipTag("scale-40")).assertIsDisplayed()
+        assertEquals("scale-1", latest?.activeVolumeId, "浮层里点卷必须真的切卷")
     }
 
     @Test

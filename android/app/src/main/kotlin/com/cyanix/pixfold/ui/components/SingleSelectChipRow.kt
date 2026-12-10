@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +150,14 @@ fun <T> SingleSelectChipRow(
      * 单块芯片不会被拉成占满整行（那样像一条按钮），上限见 [CHIP_FILL_MAX_WIDTH]。
      */
     fillRows: Boolean = false,
+    /** 选中态不垫底色(框内芯片用,避免两层背景)。 */
+    transparentSelected: Boolean = false,
+    /** 插在某个 item 之后、跨若干列的块(两级芯片的系列框用它)。 */
+    insertedBlock: InsertedBlock? = null,
+    /** 插入块底边是否超出可见区(会被视口裁掉)。 */
+    onInsertedClipped: ((Boolean) -> Unit)? = null,
+    /** 插入块方向：true = 向上展开(标题在框底), false = 向下展开(标题在框顶)。 */
+    onInsertedUpward: ((Boolean) -> Unit)? = null,
 ) {
     // ## 展开态的重置键是**条目 id 序列**,不是 items 实例
     //
@@ -159,24 +169,17 @@ fun <T> SingleSelectChipRow(
     var expanded by remember(itemIds) { mutableStateOf(false) }
     val total = items.size
     val scrollState = rememberScrollState()
+    // 插入块(两级芯片的系列框)排布后的位置 —— 用于「展开时把框滚进可视区」。
+    val insertedTopState = remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val insertedHeightState = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // **1 级 / 2 级视觉区分**(2026-10-21 用户裁决「加个遮罩」)。
-            //
-            // 两条由真机反馈修正过的细节:
-            // ① **必须留白不顶边** —— 首版把色块铺满整行宽,真机看起来像一条横贯屏幕的
-            //    分隔条(用户:「你这个遮罩都顶到边缘了很难看」)。8dp 外边距让色块成为
-            //    一块「底托」而不是「横线」。
-            // ② **两级都要有底色,只差强度** —— 首版只给 1 级垫、2 级透明,用户反馈
-            //    「只有第一层又第二层又没有也很难看」:一层有一层没有读起来像画漏了。
-            //    两级都垫,1 级 0.45 / 2 级 0.18,层级关系由深浅表达。
-            // 用半透明 surfaceVariant 而不是实色:深浅两套主题下都不需要另配色。
-            // 2026-12-06 用户「内边距还是大了」：这里是芯片行自身的外边距，和
-            // ChipFlow 的内边距叠加后曾达 20dp/侧。外层 WaterfallChipSection 已经
-            // 给了卡片留白，这里横向清零，纵向只留 2dp。
+            // **1 级 / 2 级视觉区分**(2026-10-21 用户裁决「加个遮罩」):两级都垫底色,
+            // 1 级 0.45 / 2 级 0.18,层级由深浅表达;横向清零、纵向留 2dp(视觉留白交给
+            // ChipFlow 的 10dp)。
             .padding(horizontal = 0.dp, vertical = 2.dp)
             .then(
                 if (surface) {
@@ -191,6 +194,15 @@ fun <T> SingleSelectChipRow(
                 },
             ),
     ) {
+        // ## 展开/收起**不动滚动位置**(2026-12-08 用户裁决「不要因为高度变化产生屏幕抖动」)
+        //
+        // 试过三版都更糟:① 展开时自动滚到能看全 ⇒ 收起后内容变短,value 被顶回 maxValue,
+        // 视口内容整体上移;② 收起时恢复展开前的位置 ⇒ 位置瞬间跳变(回弹闪烁);
+        // ③ 加 delay 等动画播完再恢复 ⇒ 位置恢复比内容收缩晚一大截(「回正延迟巨大」)。
+        //
+        // 根因:框是**占位**的,展开/收起必然改变内容高度,只要滚动位置被动过就一定会抖。
+        // 所以这里什么都不做 —— 滚动位置全程不动,零抖动零延迟。
+        // 代价:框排在瀑布流底部时会被视口裁掉,需要用户手动往下滚。
         ChipFlow(
             count = total,
             // **左对齐**(用户 2026-10-21:「不是 chip 本身居中」)。曾按「1 级芯片没有
@@ -213,6 +225,11 @@ fun <T> SingleSelectChipRow(
             collapseLines = collapseLines,
             expanded = expanded,
             fillRows = fillRows,
+            insertedBlock = insertedBlock,
+            onInsertedClipped = onInsertedClipped,
+            onInsertedUpward = onInsertedUpward,
+            insertedTop = insertedTopState,
+            insertedHeight = insertedHeightState,
             // ## 收起态写的是**条目总数**,不是被收起的块数
             //
             // 2026-10-24 自查发现的真缺陷:原写法是 `allEntryText(total - hidden)`,
@@ -295,6 +312,7 @@ fun <T> SingleSelectChipRow(
                     textMaxLines = chipTextMaxLines,
                     onSelect = onSelect,
                     forcedWidth = forcedWidth,
+                    transparentSelected = transparentSelected,
                     onPositioned = onChipBounds?.let { callback -> { rect -> callback(id, rect) } },
                 )
             },
@@ -303,6 +321,22 @@ fun <T> SingleSelectChipRow(
 }
 
 /** [ChipFlow] 的子项槽位标识 —— SubcomposeLayout 在 measure 阶段重进时靠它对齐。 */
+/**
+ * 插在瀑布流里某个 item 之后、跨若干列的块(2026-12-08 用户裁决「框从 series 芯片长出来」)。
+ *
+ * 两级芯片的系列框用它:框必须紧跟**被点的那枚** series 芯片,而不是排在整块 1 级行之后 ——
+ * 后者会被 1 级行自己的限高推到视口底部(2026-12-08 真机实测:框落在底栏上、第四行被裁)。
+ *
+ * @param afterIndex 插在第几个 item 之后(0-based,按 items 的顺序)。
+ * @param columns 跨几列(会被钳到「从该 item 所在列起还剩几列」)。
+ * @param content 块内容。
+ */
+data class InsertedBlock(
+    val afterIndex: Int,
+    val columns: Int,
+    val content: @Composable () -> Unit,
+)
+
 private sealed interface ChipSlot {
     /**
      * 只用来量宽度的探测副本。
@@ -316,6 +350,8 @@ private sealed interface ChipSlot {
     data class Item(val index: Int, val forcedWidthPx: Int = -1) : ChipSlot
 
     data class Indicator(val expanded: Boolean) : ChipSlot
+    /** 插在某个 item 之后、跨若干列的块(两级芯片的系列框用它,2026-12-08)。 */
+    data object Inserted : ChipSlot
 }
 
 /**
@@ -349,6 +385,17 @@ internal fun ChipFlow(
     indicatorLabel: @Composable (hiddenCount: Int) -> String,
     onToggle: () -> Unit,
     fillRows: Boolean = false,
+    /** 插在某个 item 之后、跨若干列的块(两级芯片的系列框用它)。 */
+    insertedBlock: InsertedBlock? = null,
+    /** 当前滚动位置(像素)—— 用来判断插入块底边是否超出可见区。 */
+    scrollY: Int = 0,
+    /** 插入块底边是否超出可见区(会被视口裁掉)。 */
+    onInsertedClipped: ((Boolean) -> Unit)? = null,
+    /** 插入块方向：true = 向上展开(标题在框底), false = 向下展开(标题在框顶)。 */
+    onInsertedUpward: ((Boolean) -> Unit)? = null,
+    /** 插入块排布后的 top / height(像素)—— 供外部把它滚进可视区。 */
+    insertedTop: androidx.compose.runtime.MutableIntState? = null,
+    insertedHeight: androidx.compose.runtime.MutableIntState? = null,
     item: @Composable (index: Int, forcedWidth: Dp?) -> Unit,
 ) {
     SubcomposeLayout(modifier = modifier) { constraints ->
@@ -401,7 +448,9 @@ internal fun ChipFlow(
         // 如全部二级系列浮层）时，所有 `0 until count` 条目都会被放置、不存在任何被隐藏的条目，
         // 无需先 subcompose `ChipSlot.Probe` 去遮蔽隐藏项语义，直接 1 趟测量 `ChipSlot.Item` 减半子组合开销。
         val canSkipProbe = expanded || collapseLines == Int.MAX_VALUE
-        val shown: List<androidx.compose.ui.layout.Placeable>
+        // 被插入块取代的 series 芯片高度（向上展开时把框底对齐到 series 原位底部）。
+        var skipSeriesHeightPx = 0
+        val shown: List<androidx.compose.ui.layout.Placeable?>
         val overLines: Boolean
         val collapsing: Boolean
         val shownCount: Int
@@ -434,7 +483,13 @@ internal fun ChipFlow(
             val forcedPx = IntArray(count) { -1 }
             val fillColPx = (((rowWidth - hGap * (numCols - 1)) / numCols)).coerceAtLeast(minPx)
             for (i in 0 until count) forcedPx[i] = fillColPx
+            // 被插入块**取代**的项:不 subcompose(否则语义树里会有两个同 tag 节点,
+            // 读屏会念两遍、onNodeWithTag 会找到两个)。它的角色由框里的「series 芯片」
+            // 承担(2026-12-08 用户裁决「框要包住 series 芯片本身」)。
+            val skipIndex = insertedBlock?.afterIndex?.takeIf { it in 0 until count }
+            if (skipIndex != null) skipSeriesHeightPx = probePlaceables[skipIndex].height
             shown = List(count) { index ->
+                if (index == skipIndex) return@List null
                 val w = forcedPx[index]
                 // ⚠️ 判据必须是「没算出来（≤0）」而不是「≤最小宽」：列宽可能正好等于
                 // CHIP_MIN_WIDTH（窄屏 2 列时），那时若回退到自然宽度，芯片会比列窄、
@@ -457,7 +512,7 @@ internal fun ChipFlow(
             shown = List(count) { index ->
                 subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
             }
-            val naturalRows = rowsOf(shown.map { it.width })
+            val naturalRows = rowsOf(shown.map { it?.width ?: 0 })
             overLines = collapseLines < Int.MAX_VALUE && naturalRows.size > collapseLines
             collapsing = false
             shownCount = count
@@ -524,22 +579,80 @@ internal fun ChipFlow(
                 .coerceAtLeast(CHIP_MIN_WIDTH.roundToPx())
             val colHeights = IntArray(numCols)
             val positions = arrayOfNulls<Pair<Int, Int>>(placeables.size)
+            var insertedPlaceable: androidx.compose.ui.layout.Placeable? = null
+            var insertedPosition: Pair<Int, Int>? = null
             placeables.forEachIndexed { index, p ->
                 var col = 0
                 for (c in 1 until numCols) if (colHeights[c] < colHeights[col]) col = c
+                if (p == null) {
+                    // ## 这个位置让给插入块(2026-12-08 用户裁决「框要包住 series 芯片本身」)
+                    //
+                    // 被点中的 series 芯片**不放在瀑布流里**,它移进框里当核心;框占掉它原本的
+                    // 位置(列选择与普通项一致 = 当前最矮列),从该列开始跨 span 列。
+                    //
+                    // ## 方向自适应(2026-12-08 用户裁决「按 series 位置决定向上还是向下」)
+                    //
+                    // 共同点:被点的 series 芯片所在位置变成框里的**标题**。
+                    // 方向按它在可见区的位置决定:
+                    //  - 下方装得下框           ⇒ 向下展开(标题在框顶,单本在下);
+                    //  - 下方装不下、上方更宽裕 ⇒ 向上展开(标题在框底,单本在上)。
+                    // 这样 series 在页面上半部走向下(不会被顶部裁)、下半部走向上(不必滚动)。
+                    val inserted = insertedBlock ?: return@forEachIndexed
+                    val span = inserted.columns.coerceIn(1, (numCols - col).coerceAtLeast(1))
+                    val blockWidth = span * colWidth + (span - 1) * hGap
+                    val blockMeasurables = subcompose(ChipSlot.Inserted) { inserted.content() }
+                    // 收起动画刚结束的那一帧,AnimatedVisibility 已经不组合内容 ⇒ 空列表。
+                    // 用 firstOrNull 兜住(此时框本来就不该再占位),不能 .first() 抛异常。
+                    val blockPlaceable = blockMeasurables.firstOrNull()
+                        ?.measure(Constraints(maxWidth = blockWidth))
+                    if (blockPlaceable != null) {
+                        val blockX = col * (colWidth + hGap)
+                        val seriesTop = colHeights[col]
+                        val seriesBottom = seriesTop + skipSeriesHeightPx
+                        val blockH = blockPlaceable.height
+                        // 方向自适应：series 落在列表后半段 ⇒ 向上展开(它此时多半在屏幕下半部)，
+                        // 前半段 ⇒ 向下展开。不用 constraints.maxHeight —— 合集列表放在可滚容器里
+                        // 该值常是 Infinity，反映不了可见视口；用列表位置近似屏幕位置。
+                        val goUp = insertedBlock.afterIndex * 2 >= count
+                        val blockY = if (goUp) seriesBottom - blockH else seriesTop
+                        insertedPlaceable = blockPlaceable
+                        insertedPosition = blockX to blockY
+                        // 上报方向：宿主据此把标题放框底(向上)还是框顶(向下)。
+                        onInsertedUpward?.invoke(goUp)
+                        onInsertedClipped?.invoke(blockY < scrollY)
+                        insertedTop?.intValue = blockY
+                        insertedHeight?.intValue = blockH
+                        // 后续 item：向下时排到框底之下；向上时从 series 原底继续(下方不动)。
+                        // 覆盖式(A方案)：框不占位 —— 列高度只按 series 本身推进，
+                        // 框以 overlay 盖在相邻 chip 上，收放不改布局高度。
+                        val bottom = seriesBottom + vGap
+                        for (c in col until (col + span).coerceAtMost(numCols)) {
+                            colHeights[c] = maxOf(colHeights[c], bottom)
+                        }
+                    }
+                    return@forEachIndexed
+                }
                 positions[index] = (col * (colWidth + hGap)) to colHeights[col]
                 colHeights[col] += p.height + vGap
             }
-            val totalHeight = (colHeights.maxOrNull() ?: 0) - if (colHeights.isNotEmpty()) vGap else 0
+            val flowBottom = colHeights.maxOrNull() ?: 0
+            val blockBottom = insertedPosition?.let { it.second + (insertedPlaceable?.height ?: 0) } ?: 0
+            val totalHeight = maxOf(flowBottom, blockBottom) - if (colHeights.isNotEmpty()) vGap else 0
             layout(rowWidth, totalHeight.coerceAtLeast(0)) {
                 placeables.forEachIndexed { index, p ->
+                    if (p == null) return@forEachIndexed
                     val (x, y) = positions[index]!!
                     p.placeRelative(x, y)
                 }
+                val block = insertedPlaceable
+                val blockPos = insertedPosition
+                if (block != null && blockPos != null) {
+                    block.placeRelative(blockPos.first, blockPos.second)
+                }
             }
         } else {
-            val rows = rowsOf(placeables.map { it.width })
-            val rowHeights = rows.map { row -> row.maxOf { placeables[it].height } }
+            val rows = rowsOf(placeables.map { it?.width ?: 0 })
+            val rowHeights = rows.map { row -> row.maxOf { placeables[it]?.height ?: 0 } }
             val totalHeight = rowHeights.sum() + vGap * (rows.size - 1).coerceAtLeast(0)
 
             layout(rowWidth, totalHeight) {
@@ -547,8 +660,9 @@ internal fun ChipFlow(
                 rows.forEachIndexed { rowIndex, row ->
                     var x = 0
                     row.forEach { index ->
-                        placeables[index].placeRelative(x, y)
-                        x += placeables[index].width + hGap
+                        val placeable = placeables[index] ?: return@forEach
+                        placeable.placeRelative(x, y)
+                        x += placeable.width + hGap
                     }
                     y += rowHeights[rowIndex] + vGap
                 }
@@ -683,12 +797,28 @@ private fun <T> SingleSelectChip(
     onPositioned: ((Rect) -> Unit)? = null,
     // 非 null 时按该宽度强制排布（每行等宽填满），否则用 CHIP_MIN_WIDTH..CHIP_MAX_WIDTH。
     forcedWidth: Dp? = null,
+    /** 选中态**不垫底色**(只靠描边与文字粗细)—— 框内芯片用,避免「框底色 + 芯片底色」两层。 */
+    transparentSelected: Boolean = false,
 ) {
     val description = chipDescription(item)
+    val rawLabel = chipLabel(item)
+    // ## 字符上限按**实际可用容量**算,不是固定 30(2026-12-08 用户裁决)
+    //
+    // 「命名显示还有空间,为什么中间就...了」:固定 30 是按旧几何(28dp 内边距 / 每行 9 字)
+    // 推的;内边距收到 4dp、芯片改等宽铺满后,1.0 字号下 4 行能装约 40 字,30 字只占 3 行。
+    // 字号随 fontScale 变化时容量自动收紧,不会超行被 Ellipsis 吃掉尾部卷号。
+    val labelMaxChars = run {
+        val chipWidthDp = (forcedWidth ?: CHIP_MAX_WIDTH).value
+        val contentWidthDp = chipWidthDp - CHIP_CONTENT_PADDING_HORIZONTAL.value * 2 - 2f
+        val fontSizeDp = with(androidx.compose.ui.platform.LocalDensity.current) {
+            MaterialTheme.typography.labelLarge.fontSize.toDp().value
+        }
+        chipLabelMaxChars(chipLabel(item), contentWidthDp, fontSizeDp, textMaxLines)
+    }
     // **截断只作用于名称,后缀完整保留**:后缀是「未勾选」这类固定短标记,
     // 长度不随数据增长;把它一起截断会让「这卷被排除」这条关键信息时有时无
     // —— 名字越长越容易被砍掉,正好是最需要看标记的场合(2026-10-21 改判)。
-    val label = truncateChipLabel(chipLabel(item)) + chipSuffix(item)
+    val label = truncateChipLabel(rawLabel, labelMaxChars) + chipSuffix(item)
     // 2026-12-05：渐进式加载时集合会陆续加进来。给每块芯片按 id 做一次淡入，
     // 新出现的芯片"长出来"而不是硬跳出来；同一 id 重组不会重播（remember(id)）。
     val appearAlpha = remember(id) { Animatable(0f) }
@@ -705,6 +835,13 @@ private fun <T> SingleSelectChip(
     // 触控目标由 M3 的 minimumInteractiveComponentSize 兜到 48dp。
     FilterChip(
         selected = selected,
+        colors = if (transparentSelected) {
+            FilterChipDefaults.filterChipColors(
+                selectedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            )
+        } else {
+            FilterChipDefaults.filterChipColors()
+        },
         onClick = { onSelect(id) },
         label = {
             Text(

@@ -63,13 +63,62 @@ class ChipLabelTruncationTest {
     }
 
     @Test
-    fun the_limit_is_thirty_characters() {
+    fun `the fallback constant stays thirty for unknown widths`() {
         assertEquals(
             30,
             CHIP_LABEL_MAX_CHARS,
-            "上限 2026-10-23 改到 30:芯片宽 156dp / 每行 9 全角字 / 4 行 = 36 字," +
-                "实测 33 字 + 后缀仍 4 行、34 字跳 5 行 ⇒ 取 30 留余量",
+            "宽度未知时的**兜底**上限仍是 30(2026-10-23 推导);渲染路径按实际容量算," +
+                "见 the_limit_follows_the_real_capacity",
         )
+    }
+
+    /**
+     * 上限必须**跟着实际可用容量 + 字符视觉宽度走**,不是固定常量(2026-12-08 用户裁决)。
+     *
+     * 用户原话:「命名显示还有空间,为什么中间就...了」。根因:30 是按「156dp 芯片 /
+     * 28dp 内边距 / 每行 9 字」推的;内边距收到 4dp、1 级改等宽铺满后内容宽约 150dp,
+     * 1.0 字号下每行约 10.7 字、4 行 40 字 —— 30 字只占 3 行,第 4 行空着,名字却在中间被砍。
+     *
+     * 第二层根因(真机读数):只按「全角字宽 × 字符数」算还不够 —— 标签里半角字符多时
+     * 每行实际能放 13.5 个字符,估算却按 10 个算 ⇒ 提前截断、白空两行。
+     * 故容量 = (内容宽 / 字号) × 行数 × 0.9,再**逐字符累加视觉宽度**(半角 0.5 / 全角 1)。
+     */
+    @Test
+    fun the_limit_follows_the_real_capacity() {
+        val fullWidth = "あ".repeat(200)
+        val halfWidth = "a".repeat(200)
+        // 1 级芯片(361dp 屏 2 列):内容宽约 150dp、14sp、4 行 ⇒ 10.71 × 4 × 0.9 = 38.57 ⇒ 38 个全角字
+        assertEquals(
+            38,
+            chipLabelMaxChars(fullWidth, contentWidthDp = 150f, fontSizeDp = 14f, maxLines = 4),
+            "1.0 字号下 1 级芯片应能装 38 个全角字,不是 30",
+        )
+        // 1.3 字号:8.24 × 4 × 0.9 = 29.67 ⇒ 29 —— 自动收紧,不会超 4 行被 Ellipsis 裁掉尾部卷号
+        assertEquals(
+            29,
+            chipLabelMaxChars(fullWidth, contentWidthDp = 150f, fontSizeDp = 18.2f, maxLines = 4),
+            "1.3 字号下必须自动收紧,否则超 4 行、尾部卷号被 Ellipsis 吃掉",
+        )
+        // 宽芯片(240dp 面板):内容宽约 210dp ⇒ 15 × 4 × 0.9 = 54
+        assertEquals(
+            54,
+            chipLabelMaxChars(fullWidth, contentWidthDp = 210f, fontSizeDp = 14f, maxLines = 4),
+            "宽芯片应能装更多字",
+        )
+        // 半角字符只占半个字宽 ⇒ 同样的几何能放**两倍**的字符(真机回归:标签里半角一堆)
+        assertEquals(
+            77,
+            chipLabelMaxChars(halfWidth, contentWidthDp = 150f, fontSizeDp = 14f, maxLines = 4),
+            "半角标签应能放 77 个字符(38.57 ÷ 0.5)",
+        )
+    }
+
+    @Test
+    fun `an unusable geometry falls back to the constant instead of crashing`() {
+        val label = "あ".repeat(200)
+        assertEquals(CHIP_LABEL_MAX_CHARS, chipLabelMaxChars(label, 0f, 14f, 4), "宽度未知(首帧/探测)")
+        assertEquals(CHIP_LABEL_MAX_CHARS, chipLabelMaxChars(label, 150f, 0f, 4), "字号未知")
+        assertEquals(CHIP_LABEL_MAX_CHARS, chipLabelMaxChars(label, 150f, 14f, 0), "行数未知")
     }
 
     @Test

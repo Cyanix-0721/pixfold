@@ -168,37 +168,17 @@ class NamingCollectionChipTest {
     }
 
     @Test
-    fun `排序页收起瀑布流后切到命名页保持收起，在命名页展开后切回排序页也保持展开`() {
+    fun `排序页集合芯片入口常驻且点开抽屉展示芯片`() {
         show()
 
-        // 1. 排序页默认收起（2026-12-06 用户裁决）：只有拉手横条，芯片不渲染。
+        // 2026-12-10 改版：入口行常驻，芯片在底部抽屉里（抽屉未开时芯片隐藏）。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
         assertFalse(
             rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
-            "默认收起时集合芯片应隐藏",
+            "抽屉未打开时集合芯片应隐藏",
         )
-
-        // 2. 在排序页展开，再切到命名页 —— 展开态必须跨步骤继承
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
-
-        goToNamingStep()
-        rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
-
-        // 3. 在命名页收起，切回排序页 —— 收起态同样必须跨步骤继承
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-        assertFalse(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
-            "在命名页收起后，集合芯片应隐藏",
-        )
-
-        rule.onNodeWithTag(TAG_STEP_SORT).performClick()
-        rule.waitForIdle()
-        assertFalse(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isNotEmpty(),
-            "从已收起的命名页切回排序页时，顶部瀑布流应保持收起状态",
-        )
     }
 }

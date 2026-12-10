@@ -52,8 +52,8 @@
 
     <!-- ============ Step 1 · sort rule editor (SortRuleEditor) ============ -->
     <plurals name="a_sort_levels">
-        <item quantity="one">Sort rule (%1$d/%2$d level)</item>
-        <item quantity="other">Sort rule (%1$d/%2$d levels)</item>
+        <item quantity="one">Sort rule (%1$d level)</item>
+        <item quantity="other">Sort rule (%1$d levels)</item>
     </plurals>
     <string name="a_sort_add">Add</string>
     <string name="a_sort_add_cd">Add sort level</string>

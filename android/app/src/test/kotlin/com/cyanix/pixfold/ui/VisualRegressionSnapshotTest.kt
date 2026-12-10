@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.source.WorkspaceListing
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.ui.components.ChipRowTags
+import com.cyanix.pixfold.ui.components.LocalChipMaxHeight
 import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
 import com.cyanix.pixfold.ui.components.PackProgressDialog
@@ -242,6 +244,51 @@ class VisualRegressionSnapshotTest {
     @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun chips_twoLevel_seriesPopupOpen() {
+        renderTwoLevelPopup(
+            settings = PixFoldSettings(
+                themeMode = ThemeMode.Light,
+                accent = AccentChoice.Default,
+                pureBlack = false,
+            ),
+            screenName = "chips_two_level_popup_screen",
+            windowName = "chips_two_level_popup_window",
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun chips_twoLevel_seriesPopupOpen_dark() {
+        renderTwoLevelPopup(
+            settings = PixFoldSettings(
+                themeMode = ThemeMode.Dark,
+                accent = AccentChoice.Default,
+                pureBlack = false,
+            ),
+            screenName = "chips_two_level_popup_screen_dark",
+            windowName = "chips_two_level_popup_window_dark",
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun chips_twoLevel_seriesPopupOpen_pureBlack() {
+        renderTwoLevelPopup(
+            settings = PixFoldSettings(
+                themeMode = ThemeMode.Dark,
+                accent = AccentChoice.Default,
+                pureBlack = true,
+            ),
+            screenName = "chips_two_level_popup_screen_pure_black",
+            windowName = "chips_two_level_popup_window_pure_black",
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun renderTwoLevelPopup(
+        settings: PixFoldSettings,
+        screenName: String,
+        windowName: String,
+    ) {
         val groups = listOf(
             TwoLevelGroup(
                 key = "series:long-cn",
@@ -271,9 +318,15 @@ class VisualRegressionSnapshotTest {
             ),
         )
         rule.setContent {
-            PixFoldNativeTestHost {
-                Box(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) {
-                    TwoLevelChipRows(
+            PixFoldNativeTestHost(settings = settings) {
+                // 真实页面里 [WaterfallChipSection] 会下发「到页面底栏为止」的可用高度;
+                // 不给的话 1 级行回退到 222dp 护栏,1 级芯片 + 插入框必然超出、其它芯片被裁。
+                CompositionLocalProvider(LocalChipMaxHeight provides 700.dp) {
+                    // 2026-12-08:向上展开没有「向下占位」,但要 show 出框向上升起的形态,
+                    // 需要 series 芯片上方有空间。留出足量顶部空白模拟真实页面里系列行下方、
+                    // 上方是预览/其它控件的情形。
+                    Box(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) {
+                        TwoLevelChipRows(
                         groups = groups,
                         activeItemId = groups.first().members.first(),
                         idOf = { it },
@@ -294,8 +347,9 @@ class VisualRegressionSnapshotTest {
                         topAllEntryText = { n -> "全部 $n 项" },
                         childChipDescription = { it },
                         childChipLabel = { it },
-                        childAllEntryText = { n -> "全部 $n 卷" },
-                    )
+                            childAllEntryText = { n -> "全部 $n 卷" },
+                        )
+                    }
                 }
             }
         }
@@ -303,13 +357,15 @@ class VisualRegressionSnapshotTest {
         rule.onNodeWithTag("top-${groups.first().key}").performClick()
         rule.waitForIdle()
 
-        // 捕获合并多窗口整屏（含 1 级宿主行 + 2 级 Popup 浮层定位）与裁剪后的 Popup 独立窗口位图
+        // 整屏（1 级行 + 内联框）与框内 2 级行的裁剪位图。
+        // 2026-12-08：二级从 Popup 浮层改内联框后不再有独立窗口，原来的 `onNode(isPopup())`
+        // 找不到节点；改截框内的 2 级行。
         captureScreenRoboImage(
-            filePath = snapshotPath("chips_two_level_popup_screen"),
+            filePath = snapshotPath(screenName),
             roborazziOptions = roborazziOptions,
         )
-        rule.onNode(isPopup()).captureToImage().asAndroidBitmap().captureRoboImage(
-            filePath = snapshotPath("chips_two_level_popup_window"),
+        rule.onNodeWithTag(TAG_CHILD_ROW).captureToImage().asAndroidBitmap().captureRoboImage(
+            filePath = snapshotPath(windowName),
             roborazziOptions = roborazziOptions,
         )
     }

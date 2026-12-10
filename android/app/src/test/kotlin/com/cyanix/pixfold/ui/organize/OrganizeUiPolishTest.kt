@@ -261,66 +261,26 @@ class OrganizeUiPolishTest {
         }
         rule.waitForIdle()
 
-        // 默认收起：芯片行不渲染，收起摘要标签显示当前集合（含名与数量）
+        // 2026-12-10 改版：芯片瀑布流改底部抽屉。默认只有入口行，芯片在抽屉里。
         assertTrue(
             rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
-            "默认收起时集合芯片行应隐藏",
+            "抽屉未打开时集合芯片行应隐藏",
         )
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
-        val collapsedText = rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL)
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .joinToString("") { it.text }
-        assertTrue(
-            collapsedText.contains("旅行照片") && collapsedText.contains("30"),
-            "收起态标签应展示当前集合与数量，实际=\"$collapsedText\"",
-        )
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
-        // 展开态：芯片行可见，收起摘要标签不显示
+        // 点入口 → 抽屉打开，芯片出现
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_COLLECTION_ROW).assertIsDisplayed()
-        assertTrue(
-            rule.onAllNodesWithTag(TAG_COLLECTION_COLLAPSED_LABEL).fetchSemanticsNodes().isEmpty(),
-            "展开态不应显示收起态当前集合标签",
-        )
-        assertAllNodesFitViewport(rule)
-        assertAccessibleTargets(rule)
 
-        // 切换到系列下的单本后收起：收起态标签同步更新为系列 + 单本 + 数量
-        activeId = "op/第01卷"
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-
-        assertTrue(
-            rule.onAllNodesWithTag(TAG_COLLECTION_ROW).fetchSemanticsNodes().isEmpty(),
-            "收起后集合芯片行应隐藏",
-        )
-        val seriesLabelText = rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL)
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .joinToString("") { it.text }
-        assertTrue(
-            seriesLabelText.contains("海贼王") && seriesLabelText.contains("第01卷") && seriesLabelText.contains("12"),
-            "系列成员收起态应展示系列名与卷名，实际=\"$seriesLabelText\"",
-        )
-        assertAllNodesFitViewport(rule)
-        assertAccessibleTargets(rule)
-
-        // 2026-12-06：瀑布流容器已抽到共享组件 `WaterfallChipSection`，
-        // 集合/打包/元数据三页共用；底托与边框的唯一实现也在那里。
+        // 源码结构：容器是共享 WaterfallChipSection（底托/边框实现都在那里）
         val chipSrc = readAppSource("src/main/kotlin/com/cyanix/pixfold/ui/components/WaterfallChipSection.kt")
         assertTrue(chipSrc.contains("surfaceContainerLow"), "CollectionChipRows 应使用 surfaceContainerLow 一体化底托")
         assertTrue(chipSrc.contains("MaterialTheme.shapes.large"), "CollectionChipRows 容器应使用 MaterialTheme.shapes.large")
         assertTrue(chipSrc.contains("pixFoldSurfaceBorder()"), "CollectionChipRows 容器应提供纯黑模式描边")
-        // 2026-12-05 用户裁决：去掉手柄右端的三角箭头（与拖动条功能重复），
-        // 收起态也改成和展开态一样把拖动条居中。故这里反向守护：不得再有箭头。
-        assertTrue(
-            !chipSrc.contains("ic_arrow_drop_down"),
-            "CollectionWaterfallHandle 不应再有三角箭头（2026-12-05 用户裁决，与拖动条功能重复）",
-        )
+        assertTrue(!chipSrc.contains("ic_arrow_drop_down"), "CollectionWaterfallHandle 不应再有三角箭头")
     }
 
    // ================= 4. RuleSummaryBar & SchemeSummaryBar 平滑旋转箭头 =================
@@ -555,8 +515,8 @@ class OrganizeUiPolishTest {
             }
         }
         rule.waitForIdle()
-        // 2026-12-06 用户裁决：默认收起 ⇒ 起始就是收起态，不用先点一次把手。
-        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
+        // 2026-12-10 改版：入口行常驻（芯片在抽屉里），先断入口行可见。
+        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 

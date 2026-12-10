@@ -176,15 +176,16 @@ class ChipRowWrappingTest {
             "不该再按选中状态切换行数",
         )
         // 2 级行（浮层）只在点开 series 时出现 —— 单本没有 2 级。
-        assertTrue(
-            src.contains("openSeriesKey?.let"),
-            "2 级芯片行必须只在点开的 series 上渲染(浮层以 series 为顶点)",
-        )
-        // 单本点了不展开浮层 —— 这是「三条收起触发」里的第 ③ 条的前提。
-        assertTrue(
-            src.contains("if (!group.isSeries)"),
-            "点 series 外的单本必须收起浮层,不得展开",
-        )
+        //
+        // 2026-12-08 口径变更：动效改造把「渲染哪个 series」从 `openSeriesKey`（用户意图）
+        // 拆成 `renderedKey`（退出动画播完才清）。守的事实没变 —— 浮层仍由**可空 key** 驱动,
+        // 改成无条件渲染照样会被这条抓住。
+        // 2026-12-10 改版：二级不再内联插入框，改为「抽屉内两级转场」——以可空 openKey 驱动，
+        // 顶部出现「← 返回」，用 AnimatedContent 转场；第一层点 series 进入其单本层。
+        assertTrue(code.any { it.contains("openKey") }, "二级层必须由可空 openKey 驱动")
+        assertTrue(src.contains("← 返回"), "进入 series 后必须有「← 返回」回第一层")
+        assertTrue(code.any { it.contains("AnimatedContent(") }, "两级之间必须用 AnimatedContent 转场")
+        assertTrue(code.any { it.contains("if (g.isSeries)") }, "第一层点 series 必须进入其单本层(不是直接 onSelect)")
     }
 
     /**

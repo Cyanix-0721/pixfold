@@ -118,7 +118,7 @@ fun SortRuleEditor(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = pluralStringResource(R.plurals.a_sort_levels, draft.size, draft.size, SortRule.MAX_LEVELS),
+                        text = pluralStringResource(R.plurals.a_sort_levels, draft.size, draft.size),
                         style = MaterialTheme.typography.titleSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -133,7 +133,6 @@ fun SortRuleEditor(
                 FilledTonalButton(
                     onClick = { emit(draft + SortKey(SortField.NaturalName, true)) },
                     shapes = ButtonDefaults.shapes(),
-                    enabled = draft.size < SortRule.MAX_LEVELS,
                     modifier = Modifier
                         .testTag(TAG_RULE_ADD)
                         .semantics { contentDescription = addCd },

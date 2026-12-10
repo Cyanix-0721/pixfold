@@ -51,8 +51,9 @@ class BatchRuleUiTest {
 
     private fun setPage() {
         rule.setContent { SortAndPreviewPage(collections) }
-        // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先按用户真实路径展开。
-        rule.expandChipWaterfall()
+        // 2026-12-10 改版：芯片瀑布流改成底部抽屉，点入口行才出现芯片。
+        // 需要点集合芯片的用例各自先 expandChipWaterfall()；不碰芯片的用例如规则编辑器不展开，
+        // 以免与规则编辑器的 BottomUpSheet 撞同名 tag。
     }
 
     /**
@@ -69,6 +70,7 @@ class BatchRuleUiTest {
     @Test
     fun `collection selector lists every collection`() {
         setPage()
+        rule.expandChipWaterfall()
         collections.forEach { c ->
             rule.onNodeWithTag(collectionTag(c.id)).assertIsDisplayed()
         }
@@ -85,6 +87,7 @@ class BatchRuleUiTest {
     @Test
     fun `switching collection changes which items are shown`() {
         setPage()
+        rule.expandChipWaterfall()
 
         val trip = collections.first { it.id == "trip" }
         val scan = collections.first { it.id == "scan" }
@@ -128,6 +131,7 @@ class BatchRuleUiTest {
     @Test
     fun `applying rule while custom does not change other collections order`() {
         setPage()
+        rule.expandChipWaterfall()
 
         val trip = collections.first { it.id == "trip" }
         val scan = collections.first { it.id == "scan" }

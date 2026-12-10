@@ -64,6 +64,8 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
     "chips": (
         "chips_singleSelect_collapsedAndExpanded",
         "chips_twoLevel_seriesPopupOpen",
+        "chips_twoLevel_seriesPopupOpen_dark",
+        "chips_twoLevel_seriesPopupOpen_pureBlack",
     ),
     "workflows": (
         "sortPage_dark",
@@ -114,6 +116,10 @@ SNAPSHOT_ENTRIES: tuple[dict[str, object], ...] = (
     {"id": "chips_single_select_expanded", "file": "chips_single_select_expanded.png", "title": "单层芯片 · 原地展开", "group": "chips", "groups": ["chips"], "method": "chips_singleSelect_collapsedAndExpanded"},
     {"id": "chips_two_level_popup_screen", "file": "chips_two_level_popup_screen.png", "title": "二级芯片 · 整屏浮层", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen"},
     {"id": "chips_two_level_popup_window", "file": "chips_two_level_popup_window.png", "title": "二级芯片 · 浮层窗口", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen"},
+    {"id": "chips_two_level_popup_screen_dark", "file": "chips_two_level_popup_screen_dark.png", "title": "二级芯片 · 整屏浮层 · 深色", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen_dark"},
+    {"id": "chips_two_level_popup_window_dark", "file": "chips_two_level_popup_window_dark.png", "title": "二级芯片 · 浮层窗口 · 深色", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen_dark"},
+    {"id": "chips_two_level_popup_screen_pure_black", "file": "chips_two_level_popup_screen_pure_black.png", "title": "二级芯片 · 整屏浮层 · 纯黑", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen_pureBlack"},
+    {"id": "chips_two_level_popup_window_pure_black", "file": "chips_two_level_popup_window_pure_black.png", "title": "二级芯片 · 浮层窗口 · 纯黑", "group": "chips", "groups": ["chips"], "method": "chips_twoLevel_seriesPopupOpen_pureBlack"},
     {"id": "bottom_bar_plan_light", "file": "bottom_bar_plan_light.png", "title": "底栏与报告 · 浅色", "group": "plan", "groups": ["plan"], "method": "bottomBar_workflowAndReport_light"},
     {"id": "bottom_bar_plan_dark", "file": "bottom_bar_plan_dark.png", "title": "底栏与报告 · 深色", "group": "plan", "groups": ["plan"], "method": "bottomBar_workflowAndReport_dark"},
     {"id": "settings_color_spec_2021", "file": "settings_color_spec_2021.png", "title": "设置 · M3 2021 色板", "group": "settings", "groups": ["settings"], "method": "settingsScreen_colorSpec2021"},

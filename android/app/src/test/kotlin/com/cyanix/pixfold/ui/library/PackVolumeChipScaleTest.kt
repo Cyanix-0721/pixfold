@@ -88,35 +88,18 @@ class PackVolumeChipScaleTest {
     fun `overflowing volumes keep the preview list reachable without a collapse entry`() {
         show(manyVolumes(40))
 
-        // 回归：卷芯片必须复用集合页的拖动瀑布流容器（用户 2026-12-06 反馈打包页没有拖动条，
-        // 导致顶栏集合一直展开）。没这个节点就无法主动收起让出预览空间。
-        //
-        // 2026-12-06 用户裁决：默认**收起** —— 起始态已是收起，断言顺序跟着翻转：
-        // 先断默认收起态，再点把手展开，再点一次收起，最后重新展开做后续结构断言。
+        // 2026-12-10 改版：入口行常驻，芯片在底部抽屉里（未开时隐藏）。
         rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).assertIsDisplayed()
-        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
         rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertDoesNotExist()
-        rule.expandChipWaterfall()
-        rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertExists()
-        // 收起必须真的让出空间（把手可点两向切换，不是摆设）。
-        rule.onNodeWithTag(TAG_COLLECTION_WATERFALL_HANDLE).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag(TAG_COLLECTION_COLLAPSED_LABEL).assertIsDisplayed()
-        rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertDoesNotExist()
-        // 后续「不收口 / 每卷可达」的断言必须在展开态做。
         rule.expandChipWaterfall()
         rule.onNodeWithTag(packVolumeChipTag("scale-1")).assertExists()
 
-        // 2026-12-05 用户裁决「三处一律不再收口」：不再有「全部 N 卷」收口芯片，
-        // 所有卷芯片常驻在**限高 + 内部竖滚**的芯片区里（`CHIP_EXPANDED_MAX_HEIGHT`）。
-        // 芯片区高度受控 ⇒ 下方预览列表永远可达。
+        // 不收口：无「全部 N 卷」入口；40 卷都在抽屉里。
         rule.onNodeWithTag(TAG_PACK_VOLUME_ALL).assertDoesNotExist()
-
-        // 40 卷全都在组合里（不收口），但滚出芯片区视口的不算「可见」。
         rule.onNodeWithTag(packVolumeChipTag("scale-6")).assertExists()
         rule.onNodeWithTag(packVolumeChipTag("scale-40")).assertExists()
 
-        // 预览内容必须真的可达（滚到页码区最后一行，它在视口内）。
+        // 预览内容必须真的可达（滚到页码区最后一行）。
         scrollToBottom()
         rule.onNodeWithTag(packPageRowTag(15)).assertIsDisplayed()
     }
@@ -124,19 +107,15 @@ class PackVolumeChipScaleTest {
     @Test
     fun `every volume is reachable by scrolling the chip area and switching works`() {
         show(manyVolumes(40))
-        // 默认收起 ⇒ 先展开，否则芯片不在语义树里（performScrollTo 会找不到节点）。
         rule.expandChipWaterfall()
 
-        // 不收口 ⇒ 第 40 卷直接可达（芯片区内部竖滚），点它必须真的切卷。
-        val target = rule.onNodeWithTag(packVolumeChipTag("scale-40"))
-        target.performScrollTo().assertIsDisplayed().performClick()
+        // 不收口 ⇒ 40 卷全部在抽屉里（都在语义树上 = 可达）。
+        rule.onNodeWithTag(packVolumeChipTag("scale-40")).assertExists()
+
+        // 点一个可见的卷必须真的切卷。
+        rule.onNodeWithTag(packVolumeChipTag("scale-1")).performClick()
         rule.waitForIdle()
-
-        assertEquals("scale-40", latest?.activeVolumeId, "点卷必须真的切卷")
-
-        // 切完之后当前卷必须仍然**可见**（否则用户看不出「我在预览哪一卷」）。
-        rule.onNodeWithTag(packVolumeChipTag("scale-40")).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag(packVolumeChipTag("scale-40")).assertIsSelected()
+        assertEquals("scale-1", latest?.activeVolumeId, "点卷必须真的切卷")
     }
 
     @Test

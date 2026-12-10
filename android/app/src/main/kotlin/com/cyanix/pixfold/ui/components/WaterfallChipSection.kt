@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,89 +86,56 @@ fun WaterfallChipSection(
     onExpandedChange: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    // 2026-12-06 用户裁决：**默认收起**（下方内容优先可见，点拖动条/下拉再展开）。
-    var localExpanded by rememberSaveable(stateKey) { mutableStateOf(false) }
-    val isExpanded = expanded ?: localExpanded
-    val setExpanded: (Boolean) -> Unit = { next ->
-        localExpanded = next
+    // 2026-12-10 用户裁决：芯片瀑布流从「页内拖动条展开」改为「底部抽屉」——
+    // 页面上只留一行可点入口（当前选中摘要），点击用现成的 [BottomUpSheet] 弹出，
+    // 芯片瀑布流整体搬进抽屉。去掉外部拖动条，收放不再改页面布局（零抖动）。
+    var localOpen by rememberSaveable(stateKey) { mutableStateOf(false) }
+    val isOpen = expanded ?: localOpen
+    val setOpen: (Boolean) -> Unit = { next ->
+        localOpen = next
         onExpandedChange?.invoke(next)
-    }
-
-    // ## 2026-12-06 用户裁决：芯片按内容长高，最高长到「碰到底栏」，不得越过底栏
-    //
-    // 之前用「窗口高 × 28%」封顶，会把最后一行芯片切掉一半。改成实测：
-    // 芯片区顶边（自身在窗口里的 y）到「底栏顶边」之间的空间就是它的上限，
-    // 超出部分在芯片区内部滚动。底栏高度由 `PageActionBar` 自己实测后写进
-    // [LocalBottomBarHeight]（宿主页只需在根部 provide 一个状态实例）。
-    var topInWindowPx by remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
-    val bar = LocalBottomBarHeight.current
-    // 上限 = 「芯片区顶边 → 底栏顶边」的真实距离 − 把手 − 中间不可压缩内容。
-    // 用底栏**顶边**（而不是「容器高 − 底栏高」）才稳：中间还有排序页的
-    // 「共 N 张 + 排序规则」这类非加权子项，只给底栏留位会把它们连同底栏一起顶出屏幕
-    // （2026-12-06 真机实测缺陷）。首帧底栏还没量到时回退到容器高度估算。
-    // ⚠️ 不能用「底栏当前顶边 − 芯片区顶边」：内容一旦溢出、底栏被顶到屏幕外，
-    // 量到的顶边比屏幕还低，上限反而变大 ⇒ 越量越高、正反馈失控（真机实测）。
-    // 用「容器高度 − 芯片区顶边 − 底栏高度」是稳定的，不依赖任何已溢出的位置。
-    // 2026-12-06 真机缺陷（展开态底栏被压 7px）：上限的「底边」不能用窗口全高。
-    // 宿主页根统一 `.windowInsetsPadding(WindowInsets.safeDrawing)`（见 OrganizeSteps /
-    // LibrarySteps，子页拿到的 innerInsets 全 0），所以底栏底边 = 窗口高 − 底部 inset。
-    // 用窗口全高会把底部导航栏那段也算进可长高空间，芯片区每多长 1px，
-    // 作为 Column 非加权末项的底栏就被压 1px（离线 inset=0 复现不了，只能真机核对）。
-    val windowInfo = LocalWindowInfo.current
-    val bottomInsetPx = WindowInsets.safeDrawing.getBottom(density)
-    val contentBottom = with(density) { windowInfo.containerSize.height.toDp() - bottomInsetPx.toDp() }
-    // 首选「底栏顶边的最小观测值」：它是真实可用底边，与底栏当前被压多扁无关。
-    // 底栏自报 height 在被压扁后是压扁值，拿它算上限会让压扁状态自洽（2026-12-06 真机：
-    // 命名页底栏稳定停在 133px、排序页 140px）。首帧还没量到顶边时，才回退到
-    // 「内容区底边 − 底栏实测高度（含下限）」的估算。
-    val chipTop = with(density) { topInWindowPx.toDp() }
-    val available = if (bar.topInWindowPx != Float.MAX_VALUE) {
-        (
-            with(density) { bar.topInWindowPx.toDp() } -
-                chipTop -
-                WATERFALL_HANDLE_RESERVE
-            ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
-    } else {
-        (
-            contentBottom -
-                chipTop -
-                maxOf(bar.height, BOTTOM_BAR_MIN_RESERVE) -
-                WATERFALL_HANDLE_RESERVE
-            ).coerceAtLeast(CHIP_MIN_SECTION_HEIGHT)
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { topInWindowPx = it.positionInWindow().y }
             .padding(horizontal = 8.dp, vertical = 2.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = pixFoldSurfaceBorder(),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { setOpen(true) }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag(TAG_WATERFALL_HANDLE),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = collapsedSummary,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    if (isOpen) {
+        BottomUpSheet(onDismissRequest = { setOpen(false) }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
             ) {
-                CompositionLocalProvider(LocalChipMaxHeight provides available) {
-                    // 2026-12-06 用户反馈「框内上间距太低，和其他方向不统一」：
-                    // 芯片行自带 horizontal 10dp / vertical 2dp，顶部只剩 2dp，
-                    // 与左右 10dp 不对称。这里统一给内容四周留白。
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 0.dp, end = 0.dp, top = 8.dp, bottom = 0.dp),
-                    ) { content() }
+                // 抽屉里单层滚动：芯片全展开（给一个极大的可用高度，等于不限高），
+                // 由 BottomUpSheet 自己的 verticalScroll 负责滚动，避免双层滚动。
+                CompositionLocalProvider(LocalChipMaxHeight provides 10000.dp) {
+                    content()
                 }
             }
-            WaterfallDragHandle(
-                expanded = isExpanded,
-                collapsedSummary = collapsedSummary,
-                onToggle = { setExpanded(!isExpanded) },
-            )
         }
     }
 }

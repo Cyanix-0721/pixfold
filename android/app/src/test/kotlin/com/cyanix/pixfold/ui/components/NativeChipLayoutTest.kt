@@ -1,10 +1,12 @@
 package com.cyanix.pixfold.ui.components
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.ui.PixFoldNativeTestHost
@@ -19,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -108,6 +111,9 @@ class NativeChipLayoutTest {
         val groups = sampleGroups()
         rule.setContent {
             PixFoldNativeTestHost(fontScale = fontScale) {
+                // 真实页面里 WaterfallChipSection 会下发「到页面底栏为止」的可用高度;这里给足,
+                // 让 1 级芯片 + 插入框不必挤进 222dp 的回退护栏(1.3 字号下必然超出)。
+                CompositionLocalProvider(LocalChipMaxHeight provides 700.dp) {
                 TwoLevelChipRows(
                     groups = groups,
                     activeItemId = groups.first().members.first(),
@@ -131,6 +137,7 @@ class NativeChipLayoutTest {
                     childChipLabel = { it },
                     childAllEntryText = { n -> "全部 $n 卷" },
                 )
+                }
             }
         }
     }
@@ -293,10 +300,10 @@ class NativeChipLayoutTest {
         rule.onNodeWithTag("top-${firstSeries.key}").performClick()
         rule.waitForIdle()
 
+        // 2026-12-10 改版：二级改抽屉内转场（此处直接渲染 TwoLevelChipRows，点 series 即在原位
+        // 转场到该 series 的成员 + 顶部「← 返回」）。断言成员可见、都在 361dp 内、无障碍达标。
         val childNodes = firstSeries.members.map { id ->
-            val node = rule.onNodeWithTag("child-$id")
-            node.assertIsDisplayed()
-            node
+            rule.onNodeWithTag("child-$id").assertIsDisplayed()
         }
         assertRowsFitViewport(childNodes)
         assertAllNodesFitViewport(rule)

@@ -67,6 +67,11 @@ internal val CHIP_HEIGHT: Dp = 48.dp
  * 「(512)」这类后缀的位置,实测 33 字 + 后缀仍是 4 行、34 字跳 5 行 ⇒ 取 **30**
  * (首 15 + … + 尾 14)。
  *
+ * ⚠️ **30 只是「宽度未知」时的兜底**(2026-12-08 用户裁决「命名显示还有空间,为什么中间就...了」):
+ * 渲染路径已改走 [chipLabelMaxChars],按**实际可用容量**(内容宽 ÷ 字号 × 行数 × 0.9)算,
+ * 不再是固定 30 —— 那个 30 是按旧几何(28dp 内边距 / 每行 9 字)推的,内边距收到 4dp、
+ * 1 级改等宽铺满后早就过时了。
+ *
  * 上限仍然必须有:真实目录名可以长到 30 多个字符,不设上限时一块芯片就占满整宽。
  */
 internal const val CHIP_LABEL_MAX_CHARS = 30
@@ -75,12 +80,15 @@ internal const val CHIP_LABEL_MAX_CHARS = 30
  * 芯片**内部文字**最多折几行(兜底上限,两级相同)。
  *
  * 3 → **4**(m00110 用户原话:「内容上限提到4行吧」)。
+ * 4 → **6**(2026-12-08 用户裁决:「chip 大点也无妨,不然瀑布流不就白做了」)——
+ * 行数放宽后芯片高矮差异变大,瀑布流的错落感才回来;芯片区有 [LocalChipMaxHeight]
+ * 实测限高 + 内部竖滚兜住,不会重现 2026-10-18「40 卷吃满视口」那个缺陷。
  *
  * 与 [CHIP_COLLAPSE_LINES] 是两个互不冲突的维度:前者管**一块芯片**里文字折多少行,
  * 后者管**芯片块**排多少行。曾经的 TOP_CHIP_MAX_LINES 把后者钉在 2 行,
  * 已随瀑布流改版作废。
  */
-internal const val CHIP_TEXT_MAX_LINES = 4
+internal const val CHIP_TEXT_MAX_LINES = 6
 
 /**
  * 收起态最多排几行**芯片块**(2026-10-23 用户裁决,替代作废的 TOP_CHIP_MAX_LINES)。
@@ -114,6 +122,54 @@ internal val CHIP_EXPANDED_MAX_HEIGHT: Dp = 318.dp
 
 /** 首尾之间用的省略标记。用单字符省略号而不是三个点,省两个字符宽度给正文。 */
 private const val CHIP_LABEL_ELLIPSIS = "…"
+
+/**
+ * 芯片标签的字符上限 —— **按实际可用容量 + 字符视觉宽度算**,不是固定常量(2026-12-08 用户裁决)。
+ *
+ * 用户原话:「命名显示还有空间,为什么中间就...了」。根因:[CHIP_LABEL_MAX_CHARS] = 30
+ * 是 2026-10-23 按「156dp 芯片 / 28dp 左右内边距 / 每行 9 个全角字」推的;内边距后来
+ * 收到 [CHIP_CONTENT_PADDING_HORIZONTAL] = 4dp、1 级芯片又改成等宽铺满,内容宽约 150dp,
+ * 1.0 字号下每行约 10.7 字、4 行 40 字 —— 30 字只占 3 行,第 4 行空着,名字却在中间被砍。
+ *
+ * ## 为什么还要按字符视觉宽度算(2026-12-08 真机读数)
+ *
+ * 第一版只按「全角字宽 × 字符数」算容量,真机上照样提前截断:
+ * 标签 `[A極振り (Sian)] ようこそシャイニーソープ283…イニーカラーズ) [中国翻訳] [DL版] (31)`
+ * 里有大量半角字符,每行实际能放 **13.5 个字符**,而估算按「每行 10 个全角字」算 ——
+ * 54 字符只占 4 行,白空 2 行,却已经触了字符上限(实测文字节点 152.6×80dp = 4 行)。
+ *
+ * 所以容量改成**逐字符累加视觉宽度**:半角(ASCII / 拉丁 / 数字 / 半角标点)按 0.5 计,
+ * 其余按 1 计,累加到「每行全角字数 × 行数 × 0.9」为止。
+ *
+ * 字号变大(fontScale 1.3)时容量自动收紧,不会超 [CHIP_TEXT_MAX_LINES] 行被
+ * `TextOverflow.Ellipsis` 裁掉尾部 —— 尾部正是卷号所在。
+ *
+ * @param label 待截断的标签(容量与它的字符构成有关,不是纯几何量)。
+ * @param contentWidthDp 芯片**内容**宽(芯片宽 − 左右内边距 − 边框)。
+ * @param fontSizeDp 实际字号(已含 fontScale)。
+ * @param maxLines 芯片内文字行数上限。
+ * @return 字符上限;几何不可用(首帧 / 探测副本)时回退 [CHIP_LABEL_MAX_CHARS]。
+ */
+internal fun chipLabelMaxChars(
+    label: String,
+    contentWidthDp: Float,
+    fontSizeDp: Float,
+    maxLines: Int,
+): Int {
+    if (contentWidthDp <= 0f || fontSizeDp <= 0f || maxLines <= 0) return CHIP_LABEL_MAX_CHARS
+    val capacity = (contentWidthDp / fontSizeDp) * maxLines * 0.9f
+    var used = 0f
+    var count = 0
+    for (ch in label) {
+        // 半角(ASCII / 拉丁 / 数字 / 半角标点)按半个全角字宽计;CJK 标点 U+2E80 起按全角。
+        val width = if (ch.code < 0x2E80) 0.5f else 1f
+        if (used + width > capacity) break
+        used += width
+        count++
+    }
+    // 下限 3:少于 3 个字符放不下「首 + … + 尾」,truncateChipLabel 会退化成纯截断。
+    return count.coerceAtLeast(3)
+}
 
 /**
  * 把过长的芯片标签压到 [maxChars] 以内,**保留首尾**。

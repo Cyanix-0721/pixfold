@@ -645,7 +645,7 @@ private fun RuleSummaryBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 触控目标 ≥48dp(约束 7);内容只有一行文字,靠最小高度撑开
+                // 触控目标 ≥48dp(约束 7);内容可能多行,靠最小高度 + 自动换行撑开
                 .heightIn(min = 48.dp)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -653,12 +653,11 @@ private fun RuleSummaryBar(
                 .semantics { contentDescription = openCd },
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 2026-12-10 用户裁决：规则超过 2 个时不能截断成「…」,必须换行显示。
             Text(
                 text = summary,
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
         }

@@ -84,7 +84,8 @@ class HygieneAndShapeTokensTest {
             "src/main/kotlin/com/cyanix/pixfold/ui/components/SingleSelectChipRow.kt" to
                 listOf("MaterialTheme.shapes.medium", "MaterialTheme.shapes.small"),
             "src/main/kotlin/com/cyanix/pixfold/ui/components/TwoLevelChipRows.kt" to
-                listOf("MaterialTheme.shapes.medium"),
+                // 2026-12-10：二级改抽屉内转场 + 删除旧框后，TwoLevelChipRows 自身不再绘制任何框面/形状。
+                emptyList(),
             "src/main/kotlin/com/cyanix/pixfold/ui/components/PixFoldDialog.kt" to
                 listOf("MaterialTheme.shapes.extraLarge"),
         )
