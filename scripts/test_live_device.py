@@ -97,9 +97,9 @@ class LiveDeviceCoreTest(unittest.TestCase):
                     live_device.validate_options(**kwargs)
 
     def test_validate_serial_and_parse_and_resolve_serial(self) -> None:
-        self.assertEqual(live_device.validate_serial("192.168.43.1:4444"), "192.168.43.1:4444")
+        self.assertEqual(live_device.validate_serial("192.168.1.1:4444"), "192.168.1.1:4444")
         self.assertEqual(live_device.validate_serial("emulator-5554"), "emulator-5554")
-        for bad in ("", "  ", "192.168.43.1;whoami", "dev/null", "abc def", "../x"):
+        for bad in ("", "  ", "192.168.1.1;whoami", "dev/null", "abc def", "../x"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     live_device.validate_serial(bad)
@@ -108,7 +108,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
             [
                 "* daemon not running; starting now at tcp:5037",
                 "List of devices attached",
-                "192.168.43.1:4444\tdevice product:PJX110 model:PJX110",
+                "192.168.1.1:4444\tdevice product:PJX110 model:PJX110",
                 "emulator-5554\toffline",
                 "ABCDEF123456\tunauthorized",
                 "",
@@ -116,19 +116,19 @@ class LiveDeviceCoreTest(unittest.TestCase):
         )
         online = live_device.parse_adb_devices(adb_out)
         self.assertEqual(len(online), 1)
-        self.assertEqual(online[0]["serial"], "192.168.43.1:4444")
+        self.assertEqual(online[0]["serial"], "192.168.1.1:4444")
 
-        self.assertEqual(live_device.DEFAULT_WIRELESS_SERIAL, "192.168.43.1:4444")
+        self.assertEqual(live_device.DEFAULT_WIRELESS_SERIAL, "192.168.1.1:4444")
         self.assertEqual(
             live_device.resolve_serial(None, None, online),
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
         )
         self.assertEqual(
             live_device.resolve_serial(None, None, [{"serial": "USB123"}]),
             "USB123",
         )
         self.assertEqual(
-            live_device.resolve_serial("USB123", "192.168.43.1:4444", online),
+            live_device.resolve_serial("USB123", "192.168.1.1:4444", online),
             "USB123",
         )
         self.assertEqual(
@@ -137,7 +137,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
         )
         self.assertEqual(
             live_device.resolve_serial(None, None, []),
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
         )
         with self.assertRaises(RuntimeError):
             live_device.resolve_serial(None, None, [], default_serial=None)
@@ -150,7 +150,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
 
     def test_is_tcpip_serial_and_ensure_device_serial_auto_connect(self) -> None:
         for tcpip in (
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             "10.0.0.2:5555",
             "phone.local:1",
             "127.0.0.1:65535",
@@ -161,10 +161,10 @@ class LiveDeviceCoreTest(unittest.TestCase):
         for non_tcpip in (
             "emulator-5554",
             "ABCDEF123456",
-            "192.168.43.1",
-            "192.168.43.1:0",
-            "192.168.43.1:65536",
-            "192.168.43.1:abc",
+            "192.168.1.1",
+            "192.168.1.1:0",
+            "192.168.1.1:65536",
+            "192.168.1.1:abc",
             ":4444",
             "",
         ):
@@ -182,23 +182,23 @@ class LiveDeviceCoreTest(unittest.TestCase):
 
             return calls, runner
 
-        # Case A: empty explicit/env serial and no online devices -> defaults to 192.168.43.1:4444 and auto-connects.
+        # Case A: empty explicit/env serial and no online devices -> defaults to 192.168.1.1:4444 and auto-connects.
         calls_a, runner_a = make_runner(
             [
                 (0, "List of devices attached\n", ""),
-                (0, "connected to 192.168.43.1:4444\n", ""),
-                (0, "List of devices attached\n192.168.43.1:4444\tdevice model:PJX110\n", ""),
+                (0, "connected to 192.168.1.1:4444\n", ""),
+                (0, "List of devices attached\n192.168.1.1:4444\tdevice model:PJX110\n", ""),
             ]
         )
         self.assertEqual(
             live_device.ensure_device_serial("adb.exe", None, env_serial=None, runner=runner_a),
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
         )
         self.assertEqual(
             calls_a,
             [
                 ["adb.exe", "devices", "-l"],
-                ["adb.exe", "connect", "192.168.43.1:4444"],
+                ["adb.exe", "connect", "192.168.1.1:4444"],
                 ["adb.exe", "devices", "-l"],
             ],
         )
@@ -238,14 +238,14 @@ class LiveDeviceCoreTest(unittest.TestCase):
         calls_d, runner_d = make_runner(
             [
                 (0, "List of devices attached\n", ""),
-                (0, "cannot connect to 192.168.43.1:4444: A connection attempt failed\n", ""),
+                (0, "cannot connect to 192.168.1.1:4444: A connection attempt failed\n", ""),
                 (0, "List of devices attached\n", ""),
             ]
         )
         with self.assertRaises(RuntimeError) as ctx:
             live_device.ensure_device_serial("adb.exe", None, env_serial=None, runner=runner_d)
         msg = str(ctx.exception)
-        self.assertIn("192.168.43.1:4444", msg)
+        self.assertIn("192.168.1.1:4444", msg)
         self.assertIn("cannot connect", msg)
         self.assertEqual(len(calls_d), 3)
 
@@ -270,7 +270,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
     def test_build_am_start_install_and_scrcpy_commands(self) -> None:
         jump_cmd = live_device.build_am_start_cmd(
             "adb.exe",
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             "pack_progress",
             theme="pure_black",
             color_spec="2021",
@@ -283,7 +283,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
             [
                 "adb.exe",
                 "-s",
-                "192.168.43.1:4444",
+                "192.168.1.1:4444",
                 "shell",
                 "am",
                 "start",
@@ -315,7 +315,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
 
         default_cmd = live_device.build_am_start_cmd(
             "adb.exe",
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             "home",
         )
         self.assertIn("pixfold_color_style", default_cmd)
@@ -324,7 +324,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
 
         exit_cmd = live_device.build_am_start_cmd(
             "adb.exe",
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             "catalog",
             exit_showcase=True,
         )
@@ -333,7 +333,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
             [
                 "adb.exe",
                 "-s",
-                "192.168.43.1:4444",
+                "192.168.1.1:4444",
                 "shell",
                 "am",
                 "start",
@@ -351,7 +351,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
         apk = Path("android/app/build/outputs/apk/debug/app-debug.apk")
         delta_cmd = live_device.build_install_cmd(
             apk,
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             android_bin="android.exe",
             adb_bin="adb.exe",
             use_delta=True,
@@ -362,26 +362,26 @@ class LiveDeviceCoreTest(unittest.TestCase):
                 "android.exe",
                 "install",
                 f"--apks={apk}",
-                "--device=192.168.43.1:4444",
+                "--device=192.168.1.1:4444",
                 "--use-delta-install",
             ],
         )
 
         fallback_cmd = live_device.build_install_cmd(
             apk,
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             android_bin=None,
             adb_bin="adb.exe",
             use_delta=True,
         )
         self.assertEqual(
             fallback_cmd,
-            ["adb.exe", "-s", "192.168.43.1:4444", "install", "-r", str(apk)],
+            ["adb.exe", "-s", "192.168.1.1:4444", "install", "-r", str(apk)],
         )
 
         scrcpy_cmd = live_device.build_scrcpy_cmd(
             "scrcpy.exe",
-            "192.168.43.1:4444",
+            "192.168.1.1:4444",
             width=420,
             stay_awake=True,
             turn_screen_off=True,
@@ -391,7 +391,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
             [
                 "scrcpy.exe",
                 "-s",
-                "192.168.43.1:4444",
+                "192.168.1.1:4444",
                 "--always-on-top",
                 "--window-title",
                 "PixFold Live",
@@ -444,7 +444,7 @@ class LiveDeviceCoreTest(unittest.TestCase):
 
         with (
             mock.patch.object(live_device, "_find_adb", return_value="adb.exe"),
-            mock.patch.object(live_device, "_detect_serial", return_value="192.168.43.1:4444"),
+            mock.patch.object(live_device, "_detect_serial", return_value="192.168.1.1:4444"),
             mock.patch.object(live_device, "_find_android_cli", return_value="android.exe"),
             mock.patch.object(live_device, "_run_assemble_debug"),
             mock.patch.object(live_device.subprocess, "run", side_effect=fake_run),

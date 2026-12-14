@@ -64,7 +64,7 @@ VALID_ACCENTS: frozenset[str] = frozenset({"default", "system", "blue", "green",
 MIN_FONT_SCALE = 0.85
 MAX_FONT_SCALE = 2.0
 
-DEFAULT_WIRELESS_SERIAL = "192.168.43.1:4444"
+DEFAULT_WIRELESS_SERIAL = "192.168.1.1:4444"
 SERIAL_ARG_HELP = (
     "目标设备序列号（省略时优先使用唯一在线设备，"
     f"否则默认 {DEFAULT_WIRELESS_SERIAL}；host:port 未在线时自动 adb connect）"
