@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -87,6 +89,8 @@ fun WorkspaceBar(
     onPick: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenList: () -> Unit = {},
+    /** 顶 inset（状态栏那格）归这条时由调用方传入；默认 0 = 不吃（如首页用法）。 */
+    topInset: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     // Ready 与 Idle 都知道当前目录，也都该能打开工作区列表；其余态列表为空或
     // 全是失效项，点进去只会让人更困惑，直接给系统选择器 —— 那是它们唯一的出路。
@@ -204,6 +208,7 @@ fun WorkspaceBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(topInset)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
