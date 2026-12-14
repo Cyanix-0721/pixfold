@@ -176,6 +176,33 @@ class ChipLayoutRulesTest {
         assertTrue(code.contains("openKey"), "二级层必须由可空 openKey 驱动")
     }
 
+    /** 2026-12-10 抽屉改版把实测限高机制删了一半，剩下的全是死代码（2026-12-15 清理）。 */
+    @Test
+    fun `the drawer refactor left no dead bottom-bar measurement code`() {
+        fun code(path: String) = java.io.File(path).readText()
+            .lines()
+            .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+            .joinToString("\n")
+
+        val wf = code("src/main/kotlin/com/cyanix/pixfold/ui/components/WaterfallChipSection.kt")
+        val bar = code("src/main/kotlin/com/cyanix/pixfold/ui/components/PageActionBar.kt")
+        val org = code("src/main/kotlin/com/cyanix/pixfold/ui/organize/OrganizeSteps.kt")
+        val lib = code("src/main/kotlin/com/cyanix/pixfold/ui/library/LibrarySteps.kt")
+        listOf(
+            "WaterfallDragHandle",
+            "WATERFALL_HANDLE_RESERVE",
+            "CHIP_MIN_SECTION_HEIGHT",
+            "BOTTOM_BAR_MIN_RESERVE",
+            "BottomBarHeightState",
+            "LocalBottomBarHeight",
+            "topInWindowPx",
+        ).forEach { name -> assertFalse(wf.contains(name), "WaterfallChipSection 里还残留死代码 $name") }
+        assertFalse(bar.contains("LocalBottomBarHeight"), "PageActionBar 不该再写 LocalBottomBarHeight")
+        assertFalse(bar.contains("onGloballyPositioned"), "PageActionBar 不该再上报实测高度")
+        assertFalse(org.contains("LocalBottomBarHeight"), "OrganizeSteps 的 provider 该删")
+        assertFalse(lib.contains("LocalBottomBarHeight"), "LibrarySteps 的 provider 该删")
+    }
+
     // ---- 纯图标动作按钮 ----
 
     @Test

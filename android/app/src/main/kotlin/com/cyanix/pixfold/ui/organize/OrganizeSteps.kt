@@ -25,12 +25,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import com.cyanix.pixfold.ui.components.BottomBarHeightState
-import com.cyanix.pixfold.ui.components.LocalBottomBarHeight
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -495,11 +492,6 @@ fun OrganizeSteps(
         // 共享元素 scope:内层 NavHost 的所有目的地都在本 lambda 内,故缩略图与全屏大图
         // 能共享同一套共享元素状态。向下传给 SortAndPreviewPage(缩略图端)与 ImagePreview(大图端)。
         val sharedScope = this
-        // 2026-12-06：底栏高度状态在这里 provide 一次，供步骤内的芯片瀑布流与
-        // PageActionBar 共享（芯片按内容长高，上限 = 到「底栏顶边」为止）。
-        CompositionLocalProvider(
-            LocalBottomBarHeight provides remember { BottomBarHeightState() },
-        ) {
         PixFoldNavHost(
             backStack = backStack,
             predictiveBackAnimation = predictiveBackAnimation,
@@ -766,7 +758,6 @@ fun OrganizeSteps(
                 }
             }
         }
-        } // CompositionLocalProvider(LocalBottomBarHeight)
         } // SharedTransitionLayout
     }
 }

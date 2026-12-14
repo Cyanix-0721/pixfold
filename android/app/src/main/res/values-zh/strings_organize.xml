@@ -27,8 +27,6 @@
     <string name="a_collection_chip">%1$s (%2$d)</string>
     <string name="a_collection_cd">集合 %1$s</string>
     <string name="a_series_cd">系列 %1$s</string>
-    <string name="a_chips_collapse_cd">收起集合列表</string>
-    <string name="a_chips_expand_cd">展开集合列表</string>
     <plurals name="a_scanning_remaining_dirs">
         <item quantity="other">正在扫描：还剩 %1$d 个目录…</item>
     </plurals>
