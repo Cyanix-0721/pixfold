@@ -29,7 +29,7 @@ REM   the pipe inside a parenthesised block gets parsed as findstr arguments.
 REM ---------------------------------------------------------------------------
 setlocal
 set SDK_ADB=C:\Users\Administrator\AppData\Local\Android\Sdk\platform-tools\adb.exe
-if "%ADB_SERIAL%"=="" set ADB_SERIAL=192.168.43.1:4444
+if "%ADB_SERIAL%"=="" set ADB_SERIAL=192.168.1.1:4444
 
 echo %* | findstr /I /C:"uiautomator" >nul || goto run
 echo %* | findstr /I /C:"/sdcard" >nul && goto block

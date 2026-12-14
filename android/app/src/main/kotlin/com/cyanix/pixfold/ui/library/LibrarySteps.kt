@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -666,16 +669,28 @@ fun LibrarySteps(
         backStack.goToLibraryStep(currentIndex, 0)
     }
 
+    // 状态栏那一格也跟页签头带取色（用户 2026-12-14「加上状态栏自适应」）：
+    // 整页不再吃 top inset —— 交给屏幕上第一条的容器吃掉，它的底色就铺到屏幕顶边。
+    //  · 常态：页签头带 Surface（surfaceContainerLow）的内层加 padding；
+    //  · 「上次被打断」提示条出现时：它才是第一条，top inset 归它（底色跟着它走）。
+    // 这里的 top 是从 contentInsets 切出来的（系统给的，含状态栏 + 挖孔），不是常量。
+    val topInset = contentInsets.only(WindowInsetsSides.Top)
+    val hasInterruptedNotice = interruptedNotice != null
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(contentInsets),
+            .windowInsetsPadding(contentInsets.exclude(topInset)),
     ) {
         // 上次被打断的提示（D2b 第 2 项）。放在**页签行之上**：它讲的是「上一轮
         // 遗留的问题」，与本轮选到哪一步无关；塞进某个步骤里会让只在别的步骤
         // 工作的用户永远看不到它。
         if (interruptedNotice != null) {
-            InterruptedNoticeRow(text = interruptedNotice, onDismiss = onDismissInterruptedNotice)
+            InterruptedNoticeRow(
+                text = interruptedNotice,
+                onDismiss = onDismissInterruptedNotice,
+                topInset = topInset,
+            )
         }
 
         // 页签行 + 右侧「按目录结构获取」「重置全部」：统一落在 surfaceContainerLow 头带 + 纯黑底边分隔线上。
@@ -683,7 +698,13 @@ fun LibrarySteps(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // top inset 从整页让位挪到这里：Surface 的底色跟着铺进状态栏那一格。
+                    // 提示条在场时 top 已归它（见上），这里不重复吃。
+                    .windowInsetsPadding(if (hasInterruptedNotice) WindowInsets(0, 0, 0, 0) else topInset),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1046,7 +1067,11 @@ fun LibrarySteps(
  * 这里只陈述事实 + 给出确认，删不删由用户决定（[onDismiss] 只关提示，不碰磁盘）。
  */
 @Composable
-private fun InterruptedNoticeRow(text: String, onDismiss: () -> Unit) {
+private fun InterruptedNoticeRow(
+    text: String,
+    onDismiss: () -> Unit,
+    topInset: WindowInsets = WindowInsets(0, 0, 0, 0),
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1057,6 +1082,8 @@ private fun InterruptedNoticeRow(text: String, onDismiss: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                // top inset 归这条提示：Surface 的 errorContainer 底色跟着铺到屏幕顶边。
+                .windowInsetsPadding(topInset)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

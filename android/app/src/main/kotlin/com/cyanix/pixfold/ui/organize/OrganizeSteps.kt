@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -369,10 +372,18 @@ fun OrganizeSteps(
         backStack.goToOrganizeStep(currentIndex, 0)
     }
 
+    // 状态栏那一格也跟页签头带取色（用户 2026-12-14「加上状态栏自适应」）：
+    // 整页不再吃 top inset —— 交给屏幕上第一条的容器吃掉，它的底色就铺到屏幕顶边。
+    //  · 常态：页签头带 Surface（surfaceContainerLow）的内层加 padding；
+    //  · 工作区条出现时：它才是第一条（同样是 surfaceContainerLow），top inset 归它。
+    // 这里的 top 是从 contentInsets 切出来的（系统给的，含状态栏 + 挖孔），不是常量。
+    val topInset = contentInsets.only(WindowInsetsSides.Top)
+    val showsWorkspaceBar = workspaceState != null && workspaceState.showsWorkspaceBar
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(contentInsets),
+            .windowInsetsPadding(contentInsets.exclude(topInset)),
     ) {
         // 工作区条（D2a）—— 页签行**上方**的从属信息层。
         //
@@ -389,6 +400,7 @@ fun OrganizeSteps(
                 state = workspaceState,
                 onPick = onPickWorkspace,
                 onOpenList = onOpenWorkspaceList,
+                topInset = topInset,
             )
         }
 
@@ -397,7 +409,13 @@ fun OrganizeSteps(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // top inset 从整页让位挪到这里：Surface 的底色跟着铺进状态栏那一格。
+                    // 工作区条在场时 top 已归它（见上），这里不重复吃。
+                    .windowInsetsPadding(if (showsWorkspaceBar) WindowInsets(0, 0, 0, 0) else topInset),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
