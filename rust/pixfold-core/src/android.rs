@@ -1,0 +1,573 @@
+//! Android 桥接层：把 [`crate::writer`] / [`crate::rewrite`] 暴露给 Kotlin。
+//!
+//! # 为什么是手写 JNI 入口而不是 UniFFI
+//!
+//! UniFFI 的强项是把 Rust 类型系统映射成 Kotlin 值对象。但这一层要传的是
+//! **`java.io.InputStream` / `OutputStream`** —— 那是 Java 的流，UniFFI 不认，
+//! 仍要手写一个 callback 接口去桥接。于是它省下的（类型生成）恰好不是这里的成本，
+//! 而它新增的成本（uniffi-bindgen 构建步骤、UDL/proc-macro 双份声明、版本对齐）
+//! 却是实打实的。
+//!
+//! 这里只有 3 个入口，手写 JNI 的胶水比接 UniFFI 更少，也更少一处会随工具链版本漂移的东西。
+//!
+//! # 为什么需要 raw `JNIEnv` 指针
+//!
+//! Rust 的 `Read` / `Write` trait 方法签名里没有 `JNIEnv`。而这里必须实现「Rust 调
+//! `InputStream.read()`、调 `OutputStream.write()`」—— 于是每个回调都得自己拿一份 env。
+//!
+//! 做法是：入口处把 `JNIEnv` 的裸指针存进桥接结构体，回调时用 `JNIEnv::from_raw` 取回。
+//! **这是安全的，因为整条链路同步跑在同一个线程上**（Kotlin 侧负责放到 `Dispatchers.IO`），
+//! 不存在跨线程使用 env 的情况。所有 `unsafe` 块都依赖这条前提。
+//!
+//! # 错误如何回到 Kotlin
+//!
+//! 失败时抛 Java 异常而不是返回错误码 —— Kotlin 侧的既有代码全用 `try/catch`
+//! （`SafMetaUpdater` 就 catch 了 `NotAZipException`），改签名会牵动一大片。
+//! 抛哪个类由 [`raise`] 决定，与 Kotlin 侧 `UpdateFailure` 的六种原因对齐。
+
+use crate::error::CoreError;
+use crate::writer::{write_cbz, CbzPage, SINGLE_PASS_LIMIT_BYTES};
+use crate::zip::EntryTime;
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JValue};
+use jni::sys::{jint, jlong, JNIEnv as RawEnv};
+use jni::JNIEnv;
+use std::io::{Read, Write};
+
+/// 读缓冲大小，与 Kotlin 侧 `CbzWriter.STREAM_BUFFER_BYTES` 一致。
+const IO_BUFFER_BYTES: usize = 64 * 1024;
+
+// ============================ Java 侧接口名 ============================
+
+/// 要回调的 Java 方法签名。集中在这里，改 Kotlin 侧时一处对齐。
+const SIG_OPEN_FOR: &str = "(Ljava/lang/String;)Ljava/io/InputStream;";
+const SIG_READ: &str = "([B)I";
+const SIG_WRITE: &str = "([BII)V";
+const SIG_ON_PAGE_WRITTEN: &str = "(II)V";
+
+/// `NotAZipException` 的全限定名。与 Kotlin 侧同名同包 —— `SafMetaUpdater` 直接 catch 它。
+const NOT_A_ZIP: &str = "com/cyanix/pixfold/domain/pack/NotAZipException";
+
+// ============================ 桥接实现 ============================
+
+/// 把 Java 的 `OutputStream` 包成 Rust 的 [`Write`]。
+///
+/// 每 `write` 一次就分配一个 `byte[]` 交给 Java —— 这是 JNI 的固有成本，无法避免
+/// （JNI 没有「借用 Java 数组」的安全写法）。64 KiB 一块的话，4.73 GiB 的包约 7.7 万次调用，
+/// 单次 JNI 调用约百纳秒量级，合计不到一秒，可以接受。
+struct JavaWriter {
+    env: *mut RawEnv,
+    out: JObject<'static>,
+}
+
+impl JavaWriter {
+    fn env(&self) -> JNIEnv<'static> {
+        // SAFETY: 见模块文档「为什么需要 raw JNIEnv 指针」—— 同一线程、同步执行。
+        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+    }
+}
+
+impl Write for JavaWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut env = self.env();
+        // 先取出局部 JObject：`self.out` 与 `env` 同时借用 self 会冲突。
+        let out = unsafe { JObject::from_raw(self.out.as_raw()) };
+        let arr = env
+            .new_byte_array(buf.len() as i32)
+            .map_err(|e| std::io::Error::other(format!("new_byte_array 失败：{e}")))?;
+        // JNI 的 byte 是有符号的，Rust 的 u8 与它在位模式上一一对应。
+        let signed: Vec<i8> = buf.iter().map(|b| *b as i8).collect();
+        env.set_byte_array_region(&arr, 0, &signed)
+            .map_err(|e| std::io::Error::other(format!("set_byte_array_region 失败：{e}")))?;
+        env.call_method(
+            &out,
+            "write",
+            SIG_WRITE,
+            &[
+                JValue::Object(&arr),
+                JValue::Int(0),
+                JValue::Int(buf.len() as i32),
+            ],
+        )
+        .map_err(|e| std::io::Error::other(format!("OutputStream.write 失败：{e}")))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let mut env = self.env();
+        let out = unsafe { JObject::from_raw(self.out.as_raw()) };
+        env.call_method(&out, "flush", "()V", &[])
+            .map_err(|e| std::io::Error::other(format!("OutputStream.flush 失败：{e}")))?;
+        Ok(())
+    }
+}
+
+impl Drop for JavaWriter {
+    fn drop(&mut self) {
+        // **不关** Java 流：所有权在调用方（与 Kotlin `CbzWriter` 的契约一致）。
+        //
+        // 这里也**不**手动释放全局引用：`JavaWriter.out` 只是从调用方的 `GlobalRef`
+        // 借出来的裸 `JObject`，真正的 `GlobalRef` 由调用方持有、Drop 时自动释放。
+        // （`jni` 0.21 的 `GlobalRef` 自带 Drop，没有 `delete_global_ref` 这个函数。）
+        self.out = JObject::null();
+    }
+}
+
+/// 把 Java 的 `InputStream` 包成 Rust 的 [`Read`]。
+///
+/// # 为什么字段是 `GlobalRef` 而不是裸 `JObject`
+///
+/// 这里踩过一次：闭包里 `env.new_global_ref(&stream)` 得到 `global`，然后
+/// `JObject::from_raw(global.as_obj().as_raw())` 只存了裸指针 —— 闭包返回时
+/// `global` 被 Drop，全局引用被释放，指针立刻悬空。后续分配（这里是复用缓冲的
+/// byte[]）会占掉同一个槽位，于是 `read` 的接收者变成了 `[B`，报
+/// `NoSuchMethodError: [B.read([B)I`。
+///
+/// 症状之所以难查：它不崩溃，只是「方法找不到」，看起来像签名写错。
+/// 持有 `GlobalRef` 本身就没有这个问题 —— 生命周期由类型系统管。
+struct JavaReader {
+    env: *mut RawEnv,
+    input: GlobalRef,
+    /// 复用的 Java 数组：每页新建一块会让 GC 压力随页数线性增长。
+    buffer: Option<GlobalRef>,
+    /// 上面那块数组的长度。**必须跟着每次 `read` 的 `buf.len()` 走** ——
+    /// 这个 `Read` 会被不同大小的缓冲反复调（读签名 4 字节、读头 30 字节、读数据 64 KiB）。
+    /// 踩过一次：数组按第一次的 `want` 建大，后来读小 buf 时仍按老数组读回 ⇒ 越界 panic。
+    buffer_len: usize,
+}
+
+impl JavaReader {
+    fn env(&self) -> JNIEnv<'static> {
+        // SAFETY: 同模块文档。
+        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+    }
+}
+
+impl Read for JavaReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let want = buf.len().min(IO_BUFFER_BYTES);
+        if want == 0 {
+            return Ok(0);
+        }
+        let mut env = self.env();
+        let input = self.input.as_obj();
+
+        // 数组长度必须正好 `want`：不同调用方给的 buf 大小不同。
+        if self.buffer.is_none() || self.buffer_len != want {
+            let fresh = env
+                .new_byte_array(want as i32)
+                .map_err(|e| std::io::Error::other(format!("new_byte_array 失败：{e}")))?;
+            let global = env
+                .new_global_ref(&fresh)
+                .map_err(|e| std::io::Error::other(format!("new_global_ref 失败：{e}")))?;
+            self.buffer = Some(global);
+            self.buffer_len = want;
+        }
+        let arr_raw = self.buffer.as_ref().expect("刚赋值过").as_raw();
+        let arr = unsafe { JByteArray::from_raw(arr_raw) };
+
+        let n = env
+            .call_method(input, "read", SIG_READ, &[JValue::Object(&arr)])
+            .map_err(|e| std::io::Error::other(format!("InputStream.read 失败：{e}")))?
+            .i()
+            .map_err(|e| std::io::Error::other(format!("InputStream.read 返回值不是 int：{e}")))?;
+        if n <= 0 {
+            return Ok(0);
+        }
+        let mut signed = vec![0i8; n as usize];
+        env.get_byte_array_region(&arr, 0, &mut signed)
+            .map_err(|e| std::io::Error::other(format!("get_byte_array_region 失败：{e}")))?;
+        for (i, b) in signed.iter().enumerate() {
+            buf[i] = *b as u8;
+        }
+        Ok(n as usize)
+    }
+}
+
+// ============================ 工具函数 ============================
+
+fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    env.get_string(s).ok().map(|js| js.to_string_lossy().into_owned())
+}
+
+/// 把 `CoreError` 映射成 Java 异常。
+fn raise(env: &mut JNIEnv, err: &CoreError) {
+    let (class, msg) = match err {
+        CoreError::NotAZip { .. } => (NOT_A_ZIP, err.to_string()),
+        // 取消走 domain 的 `CancelledSignal`（`SafMetaUpdater` 单独 catch 它，走删临时包的分支）。
+        CoreError::Cancelled => ("com/cyanix/pixfold/domain/pack/CancelledSignal", err.to_string()),
+        CoreError::NonPositiveTime(_)
+        | CoreError::EmptyEntryName
+        | CoreError::DirectoryEntryName(_) => ("java/lang/IllegalArgumentException", err.to_string()),
+        _ => ("java/lang/IllegalStateException", err.to_string()),
+    };
+    let _ = env.throw_new(class, msg);
+}
+
+/// 从两个 `String[]` 组装页面计划。
+fn collect_pages(
+    env: &mut JNIEnv,
+    item_ids: &JObjectArray,
+    file_names: &JObjectArray,
+) -> Option<Vec<CbzPage>> {
+    let ids = env.get_array_length(item_ids).ok()?;
+    let names = env.get_array_length(file_names).ok()?;
+    if ids != names {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            format!("itemIds 与 fileNames 长度不一致：{ids} vs {names}"),
+        );
+        return None;
+    }
+    let mut out = Vec::with_capacity(ids as usize);
+    for i in 0..ids {
+        let id_obj = env.get_object_array_element(item_ids, i).ok()?;
+        let name_obj = env.get_object_array_element(file_names, i).ok()?;
+        let id: JString = id_obj.into();
+        let name: JString = name_obj.into();
+        out.push(CbzPage::new(
+            jstring_to_string(env, &id)?,
+            jstring_to_string(env, &name)?,
+        ));
+    }
+    Some(out)
+}
+
+// ============================ JNI 入口 ============================
+
+/// `PixFoldNative.writeCbz(...)`：流式写出一卷 CBZ。
+///
+/// 返回写出的图片条目数（不含 `ComicInfo.xml`）；失败返回 `-1` 并抛异常。
+///
+/// # 参数顺序必须与 Kotlin 侧 `external fun` 逐一对齐
+///
+/// JNI 不做类型检查 —— 错位不会报错，只会读到垃圾然后崩溃。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeCbz(
+    mut env: JNIEnv,
+    _class: JClass,
+    out: JObject,
+    comic_info_xml: JString,
+    item_ids: JObjectArray,
+    file_names: JObjectArray,
+    source: JObject,
+    time_millis: jlong,
+    utc_offset_seconds: jint,
+    progress: JObject,
+) -> jint {
+    let Some(xml) = jstring_to_string(&mut env, &comic_info_xml) else {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "comicInfoXml 不能为 null");
+        return -1;
+    };
+
+    let Some(pages) = collect_pages(&mut env, &item_ids, &file_names) else {
+        return -1;
+    };
+
+    let env_ptr = env.get_native_interface();
+
+    let Ok(out_ref) = env.new_global_ref(&out) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有输出流引用");
+        return -1;
+    };
+    let Ok(source_ref) = env.new_global_ref(&source) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有页来源引用");
+        return -1;
+    };
+    let Ok(progress_ref) = env.new_global_ref(&progress) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有进度回调引用");
+        return -1;
+    };
+
+    let page_count = pages.len();
+    let out_raw = unsafe { JObject::from_raw(out_ref.as_obj().as_raw()) };
+    let mut writer = JavaWriter { env: env_ptr, out: out_raw };
+
+    let mut opener = |item_id: &str| -> Option<Box<dyn Read + '_>> {
+        let mut env = unsafe { JNIEnv::from_raw(env_ptr) }.ok()?;
+        let key = env.new_string(item_id).ok()?;
+        let stream = env
+            .call_method(
+                source_ref.as_obj(),
+                "openFor",
+                SIG_OPEN_FOR,
+                &[JValue::Object(&key)],
+            )
+            .ok()?
+            .l()
+            .ok()?;
+        if stream.is_null() {
+            return None;
+        }
+        // 这里必须**把 `GlobalRef` 存进 `JavaReader`**，不能只存裸指针 —— 见该结构体的文档。
+        let global = env.new_global_ref(&stream).ok()?;
+        Some(Box::new(JavaReader {
+            env: env_ptr,
+            input: global,
+            buffer: None,
+            buffer_len: 0,
+        }) as Box<dyn Read + '_>)
+    };
+
+    // 注意：`write_cbz` 返回的写入器借用着 `writer`，所以这里**先**把结果转成
+    // 「成功/错误」两态再 drop —— 否则会撞上借用检查器。
+    let result: std::result::Result<&mut JavaWriter, CoreError> = write_cbz(
+        &mut writer,
+        &xml,
+        &pages,
+        &mut opener,
+        EntryTime {
+            millis: time_millis,
+            utc_offset_seconds,
+        },
+        SINGLE_PASS_LIMIT_BYTES,
+        |done, total| {
+            if let Ok(mut env) = unsafe { JNIEnv::from_raw(env_ptr) } {
+                let _ = env.call_method(
+                    progress_ref.as_obj(),
+                    "onPageWritten",
+                    SIG_ON_PAGE_WRITTEN,
+                    &[JValue::Int(done as i32), JValue::Int(total as i32)],
+                );
+            }
+        },
+    );
+
+    // `write_cbz` 把写入器还回来（「不关闭调用方的流」这条契约的形式）。
+    // 先把借用结束掉再判结果 —— 否则 drop 会撞上借用检查器。
+    let outcome = result.map(|_| ());
+    drop(writer);
+
+    match outcome {
+        Ok(()) => page_count as jint,
+        Err(e) => {
+            raise(&mut env, &e);
+            -1
+        }
+    }
+}
+
+// ============================ 元数据转写 ============================
+
+/// Kotlin 侧 `SpillSlot` 的三个回调方法签名。
+const SIG_SLOT_WRITE: &str = "([B)V";
+const SIG_SLOT_FINISH: &str = "()V";
+const SIG_SLOT_READ: &str = "([B)I";
+const SIG_SLOT_DISCARD: &str = "()V";
+
+/// 把 Kotlin 的 `SpillSlot` 包成 Rust 的 [`crate::spill::SpillSlot`]。
+///
+/// 这是「替掉 `domain/` 里唯一那处 `java.io.File`」的落点：领域层只说「给我一个能写、
+/// 能回读、能删的槽位」，具体是 `cacheDir` 下的临时文件还是别的东西，由 Kotlin 平台层决定。
+struct JavaSpillSlot {
+    env: *mut RawEnv,
+    slot: JObject<'static>,
+}
+
+impl JavaSpillSlot {
+    fn env(&self) -> JNIEnv<'static> {
+        // SAFETY: 同模块文档 —— 同一线程、同步执行。
+        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+    }
+}
+
+impl crate::spill::SpillSlot for JavaSpillSlot {
+    fn write(&mut self, bytes: &[u8]) -> crate::Result<()> {
+        let mut env = self.env();
+        let slot = unsafe { JObject::from_raw(self.slot.as_raw()) };
+        let arr = env
+            .new_byte_array(bytes.len() as i32)
+            .map_err(|e| CoreError::Io(format!("new_byte_array 失败：{e}")))?;
+        let signed: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
+        env.set_byte_array_region(&arr, 0, &signed)
+            .map_err(|e| CoreError::Io(format!("set_byte_array_region 失败：{e}")))?;
+        env.call_method(&slot, "write", SIG_SLOT_WRITE, &[JValue::Object(&arr)])
+            .map_err(|e| CoreError::Io(format!("SpillSlot.write 失败：{e}")))?;
+        Ok(())
+    }
+
+    fn finish_write(&mut self) -> crate::Result<()> {
+        let mut env = self.env();
+        let slot = unsafe { JObject::from_raw(self.slot.as_raw()) };
+        env.call_method(&slot, "finishWrite", SIG_SLOT_FINISH, &[])
+            .map_err(|e| CoreError::Io(format!("SpillSlot.finishWrite 失败：{e}")))?;
+        Ok(())
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> crate::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let mut env = self.env();
+        let slot = unsafe { JObject::from_raw(self.slot.as_raw()) };
+        let arr = env
+            .new_byte_array(buf.len() as i32)
+            .map_err(|e| CoreError::Io(format!("new_byte_array 失败：{e}")))?;
+        let n = env
+            .call_method(&slot, "read", SIG_SLOT_READ, &[JValue::Object(&arr)])
+            .map_err(|e| CoreError::Io(format!("SpillSlot.read 失败：{e}")))?
+            .i()
+            .map_err(|e| CoreError::Io(format!("SpillSlot.read 返回值不是 int：{e}")))?;
+        if n <= 0 {
+            return Ok(0);
+        }
+        let mut signed = vec![0i8; n as usize];
+        env.get_byte_array_region(&arr, 0, &mut signed)
+            .map_err(|e| CoreError::Io(format!("get_byte_array_region 失败：{e}")))?;
+        for (i, b) in signed.iter().enumerate() {
+            buf[i] = *b as u8;
+        }
+        Ok(n as usize)
+    }
+
+    fn discard(&mut self) {
+        // 失败路径上被调用：这里**不许**再抛异常，否则会把原始错误盖掉。
+        if self.slot.is_null() {
+            return;
+        }
+        if let Ok(mut env) = unsafe { JNIEnv::from_raw(self.env) } {
+            let slot = unsafe { JObject::from_raw(self.slot.as_raw()) };
+            let _ = env.call_method(&slot, "discard", SIG_SLOT_DISCARD, &[]);
+        }
+    }
+}
+
+/// Kotlin 的 `SpillStore`（造槽位的地方）。
+struct JavaSpillStore {
+    env: *mut RawEnv,
+    store: JObject<'static>,
+}
+
+impl crate::spill::SpillStore for JavaSpillStore {
+    fn create(&self) -> Option<Box<dyn crate::spill::SpillSlot + '_>> {
+        let mut env = unsafe { JNIEnv::from_raw(self.env) }.ok()?;
+        let created = env
+            .call_method(
+                &unsafe { JObject::from_raw(self.store.as_raw()) },
+                "create",
+                "()Lcom/cyanix/pixfold/domain/pack/SpillSlot;",
+                &[],
+            )
+            .ok()?
+            .l()
+            .ok()?;
+        if created.is_null() {
+            return None;
+        }
+        let global = env.new_global_ref(&created).ok()?;
+        Some(Box::new(JavaSpillSlot {
+            env: self.env,
+            slot: unsafe { JObject::from_raw(global.as_obj().as_raw()) },
+        }))
+    }
+}
+
+/// `PixFoldNative.rewriteCbz(...)`：把已有 CBZ 里的 `ComicInfo.xml` 换掉。
+///
+/// 返回写出的条目总数（含新的 ComicInfo.xml）；失败返回 `-1` 并抛异常。
+///
+/// `spillStore` 传 `null` 表示「我确认不会有需要落盘的条目」—— 遇到 DEFLATED 或
+/// 超限条目会**报错**而不是退化成爆内存。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewriteCbz(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JObject,
+    out: JObject,
+    comic_info_xml: JString,
+    time_millis: jlong,
+    utc_offset_seconds: jint,
+    inline_limit: jlong,
+    spill_store: JObject,
+    on_entry_written: JObject,
+    should_stop: JObject,
+) -> jint {
+    let Some(xml) = jstring_to_string(&mut env, &comic_info_xml) else {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "comicInfoXml 不能为 null");
+        return -1;
+    };
+
+    let env_ptr = env.get_native_interface();
+
+    let Ok(input_ref) = env.new_global_ref(&input) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有输入流引用");
+        return -1;
+    };
+    let Ok(out_ref) = env.new_global_ref(&out) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有输出流引用");
+        return -1;
+    };
+    let Ok(progress_ref) = env.new_global_ref(&on_entry_written) else {
+        let _ = env.throw_new("java/lang/IllegalStateException", "无法持有进度回调引用");
+        return -1;
+    };
+    let stop_ref = env.new_global_ref(&should_stop).ok();
+    let spill_ref = match env.new_global_ref(&spill_store) {
+        Ok(r) if !spill_store.is_null() => Some(r),
+        _ => None,
+    };
+
+    let out_raw = unsafe { JObject::from_raw(out_ref.as_obj().as_raw()) };
+    let mut writer = JavaWriter { env: env_ptr, out: out_raw };
+
+    let mut reader = JavaReader {
+        env: env_ptr,
+        // 直接把 `GlobalRef` 交给它 —— 见 `JavaReader` 文档里那个悬空指针的教训。
+        input: input_ref,
+        buffer: None,
+        buffer_len: 0,
+    };
+
+    let store = spill_ref.as_ref().map(|r| JavaSpillStore {
+        env: env_ptr,
+        store: unsafe { JObject::from_raw(r.as_obj().as_raw()) },
+    });
+
+    let options = crate::rewrite::RewriteOptions {
+        comic_info_xml: xml,
+        time: EntryTime {
+            millis: time_millis,
+            utc_offset_seconds,
+        },
+        inline_limit: inline_limit as u64,
+    };
+
+    let result = crate::rewrite::rewrite_cbz(
+        &mut reader,
+        &mut writer,
+        &options,
+        store.as_ref().map(|s| s as &dyn crate::spill::SpillStore),
+        |done, total| {
+            if let Ok(mut env) = unsafe { JNIEnv::from_raw(env_ptr) } {
+                let _ = env.call_method(
+                    progress_ref.as_obj(),
+                    "onEntryWritten",
+                    "(II)V",
+                    &[JValue::Int(done as i32), JValue::Int(total as i32)],
+                );
+            }
+        },
+        || {
+            let Some(stop) = stop_ref.as_ref() else {
+                return false;
+            };
+            let Ok(mut env) = (unsafe { JNIEnv::from_raw(env_ptr) }) else {
+                return false;
+            };
+            env.call_method(stop.as_obj(), "shouldStop", "()Z", &[])
+                .ok()
+                .and_then(|v| v.z().ok())
+                .unwrap_or(false)
+        },
+    );
+
+    let outcome = result.map(|(_, stats)| stats.written_entries);
+    drop(writer);
+
+    match outcome {
+        Ok(written) => written as jint,
+        Err(e) => {
+            raise(&mut env, &e);
+            -1
+        }
+    }
+}

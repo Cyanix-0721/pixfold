@@ -1,0 +1,242 @@
+package com.cyanix.pixfold.nativebridge
+
+import com.cyanix.pixfold.domain.pack.CbzPageEntry
+import com.cyanix.pixfold.domain.pack.KotlinCbzCodec
+import com.cyanix.pixfold.domain.pack.NotAZipException
+import com.cyanix.pixfold.domain.pack.SpillSlot
+import com.cyanix.pixfold.domain.pack.SpillStore
+import com.cyanix.pixfold.domain.pack.streamingPageByteSource
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/**
+ * **契约测试**：同一组断言，对 [KotlinCbzCodec] 与 [NativeCbzCodec] 各跑一遍。
+ *
+ * ## 为什么必须有这一层
+ *
+ * 迁移的验收判据是「现有 Kotlin 测试原样通过」。但那些测试默认跑的是 Kotlin 实现
+ * （`CbzCodecRegistry` 未注入时回退到 `KotlinCbzCodec`）—— 它们证明的是「Kotlin 实现没被改坏」，
+ * **不是**「Rust 实现和 Kotlin 实现等价」。
+ *
+ * 这里把两份实现放在同一组输入上：输出**逐字节**比较，异常类型也比。
+ * 逐字节比较之所以能成立：Rust 侧按 JDK 的 ZipOutputStream 布局复刻（见 `tests/golden.rs`）。
+ *
+ * ## 为什么跑在 app 模块而不是 domain
+ *
+ * `NativeCbzCodec` 在 app 模块（它依赖 JNI，属于平台层）。domain 是纯 JVM 模块，
+ * `AdapterBoundaryTest` 守着它不能引 Android/平台的东西。
+ *
+ * 这个测试不依赖 Robolectric：它只用 JDK 的 zip 类与两个实现。
+ */
+// Robolectric：**必须**与其它 Robolectric 测试共用一个沙箱 classloader。
+// 踩过：普通 JUnit 测试在 Gradle worker 的 classloader 里，而 `.dll` 已被 Robolectric
+// 的沙箱加载过 ⇒ `System.loadLibrary` 报「already loaded in another classloader」
+// ⇒ `PixFoldNative.isAvailable` 为 false ⇒ 全部用例挂。
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CbzCodecContractTest {
+
+    /** 每个用例都拿这两个实现跑同一份输入。 */
+    private val implementations: List<Pair<String, com.cyanix.pixfold.domain.pack.CbzCodec>> = listOf(
+        "kotlin" to KotlinCbzCodec,
+        "rust" to NativeCbzCodec,
+    )
+
+    // ---------------- 前置：Rust 库确实加载上了 ----------------
+
+    @Test
+    fun `the native library is loaded on this jvm host`() {
+        assertTrue(
+            PixFoldNative.isAvailable,
+            "JVM 单测宿主上应当能加载 host 版 pixfold_core.dll（java.library.path 由 Gradle 设）",
+        )
+    }
+
+    // ---------------- writeStreaming ----------------
+
+    private fun writeVia(
+        codec: com.cyanix.pixfold.domain.pack.CbzCodec,
+        xml: String,
+        pages: List<CbzPageEntry>,
+        payload: Map<String, ByteArray>,
+        time: Long = 1_700_000_000_000L,
+        onPage: (Int, Int) -> Unit = { _, _ -> },
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val source = streamingPageByteSource { id -> payload[id]?.inputStream() }
+        codec.writeStreaming(xml, pages, source, out, time, onPage)
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `writeStreaming output is byte identical between kotlin and rust`() {
+        val xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ComicInfo />\n"
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "002.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray(), "p2" to "BB".toByteArray())
+
+        val outputs = implementations.map { (name, codec) ->
+            name to writeVia(codec, xml, pages, payload)
+        }
+        assertContentEquals(
+            outputs[0].second,
+            outputs[1].second,
+            "Kotlin 与 Rust 的 writeStreaming 输出必须逐字节相同（差在哪条就说明哪条没对齐）",
+        )
+    }
+
+    @Test
+    fun `writeStreaming handles non ascii page names the same way`() {
+        val xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Title>进击的巨人</Title>\n"
+        val pages = listOf(CbzPageEntry("p1", "封面.jpg"))
+        val payload = mapOf("p1" to "x".toByteArray())
+        val outputs = implementations.map { (_, codec) -> writeVia(codec, xml, pages, payload) }
+        assertContentEquals(outputs[0], outputs[1])
+    }
+
+    @Test
+    fun `writeStreaming reports page progress identically`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "002.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray(), "p2" to "BB".toByteArray())
+        val seen = mutableListOf<List<Pair<Int, Int>>>()
+        for ((_, codec) in implementations) {
+            val list = mutableListOf<Pair<Int, Int>>()
+            writeVia(codec, "<ComicInfo />", pages, payload) { done, total -> list += done to total }
+            seen += list
+        }
+        assertEquals(seen[0], seen[1])
+        assertEquals(listOf(1 to 2, 2 to 2), seen[0])
+    }
+
+    @Test
+    fun `writeStreaming rejects a non positive timestamp with the same exception type`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray())
+        for ((name, codec) in implementations) {
+            assertFailsWith<IllegalArgumentException>("$name 应抛 IllegalArgumentException") {
+                writeVia(codec, "<ComicInfo />", pages, payload, time = 0)
+            }
+        }
+    }
+
+    @Test
+    fun `writeStreaming reports a missing page with the same exception type`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "002.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray()) // p2 缺
+        for ((name, codec) in implementations) {
+            assertFailsWith<IllegalStateException>("$name 应抛 IllegalStateException") {
+                writeVia(codec, "<ComicInfo />", pages, payload)
+            }
+        }
+    }
+
+    // ---------------- rewrite ----------------
+
+    private fun zipOf(vararg entries: Pair<String, ByteArray>, deflated: Set<String> = emptySet()): ByteArray {
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { zip ->
+            for ((name, data) in entries) {
+                if (name in deflated) {
+                    zip.setLevel(9)
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(data)
+                    zip.closeEntry()
+                } else {
+                    zip.setLevel(0)
+                    val e = ZipEntry(name)
+                    e.method = ZipEntry.STORED
+                    e.size = data.size.toLong()
+                    e.compressedSize = data.size.toLong()
+                    e.crc = java.util.zip.CRC32().apply { update(data) }.value
+                    zip.putNextEntry(e)
+                    zip.write(data)
+                    zip.closeEntry()
+                }
+            }
+        }
+        return bos.toByteArray()
+    }
+
+    private fun rewriteVia(
+        codec: com.cyanix.pixfold.domain.pack.CbzCodec,
+        input: ByteArray,
+        xml: String = "<ComicInfo />",
+        time: Long = 1_700_000_000_000L,
+        spill: SpillStore? = null,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        codec.rewrite(ByteArrayInputStream(input), out, xml, time, spill, { _, _ -> }, { false })
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `rewrite output is byte identical between kotlin and rust`() {
+        val src = zipOf(
+            "001.jpg" to "A".toByteArray(),
+            "ComicInfo.xml" to "<old/>".toByteArray(),
+            "002.jpg" to "BB".toByteArray(),
+        )
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src) }
+        assertContentEquals(outputs[0], outputs[1], "Kotlin 与 Rust 的 rewrite 输出必须逐字节相同")
+    }
+
+    @Test
+    fun `rewrite of a non zip throws NotAZipException from both implementations`() {
+        val garbage = "not a zip at all".toByteArray()
+        for ((name, codec) in implementations) {
+            assertFailsWith<NotAZipException>("$name 应抛 NotAZipException") {
+                rewriteVia(codec, garbage)
+            }
+        }
+    }
+
+    /** 测试用的内存 SpillStore。 */
+    private class MemorySpillStore : SpillStore {
+        override fun create(): SpillSlot = object : SpillSlot {
+            private var data = ByteArrayOutputStream()
+            private var readPos = 0
+            private var buf = ByteArray(0)
+            override fun write(bytes: ByteArray) { data.write(bytes) }
+            override fun finishWrite() { buf = data.toByteArray(); readPos = 0 }
+            override fun read(buffer: ByteArray): Int {
+                val n = minOf(buffer.size, buf.size - readPos)
+                if (n <= 0) return 0
+                System.arraycopy(buf, readPos, buffer, 0, n)
+                readPos += n
+                return n
+            }
+            override fun discard() { data = ByteArrayOutputStream(); readPos = 0; buf = ByteArray(0) }
+        }
+    }
+
+    @Test
+    fun `rewrite with a deflated entry produces byte identical output with a spill store`() {
+        val src = zipOf("001.jpg" to "DEFLATED-PAYLOAD".toByteArray(), deflated = setOf("001.jpg"))
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src, spill = MemorySpillStore()) }
+        assertContentEquals(outputs[0], outputs[1])
+    }
+
+    @Test
+    fun `rewrite reports progress identically`() {
+        val src = zipOf("001.jpg" to "A".toByteArray(), "002.jpg" to "BB".toByteArray())
+        val seen = mutableListOf<List<Int>>()
+        for ((_, codec) in implementations) {
+            val out = ByteArrayOutputStream()
+            val list = mutableListOf<Int>()
+            codec.rewrite(ByteArrayInputStream(src), out, "<ComicInfo />", 1_700_000_000_000L, null, { done, _ -> list += done }, { false })
+            seen += list
+        }
+        assertEquals(seen[0], seen[1])
+        assertEquals(listOf(1, 2, 3), seen[0])
+    }
+}

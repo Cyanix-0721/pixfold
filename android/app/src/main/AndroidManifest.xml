@@ -59,6 +59,7 @@
       图形为 M3E 现代双耳猫耳书（background/foreground/monochrome 三层纯矢量）。
     -->
     <application
+        android:name=".PixFoldApplication"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"

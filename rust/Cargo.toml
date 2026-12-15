@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["pixfold-core"]
+
+# Rust 侧只承载「IO + zip」这一层（见 docs/notes/rust-core-migration.md）。
+# 纯逻辑仍在 Kotlin/JVM —— 这里只有一个小 crate。
+
+# profile 必须写在 workspace 根（写在成员 crate 里会被忽略并告警）。
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -1,3 +1,14 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -74,6 +85,12 @@ android {
                 // 即**每个** Robolectric 用例都会撞上 ⇒ 不修则 616 个用例全红。
                 // 只给测试 JVM 开这个口子:不影响生产字节码,也不进 APK。
                 with(it) {
+                    // 让 JVM 单测能加载 host 版 Rust 库（JVM 单测 ⇒ 不能用 Android 的 .so）。
+                    // 路径由下面 cargoBuildHost 任务产出；缺失时那里会自己报错。
+                    systemProperty(
+                        "java.library.path",
+                        layout.buildDirectory.dir("rustHostLib").get().asFile.absolutePath,
+                    )
                     if (previewOutDir != null) {
                         systemProperty("pixfold.preview.outDir", previewOutDir)
                         outputs.upToDateWhen { false }
@@ -132,6 +149,193 @@ composeCompiler {
 roborazzi {
     // 必须用 layout.projectDirectory.dir(...) 而非 file(...)，满足 Gradle 9 配置缓存卫生约束（Roborazzi #968）。
     outputDir.set(layout.projectDirectory.dir("src/test/snapshots"))
+}
+
+
+/**
+ * 把 `rust/pixfold-core` 交叉编译成 Android 各 ABI 的 `.so`，并放到 `jniLibs` 里。
+ *
+ * ## 为什么是一个手写 Task 而不是 `cargo-ndk` 插件
+ *
+ * 本仓库的构建链已经有两个硬约束：Gradle 9 的配置缓存卫生（不能读 `System.getenv`、
+ * 不能在配置期做 IO），以及 Windows + Git Bash 的既有调用路径。`cargo-ndk` 是外部二进制，
+ * 版本与行为都不受这里控制；而这个任务要做的事只有三件：
+ *
+ * 1. 找出 NDK 的 clang wrapper；
+ * 2. 调 `cargo build --target <triple>`；
+ * 3. 把产物复制到 `jniLibs/<abi>/`。
+ *
+ * 三件都写得出来，就没有理由引一个额外的二进制依赖。
+ *
+ * ## 为什么产物写到 `build/` 而不是 `src/main/jniLibs`
+ *
+ * `src/main/jniLibs` 会被 git 跟踪（除非 ignore）。若把 `.so` 放进去，就会出
+ * 「改了 Rust 却忘了重编 → 测试全绿但跑的是旧 `.so`」这种最难发现的假绿。
+ * 放 `build/` 下、由 Gradle 每次按输入重建，是唯一不会骗人的做法。
+ *
+ * ## 输入输出声明
+ *
+ * `rustDir` 声明成 [InputDirectory] 后，改了 Rust 源码 Gradle 就会重跑这个任务；
+ * 没改则跳过。这比 `alwaysRun` 诚实，也比手工记得重编可靠。
+ */
+abstract class CargoNdkBuildTask : DefaultTask() {
+
+    /** Rust crate 根目录（含 `Cargo.toml`）。 */
+    @get:InputDirectory
+    abstract val rustDir: DirectoryProperty
+
+    /** NDK 根目录。 */
+    @get:InputDirectory
+    abstract val ndkDir: DirectoryProperty
+
+    /** 要构建的 target triple → ABI 目录名。 */
+    @get:Input
+    abstract val targets: org.gradle.api.provider.MapProperty<String, String>
+
+    /** `cargo` 可执行文件路径（Windows 上是 `cargo.exe`）。 */
+    @get:Input
+    abstract val cargoExecutable: org.gradle.api.provider.Property<String>
+
+    /** `rustup` 的 toolchain 名；空 = 用默认 toolchain。 */
+    @get:Input
+    @get:Optional
+    abstract val toolchain: org.gradle.api.provider.Property<String>
+
+    /** 是否构建 release。 */
+    @get:Input
+    abstract val release: org.gradle.api.provider.Property<Boolean>
+
+    /** 产物输出目录：`jniLibs/<abi>/libpixfold_core.so`。 */
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val ndk = ndkDir.get().asFile
+        val hostTag = hostPrebuiltTag()
+        val clangDir = File(ndk, "toolchains/llvm/prebuilt/$hostTag/bin")
+        if (!clangDir.isDirectory) {
+            throw GradleException(
+                "NDK 的 clang 目录不存在：$clangDir\n" +
+                    "请确认 ndkDir 指向完整的 NDK（含 toolchains/llvm/prebuilt/$hostTag）。",
+            )
+        }
+
+        val profileDir = if (release.get()) "release" else "debug"
+        val extraArgs = if (release.get()) listOf("--release") else emptyList()
+
+        targets.get().forEach { (triple, abi) ->
+            val clang = clangWrapperFor(clangDir, triple)
+            if (!clang.exists()) {
+                throw GradleException("找不到 $triple 的 clang wrapper：$clang")
+            }
+
+            val envTriple = triple.replace('-', '_')
+            logger.lifecycle("cargo build --target $triple（abi=$abi）")
+
+            execOps.exec {
+                workingDir = rustDir.get().asFile
+                executable = cargoExecutable.get()
+                args = buildList {
+                    add("build")
+                    addAll(extraArgs)
+                    add("--target")
+                    add(triple)
+                    add("--features")
+                    add("jni-bridge")
+                }
+                environment("CARGO_TARGET_${envTriple.uppercase()}_LINKER", clang.absolutePath)
+                environment("CC_$envTriple", clang.absolutePath)
+                environment("AR_$envTriple", File(clangDir, "llvm-ar.exe").absolutePath)
+            }
+
+            val built = File(
+                rustDir.get().asFile,
+                "target/$triple/$profileDir/libpixfold_core.so",
+            )
+            if (!built.exists()) {
+                throw GradleException("cargo 没有产出 $built")
+            }
+
+            val dest = File(outputDir.get().asFile, "$abi/libpixfold_core.so")
+            dest.parentFile.mkdirs()
+            built.copyTo(dest, overwrite = true)
+        }
+    }
+
+    /** NDK 的 prebuilt 目录名由宿主决定。 */
+    private fun hostPrebuiltTag(): String {
+        val os = System.getProperty("os.name").lowercase()
+        return when {
+            os.contains("win") -> "windows-x86_64"
+            os.contains("mac") -> "darwin-x86_64"
+            else -> "linux-x86_64"
+        }
+    }
+
+    /**
+     * 选 clang wrapper。
+     *
+     * 文件名形如 `aarch64-linux-android24-clang.cmd`（Windows）或 `aarch64-linux-android24-clang`。
+     * 24 = API 级别，与 `minSdk` 相关但**不必相等** —— NDK 只提供到某个 API 的 wrapper，
+     * 取第一个存在的即可。
+     */
+    private fun clangWrapperFor(clangDir: File, triple: String): File {
+        val suffix = if (System.getProperty("os.name").lowercase().contains("win")) ".cmd" else ""
+        for (api in listOf(24, 21)) {
+            val f = File(clangDir, "$triple$api-clang$suffix")
+            if (f.exists()) return f
+        }
+        throw GradleException("在 $clangDir 里找不到 $triple 的 clang wrapper")
+    }
+}
+
+// ==================== 接线 ====================
+
+val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
+    group = "rust"
+    description = "把 rust/pixfold-core 交叉编译成 Android 各 ABI 的 .so"
+    rustDir.set(rootProject.layout.projectDirectory.dir("../rust"))
+    ndkDir.set(
+        File(
+            providers.gradleProperty("pixfold.ndk").orNull
+                ?: "C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/28.2.13676358",
+        ),
+    )
+    cargoExecutable.set(
+        providers.gradleProperty("pixfold.cargo").orNull
+            ?: "C:/Users/Administrator/AppData/Local/mise/installs/rust/stable/cargo.exe",
+    )
+    toolchain.set(
+        providers.gradleProperty("pixfold.rustToolchain").orNull
+            ?: "stable-x86_64-pc-windows-gnu",
+    )
+    // 即使 debug 构建也用 release profile：Rust 的 debug 产物有 9 MB、且慢一个量级，
+    // 而这一层是纯 IO（没有要单步进去的 Rust 逻辑）。
+    release.set(true)
+    targets.set(
+        mapOf(
+            "aarch64-linux-android" to "arm64-v8a",
+            "x86_64-linux-android" to "x86_64",
+        ),
+    )
+    outputDir.set(layout.buildDirectory.dir("rustJniLibs"))
+}
+
+// 用 Variant API 的 `addGeneratedSourceDirectory` 而不是 `sourceSets.main.jniLibs.srcDir(...)`：
+// AGP 9 拒绝把 Provider 塞进 SourceSet API（它无法判断那个目录是只读产物还是可写源码），
+// 并且**只有这条路会自动带上任务依赖** —— srcDir 方案即使绕过报错，也不会让
+// `mergeDebugJniLibFolders` 依赖 `cargoBuildAndroid`，于是会打出没有 .so 的 APK。
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(
+            cargoBuildAndroid,
+            CargoNdkBuildTask::outputDir,
+        )
+    }
 }
 
 // 兼容带全局 mirrors.init.gradle 的构建环境：Gradle Plugin Portal（及其阿里云镜像 gradle-plugin）
@@ -193,3 +397,55 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.test.manifest)
 }
+// ==================== host 版 Rust 库（JVM 单测用） ====================
+//
+// JVM 单测跑在 Windows 的 JVM 上，要加载的是 x86_64-pc-windows-gnu 的 `pixfold_core.dll`
+// —— 与 Android 的 .so 同一个 crate、同一个 `jni-bridge` feature，只是目标三元组不同。
+//
+// 由此，**同一套契约测试能对两份实现都跑**：Kotlin 默认实现（`KotlinCbzCodec`）与
+// Rust 实现（`NativeCbzCodec`）。这是「等价」最直接的证据。
+/**
+ * 把 `rust/pixfold-core` 编译成宿主平台的动态库（给 JVM 单测加载）。
+ */
+abstract class CargoHostBuildTask : DefaultTask() {
+    @get:InputDirectory
+    abstract val rustDir: DirectoryProperty
+
+    @get:Input
+    abstract val cargoExecutable: org.gradle.api.provider.Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun build() {
+        // host 三元组固定为 windows-gnu：本仓库的构建宿主是 Windows + MinGW（无 MSVC）。
+        val triple = "x86_64-pc-windows-gnu"
+        execOps.exec {
+            workingDir = rustDir.get().asFile
+            executable = cargoExecutable.get()
+            args = listOf("build", "--release", "--target", triple, "--features", "jni-bridge")
+        }
+        val built = File(rustDir.get().asFile, "target/$triple/release/pixfold_core.dll")
+        if (!built.exists()) throw GradleException("cargo 没有产出 $built")
+        outputDir.get().asFile.mkdirs()
+        built.copyTo(File(outputDir.get().asFile, "pixfold_core.dll"), overwrite = true)
+    }
+}
+
+val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
+    group = "rust"
+    description = "把 rust/pixfold-core 编译成宿主动态库（JVM 单测加载）"
+    rustDir.set(rootProject.layout.projectDirectory.dir("../rust"))
+    cargoExecutable.set(
+        providers.gradleProperty("pixfold.cargo").orNull
+            ?: "C:/Users/Administrator/AppData/Local/mise/installs/rust/stable/cargo.exe",
+    )
+    outputDir.set(layout.buildDirectory.dir("rustHostLib"))
+}
+
+// JVM 单测要加载 host 库 ⇒ 必须先有产物。
+tasks.withType<Test>().configureEach { dependsOn(cargoBuildHost) }

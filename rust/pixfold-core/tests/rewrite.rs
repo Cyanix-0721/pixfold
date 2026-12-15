@@ -1,0 +1,351 @@
+//! 转写器的行为测试 —— 逐条对应 Kotlin 侧 `CbzMetaRewriterTest` 的断言。
+//!
+//! 断言同源，不另立标准。每条注明对应的 Kotlin 测试。
+
+use pixfold_core::{rewrite_cbz, EntryTime, MemorySpill, RewriteOptions};
+use std::io::Cursor;
+
+const TIME: EntryTime = EntryTime {
+    millis: 1_700_000_000_000,
+    utc_offset_seconds: 28_800,
+};
+
+/// 造一个 ZIP（全 STORED），供转写测试当输入。
+///
+/// 自己拼字节而不是引 crate：与 crate 零依赖约定一致，也让「输入是独立产生的」成立。
+fn zipped(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central: Vec<(Vec<u8>, u32, u32, u64)> = Vec::new();
+    for (name, data) in entries {
+        let offset = out.len() as u64;
+        let crc = pixfold_core::crc32::crc32(data);
+        let name_bytes = name.as_bytes();
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&10u16.to_le_bytes());
+        out.extend_from_slice(&0x0800u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(data);
+        central.push((name_bytes.to_vec(), crc, data.len() as u32, offset));
+    }
+    let cd_offset = out.len() as u64;
+    let mut cd_size = 0u64;
+    for (name, crc, size, offset) in &central {
+        let start = out.len();
+        out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        out.extend_from_slice(&10u16.to_le_bytes());
+        out.extend_from_slice(&10u16.to_le_bytes());
+        out.extend_from_slice(&0x0800u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(*offset as u32).to_le_bytes());
+        out.extend_from_slice(name);
+        cd_size += (out.len() - start) as u64;
+    }
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(central.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(cd_size as u32).to_le_bytes());
+    out.extend_from_slice(&(cd_offset as u32).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// 用**中央目录**读条目名 —— 与真实阅读器的读法一致。
+fn names(bytes: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos + 46 <= bytes.len() {
+        let sig = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap());
+        if sig != 0x0201_4b50 {
+            pos += 1;
+            continue;
+        }
+        let name_len = u16::from_le_bytes(bytes[pos + 28..pos + 30].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(bytes[pos + 30..pos + 32].try_into().unwrap()) as usize;
+        let comment_len = u16::from_le_bytes(bytes[pos + 32..pos + 34].try_into().unwrap()) as usize;
+        let start = pos + 46;
+        out.push(String::from_utf8_lossy(&bytes[start..start + name_len]).into_owned());
+        pos = start + name_len + extra_len + comment_len;
+    }
+    out
+}
+
+fn rewrite(input: &[u8], xml: &str, spill: Option<&dyn pixfold_core::SpillStore>) -> Vec<u8> {
+    let mut out = Vec::new();
+    rewrite_cbz(
+        Cursor::new(input.to_vec()),
+        &mut out,
+        &RewriteOptions::new(xml, TIME),
+        spill,
+        |_, _| {},
+        || false,
+    )
+    .unwrap();
+    out
+}
+
+// T1（对应 `an empty archive still yields exactly one ComicInfo`）
+#[test]
+fn an_empty_archive_still_yields_exactly_one_comic_info() {
+    let out = rewrite(&zipped(&[]), "<ComicInfo />", None);
+    assert_eq!(names(&out), vec!["ComicInfo.xml"]);
+}
+
+// T2（对应 `an old ComicInfo in the middle lands first and the rest keep order`）
+#[test]
+fn an_old_comic_info_in_the_middle_lands_first_and_the_rest_keep_order() {
+    let src = zipped(&[
+        ("001.jpg", b"A"),
+        ("002.jpg", b"B"),
+        ("ComicInfo.xml", b"<old/>"),
+        ("003.jpg", b"C"),
+    ]);
+    assert_eq!(
+        names(&rewrite(&src, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml", "001.jpg", "002.jpg", "003.jpg"]
+    );
+}
+
+// T3（对应 `two ComicInfo variants collapse into one`）
+#[test]
+fn two_comic_info_variants_collapse_into_one() {
+    let src = zipped(&[
+        ("ComicInfo.xml", b"<a/>"),
+        ("001.jpg", b"A"),
+        ("comicinfo.xml", b"<b/>"),
+    ]);
+    let out = names(&rewrite(&src, "<ComicInfo />", None));
+    assert_eq!(out.iter().filter(|n| n.eq_ignore_ascii_case("ComicInfo.xml")).count(), 1);
+    assert_eq!(out, vec!["ComicInfo.xml", "001.jpg"]);
+}
+
+// T5（对应 `every output entry is stored`）
+#[test]
+fn every_output_entry_is_stored() {
+    let src = zipped(&[("001.jpg", b"A"), ("002.jpg", b"BB")]);
+    let out = rewrite(&src, "<ComicInfo />", None);
+    let mut pos = 0usize;
+    while pos + 30 <= out.len() {
+        let sig = u32::from_le_bytes(out[pos..pos + 4].try_into().unwrap());
+        if sig != 0x0403_4b50 {
+            break;
+        }
+        let method = u16::from_le_bytes(out[pos + 8..pos + 10].try_into().unwrap());
+        let size = u32::from_le_bytes(out[pos + 18..pos + 22].try_into().unwrap()) as usize;
+        let name_len = u16::from_le_bytes(out[pos + 26..pos + 28].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(out[pos + 28..pos + 30].try_into().unwrap()) as usize;
+        let name = String::from_utf8_lossy(&out[pos + 30..pos + 30 + name_len]).into_owned();
+        assert_eq!(method, 0, "条目必须是 STORED：{name}");
+        pos += 30 + name_len + extra_len + size;
+    }
+}
+
+// T8（对应 `deflated input without a spill dir is rejected`）
+#[test]
+fn a_size_unknown_entry_without_a_spill_store_is_rejected() {
+    // 造一个带数据描述符（bit 3）的条目：头里的 size 是 0，真实大小在数据之后。
+    let mut src = Vec::new();
+    src.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    src.extend_from_slice(&20u16.to_le_bytes());
+    src.extend_from_slice(&0x0008u16.to_le_bytes());
+    src.extend_from_slice(&8u16.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&3u16.to_le_bytes());
+    src.extend_from_slice(&0u16.to_le_bytes());
+    src.extend_from_slice(b"a.b");
+    src.extend_from_slice(b"xyz");
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| {},
+        || false,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("大小未知"), "应报大小未知，实际：{err}");
+}
+
+// T8b（对应 `a file that is not a zip is rejected instead of being silently emptied`）
+#[test]
+fn a_file_that_is_not_a_zip_is_rejected_before_writing_anything() {
+    // 真机缺陷（2026-10-27）：非 ZIP 输入被当成「空包」转写，产出只剩 ComicInfo 的包
+    // 并报成功，用户原来的内容静默消失。
+    let mut out = Vec::new();
+    let err = rewrite_cbz(
+        Cursor::new(b"not a zip at all".to_vec()),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| {},
+        || false,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("不是 ZIP"), "应报不是 ZIP，实际：{err}");
+    assert!(out.is_empty(), "拒绝时必须一个字节都不写");
+}
+
+// T8c（对应 `an empty file is rejected as not a zip`）
+#[test]
+fn an_empty_file_is_rejected_as_not_a_zip() {
+    let mut out = Vec::new();
+    let err = rewrite_cbz(
+        Cursor::new(Vec::new()),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| {},
+        || false,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("不是 ZIP"));
+    assert!(out.is_empty());
+}
+
+// T8d（对应 `a file with a zip-like but broken header is rejected too`）
+#[test]
+fn a_zip_like_but_broken_header_is_rejected_too() {
+    let mut fake = vec![0x50, 0x4B, 0x09, 0x09];
+    fake.extend_from_slice(&[0u8; 32]);
+    let err = rewrite_cbz(
+        Cursor::new(fake),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| {},
+        || false,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("不是 ZIP"));
+}
+
+// T9（对应 `page entry names are preserved verbatim, never renumbered`）
+#[test]
+fn page_entry_names_are_preserved_verbatim() {
+    let src = zipped(&[("007.jpg", b"A"), ("cover.png", b"C")]);
+    assert_eq!(
+        names(&rewrite(&src, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml", "007.jpg", "cover.png"]
+    );
+}
+
+// T10（对应 `directory entries are dropped from the rewritten archive`）
+#[test]
+fn directory_entries_are_dropped() {
+    let src = zipped(&[("pages/", b""), ("pages/001.jpg", b"A")]);
+    assert_eq!(
+        names(&rewrite(&src, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml", "pages/001.jpg"]
+    );
+}
+
+// T11（对应 `progress advances once per written entry`）
+#[test]
+fn progress_advances_once_per_written_entry() {
+    let src = zipped(&[("001.jpg", b"A"), ("002.jpg", b"B")]);
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    rewrite_cbz(
+        Cursor::new(src),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |done, _total| seen.push(done),
+        || false,
+    )
+    .unwrap();
+    assert_eq!(seen, vec![1, 2, 3]);
+}
+
+// T13（对应 `large stored entry with known size and crc streams directly without spill`）
+#[test]
+fn a_large_stored_entry_streams_directly_without_a_spill_store() {
+    // spill = None：若没走 STORED 直通，超过 8 MiB 会直接报错。
+    let payload: Vec<u8> = (0..(pixfold_core::rewrite::INLINE_LIMIT_BYTES as usize + 4096))
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let src = zipped(&[("001.jpg", &payload), ("ComicInfo.xml", b"<old/>")]);
+    let out = rewrite(&src, "<ComicInfo />", None);
+    assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
+}
+
+// T14（对应 `large deflated entry still spills to disk and rewrites as stored`）
+#[test]
+fn a_large_entry_beyond_the_inline_limit_spills_and_round_trips() {
+    // 真的做一份 DEFLATED 的条目（带数据描述符 ⇒ 头里 size 未知），压缩后仍 > 8 MiB。
+    // 之前这里塞的是原样字节（只为模拟「大小未知」）—— 加了 inflate 之后那样就不合法了。
+    use std::io::Write as _;
+    let payload: Vec<u8> = (0..(pixfold_core::rewrite::INLINE_LIMIT_BYTES as usize + 4096))
+        .map(|i| ((i / 256) % 13) as u8)
+        .collect();
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(&payload).unwrap();
+    let compressed = enc.finish().unwrap();
+
+    let mut src = Vec::new();
+    src.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    src.extend_from_slice(&20u16.to_le_bytes());
+    src.extend_from_slice(&0x0008u16.to_le_bytes());
+    src.extend_from_slice(&8u16.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&7u16.to_le_bytes());
+    src.extend_from_slice(&0u16.to_le_bytes());
+    src.extend_from_slice(b"001.jpg");
+    src.extend_from_slice(&compressed);
+    // 数据描述符
+    src.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    src.extend_from_slice(&pixfold_core::crc32::crc32(&payload).to_le_bytes());
+    src.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    src.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+
+    let spill = MemorySpill;
+    let out = rewrite(&src, "<ComicInfo />", Some(&spill));
+    assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
+}
+
+// T12（对应 `neither the input nor the output stream is closed`）
+#[test]
+fn the_written_bytes_are_returned_to_the_caller() {
+    // Rust 的 `Write` 没有 `close`，「不关闭调用方的流」是类型层面天然成立的。
+    // 这里改为断言「写完的写入器能被拿回来继续用」—— 同一个契约的可观测形式。
+    let src = zipped(&[("001.jpg", b"A")]);
+    let mut out = Vec::new();
+    let (returned, stats) = rewrite_cbz(
+        Cursor::new(src),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| {},
+        || false,
+    )
+    .unwrap();
+    assert_eq!(stats.written_entries, 2);
+    // 写完还能继续往同一个流里追加（与 Kotlin `a finished stream is still usable` 同义）。
+    use std::io::Write;
+    returned.write_all(b"TRAILER").unwrap();
+    assert!(out.ends_with(b"TRAILER"));
+}

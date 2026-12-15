@@ -95,11 +95,11 @@ class CbzMetaRewriterTest {
     private fun rewrite(
         input: ByteArray,
         xml: String = this.xml,
-        spillDir: File? = null,
+        spillStore: SpillStore? = null,
         onEntryWritten: (Int, Int) -> Unit = { _, _ -> },
     ): ByteArray {
         val out = ByteArrayOutputStream()
-        CbzMetaRewriter.rewrite(input.inputStream(), out, xml, time, spillDir, onEntryWritten)
+        CbzMetaRewriter.rewrite(input.inputStream(), out, xml, time, spillStore, onEntryWritten)
         return out.toByteArray()
     }
 
@@ -179,7 +179,7 @@ class CbzMetaRewriterTest {
     fun `deflated input entries become stored with identical bytes`() {
         val payload = bytes("DEFLATED-PAYLOAD")
         val src = zipped("001.jpg" to payload, deflated = setOf("001.jpg"))
-        ZipFile(fileOf(rewrite(src, spillDir = spill()))).use { zip ->
+        ZipFile(fileOf(rewrite(src, spillStore = TempFileSpillStore(spill())))).use { zip ->
             val e = zip.getEntry("001.jpg")!!
             assertEquals(ZipEntry.STORED, e.method)
             assertContentEquals(payload, zip.getInputStream(e).readBytes())
@@ -190,7 +190,7 @@ class CbzMetaRewriterTest {
     @Test
     fun `deflated input without a spill dir is rejected`() {
         val src = zipped("001.jpg" to bytes("P"), deflated = setOf("001.jpg"))
-        assertFailsWith<IllegalStateException> { rewrite(src, spillDir = null) }
+        assertFailsWith<IllegalStateException> { rewrite(src, spillStore = null) }
     }
 
     // T8b
@@ -206,7 +206,7 @@ class CbzMetaRewriterTest {
                 out = out,
                 comicInfoXml = xml,
                 timeMillis = time,
-                spillDir = null,
+                spillStore = null,
             )
         }
         assertEquals(0, out.size(), "拒绝时必须一个字节都不写，否则临时包里会留下半成品")
@@ -292,7 +292,7 @@ class CbzMetaRewriterTest {
         assertTrue(!out.closed, "输出流归调用方，重写器不得关闭它")
     }
 
-    // T13: P1 #5 STORED 直通透传（超过 INLINE_LIMIT_BYTES 也不落盘、不依赖 spillDir）
+    // T13: P1 #5 STORED 直通透传（超过 INLINE_LIMIT_BYTES 也不落盘、不依赖 spillStore）
     @Test
     fun `large stored entry with known size and crc streams directly without spill`() {
         val largeSize = (CbzMetaRewriter.INLINE_LIMIT_BYTES + 4096L).toInt()
@@ -302,7 +302,7 @@ class CbzMetaRewriterTest {
             "ComicInfo.xml" to bytes("<old/>"),
         )
 
-        // spillDir = null：若没有走 STORED 直通流式透传，超过 8 MiB 会直接抛 IllegalStateException。
+        // spillStore = null：若没有走 STORED 直通流式透传，超过 8 MiB 会直接抛 IllegalStateException。
         val outFile = File(spill(), "direct-stored.cbz")
         val written = outFile.outputStream().use { fos ->
             CbzMetaRewriter.rewrite(
@@ -310,7 +310,7 @@ class CbzMetaRewriterTest {
                 out = fos,
                 comicInfoXml = xml,
                 timeMillis = time,
-                spillDir = null,
+                spillStore = null,
             )
         }
 
@@ -346,7 +346,7 @@ class CbzMetaRewriterTest {
                 out = fos,
                 comicInfoXml = xml,
                 timeMillis = time,
-                spillDir = spillOnly,
+                spillStore = TempFileSpillStore(spillOnly),
             )
         }
 

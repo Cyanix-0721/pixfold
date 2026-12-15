@@ -464,6 +464,9 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 > 范围**严格限定**在 `domain/pack` 的 zip 读写与那处 `java.io.File`（详见 [`docs/notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](../notes/2026-12-15-handoff-rust-core-and-ui-redesign.md) §3.2）；排序 / 命名 / ComicInfo / 计划 / 报告等纯逻辑**保持 Kotlin**，因为跨端可编译、Rust 化收益低。
 > 由此产生的两条附带结论：① **不考虑 iOS**（现阶段），但抽象时为其留余地；② **不用 Compose Desktop** —— 桌面若真做 GUI 倾向 Tauri，不复用 Android UI 代码；桌面优先只做 CLI + MCP（MCP 不含移动端）。
 > 上述属「零三方依赖」约定的破例，须在实施时写明理由。
+>
+> **2026-12-16 落地**：`rust/pixfold-core`（零依赖手写 ZIP 写入/转写/CRC32）+ `CbzCodec` 端口（默认 Kotlin，app 注入 Rust）+ `SpillStore` 端口（替掉 `domain` 里唯一那处 `java.io.File`）+ JNI 桥（`app/.../nativebridge/`）。
+> Rust crate 只引 2 个第三方依赖：`jni`（JNI 绑定）与 `flate2`（DEFLATE 解压，rust_backend）。理由与踩坑见 [`docs/notes/rust-core-migration.md`](../notes/rust-core-migration.md)。
 
 #### 历史归档:2026-09-08 决策依据
 

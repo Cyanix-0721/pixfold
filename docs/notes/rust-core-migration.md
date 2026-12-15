@@ -1,0 +1,131 @@
+# Rust 核心迁移（IO + zip）实施笔记
+
+> **性质**：实施笔记（非产品权威）。写于 2026-12-16。
+> 上游：[`docs/notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](2026-12-15-handoff-rust-core-and-ui-redesign.md) §三（已勘明的范围）。
+> 决策：HANDBOOK §8.1「2026-12-15 补充裁决（Rust 只做 IO + zip）」。
+
+## 1. 做了什么
+
+把 `domain/pack` 的 **zip 读写** 与 **那一处 `java.io.File`** 迁到了 Rust；
+纯逻辑（排序 / 命名 / ComicInfo / 计划 / 报告）**一行动没动**。
+
+| 文件 | 之前 | 之后 |
+|---|---|---|
+| `domain/pack/CbzWriter.kt` | Java `ZipOutputStream` 实现（257 行） | 保留为 **参考实现**，由 `CbzCodec` 端口注入切换 |
+| `domain/pack/CbzMetaRewriter.kt` | Java `ZipInputStream` + `java.io.File` | 同上；`java.io.File` 已删，改 `SpillStore` 端口 |
+| `domain/pack/CbzMetaUpdate.kt` | `CbzMetaUpdater` 接口 | 未改（纯逻辑） |
+| `rust/pixfold-core/**` | 无 | **新增**：ZIP 写入 / 转写 / CRC32 / spill 端口 / JNI 桥 |
+
+### 边界（谁管什么）
+
+```
+Kotlin (domain)                       Rust (pixfold-core)
+   CbzWritePlan / renumberPages         zip 结构·字节布局
+   ComicInfo.build                      STORED 写入 / 转写
+   writeCbz 的探测与全有或全无            CRC32 / DOS 时间 / 中央目录 / EOCD
+   CbzCodec 端口 ←─────────────────────  pixfold_core::write_cbz / rewrite_cbz
+        │
+        ├─ KotlinCbzCodec（默认，JVM 单测）
+        └─ NativeCbzCodec（app 注入）── JNI ──► Rust
+```
+
+- 领域契约（ComicInfo 恒第 0 条、全 STORED、全有或全无、页序不变）**仍在 Kotlin 判定**。
+- Rust 只回「给定条目、给定顺序、给定时间戳，写出去」。
+- 新增端口 `CbzCodec`（`domain/pack/CbzCodec.kt`）：`CbzCodecRegistry.codec` 默认 `KotlinCbzCodec`，
+  app 的 `PixFoldApplication.onCreate` 调 `NativeCbzCodec.installIfAvailable()` 换 Rust。
+- 新增端口 `SpillStore` / `SpillSlot`：替掉 `CbzMetaRewriter` 的 `java.io.File spillDir`。
+  生产实现 `app/.../nativebridge/FileSpillStore.kt`（`cacheDir`），测试实现 `TempFileSpillStore.kt`。
+
+## 2. 证据（为什么说「等价」）
+
+| 证据 | 结果 |
+|---|---|
+| **跨语言 golden**（`rust/pixfold-core/tests/golden.rs`，6 组由 JDK 17 `ZipOutputStream` 生成的字节向量） | Rust 输出与 JDK **逐字节一致** |
+| **契约测试**（`app/src/test/.../CbzCodecContractTest.kt`，10 条） | `KotlinCbzCodec` 与 `NativeCbzCodec` 输出**逐字节一致**、异常类型一致、进度一致 |
+| **Rust 自带测试**（`tests/writer.rs` 12 条 + `tests/rewrite.rs` 14 条 + 2 条 zip 单测 = 30 条） | 全绿（逐条对应 Kotlin `CbzWriterTest` / `CbzStreamingTest` / `CbzMetaRewriterTest` 的断言） |
+| **既有 Kotlin 测试原样通过** | 四道闸门：app **1203** + domain **995** = 2198 条，0 失败；`gate-last.rc = 0` |
+| **变异** | flags 位错一个 bit、`version made by` 改 20、DOS 时间忽略时区 → golden 立刻红 |
+| **JNI 全链路** | JVM 调 Rust 写 CBZ，产物与 JDK `ZipOutputStream` 逐字节相同（`BYTE-IDENTICAL = true`） |
+
+### 三条最容易被写错、且被实测钉死的字节布局
+
+1. **通用标志位 = `0x0800`**（只有 bit 11 UTF-8）——**不是** `0x0808`。
+   JDK 对「已知 size/crc 的 STORED」不写数据描述符（bit 3 不置）。
+2. **`version needed` = `version made by` = 10**（不是 20）。
+3. **DOS 时间按本地时区换算** —— ZIP 的时间字段没有时区。Rust 侧收 `EntryTime { millis, utc_offset_seconds }`，
+   偏移由 Kotlin 的 `TimeZone.getDefault().getOffset(t)/1000` 传（`utcOffsetSecondsAt`）。
+   传 0 会让产物与 Kotlin 版差 8 小时（东八区），对拍立刻红。
+
+## 3. 工具链（从零搭，交接文档说的那个坑）
+
+| 项 | 值 |
+|---|---|
+| Rust | mise `rust@stable`（1.100.1）+ 追加 toolchain `stable-x86_64-pc-windows-gnu` |
+| host 链接器 | scoop `mingw-winlibs-ucrt` 16.2.0（**本机没有 MSVC**） |
+| Android target | `aarch64-linux-android`、`x86_64-linux-android` |
+| NDK | `C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/28.2.13676358`（r28c，手动解压装的） |
+| 构建入口 | Gradle 任务 `cargoBuildAndroid` / `cargoBuildHost`（`android/app/build.gradle.kts` 末尾） |
+| 产物 | `app/build/rustJniLibs/<abi>/libpixfold_core.so`（经 Variant API `addGeneratedSourceDirectory` 进 jniLibs） |
+| JVM 单测 | `app/build/rustHostLib/pixfold_core.dll`（java.library.path 由 `testOptions.unitTests.all` 设） |
+
+### 踩过的坑（按发生顺序，都有实测）
+
+1. **mise 的 rustup 默认 msvc host 要 VS 的 `link.exe`** —— 本机只有 VS Installer 没有 C++ 工具。
+   换 `stable-x86_64-pc-windows-gnu` + scoop mingw；`RUSTUP_HOME` 其实是 `~/.rustup`（mise 会注入
+   `RUSTUP_TOOLCHAIN`，要 `rustup run <toolchain>` 绕）。
+2. **proc-macro 构建脚本强制走 host 链接器** —— 只设 `--target` 不够，要换 host toolchain 本身。
+3. `sdkmanager --install ndk;<ver>` 的 `;` 被 .bat 吃掉；新 `android sdk install ndk@<ver>` 报 `No url`。
+   → 直接下 `android-ndk-r28c-windows.zip` 解压到 `Sdk/ndk/28.2.13676358`。（`aria2c` 还因 `Downloads` 目录不存在空转）
+4. **`jni` crate 0.22 的 API 是 `EnvUnowned` + `with_env` 闭包**，与「在 `Read`/`Write` 实现里反复取 env」
+   的需求不匹配 → 锁 `0.21`。
+5. **`GlobalRef` 被 Drop 后裸指针悬空** —— 症状是 `NoSuchMethodError: [B.read([B)I`（不崩溃、只是「方法找不到」，
+   极易误判成签名写错）。修法：`JavaReader` 直接持有 `GlobalRef`。
+6. **`JavaReader` 复用的 byte[] 长度不能看第一次** —— `read` 的 `buf.len()` 会变（4 / 30 / 64KiB），
+   数组按第一次建大、后读小 buf 会越界 panic。加 `buffer_len` 跟踪。
+7. **`CancelledSignal` 必须有无参构造之外的 `(String)` 构造** —— JNI `ThrowNew` 只认 `(String)`。
+8. **`System.loadLibrary` 的 classloader 限制** —— Robolectric 沙箱先加载后，普通 JUnit 的 classloader 再加载
+   会报「already loaded in another classloader」。契约测试因此也要 `@RunWith(RobolectricTestRunner)` + `@Config(sdk=[36])`。
+9. **`apply(from=...)` 的脚本拿不到 AGP 的 `android {}` 访问器**、跨脚本也引用不到脚本里定义的 task 类；
+   → Rust 构建全部放进 `app/build.gradle.kts`。
+10. **AGP 9 不接受 Provider 进 `sourceSets.main.jniLibs.srcDir(...)`** → 用 `androidComponents.onVariants { variant.sources.jniLibs?.addGeneratedSourceDirectory(...) }`（这条路才会自动带 task 依赖）。
+11. **Rust 最初没做 inflate**（转写 DEFLATED 条目要解压）→ 契约测试抓出来（243 vs 336 字节）→ 加 `flate2`（rust_backend）+ `BufRead for BufReader` + `skip_data_descriptor`。
+
+## 4. 依赖（破例记录）
+
+HANDBOOK §8.1「零三方依赖」是刻意约定；Rust 化是明确破例。破例的理由与最小化：
+
+- **Rust crate 依赖只有 2 个**：`jni`（0.21，JNI 绑定；手写 JNI 函数表错一个槽位就随机崩溃）、
+  `flate2`（1.x，`rust_backend` 纯 Rust；DEFLATE 解压）。其余（CRC32、ZIP 结构、DOS 时间）全手写，零依赖。
+- **Kotlin 侧没有新增依赖**：JNI 调用是 `external fun`；`domain` 仍然零 Android 依赖（`AdapterBoundaryTest` 5/5 绿）。
+- 断网也能编：`Cargo.toml` 无 git 依赖。
+
+## 5. 怎么跑
+
+```
+# 四道闸门（含 Rust 交叉编译 + host 编译）
+bash android/gate.sh
+
+# 只跑 Rust 的测试（不需要 Android 工具链）
+cd rust && cargo test --target x86_64-pc-windows-gnu
+
+# 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 有 InputDirectory 依赖，会自己重跑）
+```
+
+## 6. 本轮**没做**的（诚实登记）
+
+- **真机核对**：未做（需用户逐次授权）。四道闸门绿 + 契约测试绿**不等于**真机通过。
+- **桌面 CLI 复用**：本轮只在 `rust/pixfold-core/examples/desktop_cli.rs` 留了一个可编译入口
+  （`cargo run --example desktop_cli -- <cbz> <xml> <out>`），未做正式 CLI。
+- **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 > 65535 或
+  cd size/offset ≥ 4 GiB → Zip64 EOCD + locator）。65536 条目的用例已被 JDK `ZipFile` 读回
+  （`entries=65537`）。**「单条目 ≥ 4 GiB」那条分支没跑过真数据**（造 4 GiB 太贵）——只有代码推演。
+- **`setUseZip64` 的接线**：Kotlin 侧本来也没接（`Zip64Assessment` 有判定、无接线），本轮未改变。
+- **UI 重构**：另一件事（交接文档 §四），本轮没动。
+
+## 7. 待办 / 风险
+
+1. **单条目 ≥ 4 GiB 的 Zip64 分支没跑过真数据** —— 条目数那条已用 65536 条 JDK 读回验证；
+   大小那条只有代码推演（要造 4 GiB 的真数据太贵）。4.73 GiB 历史包靠的正是这条，**真机须验**。
+2. 真机：授权后装 APK，跑一次正常打包（小包）确认 `PixFoldNative.isAvailable == true`、
+   产物能被阅读器打开；再跑一次大包确认 Zip64 的缺口。
+3. `CbzCodecRegistry` 是全局可变点（`@Volatile var`）—— app 启动装一次、测试 `resetToDefault()`。
