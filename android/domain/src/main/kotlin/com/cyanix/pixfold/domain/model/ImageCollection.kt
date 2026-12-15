@@ -34,7 +34,18 @@ data class ImageCollection(
     val seriesKey: String = "",
     /** 系列显示名 = 父目录名;空串 = 无系列(UI 用集合名)。 */
     val seriesName: String = "",
+    /**
+     * 非空 ⇒ 这个「集合」其实是一个**已打包的 CBZ 卷**（2026-12-16）：一个 .cbz 文件 = 一卷。
+     *
+     * 真实素材的另一种常见形态是 `<系列>/<单本>.cbz`（文件夹里直接放 cbz、无嵌套）。
+     * 这种「集合」的 [images] 为空（没有可排序的散图），只走「更新元数据」，不参与
+     * 「整理图片」与「打包」。
+     */
+    val packedCbz: SourceItem? = null,
 ) {
+    /** 是不是已打包的 CBZ 卷。 */
+    val isPackedCbz: Boolean get() = packedCbz != null
+
     /**
      * [name] 推导出的展示形态。
      *

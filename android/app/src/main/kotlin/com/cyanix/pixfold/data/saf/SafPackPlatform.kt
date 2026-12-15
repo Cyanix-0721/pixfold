@@ -10,16 +10,21 @@ import androidx.core.net.toUri
 import com.cyanix.pixfold.domain.comic.ComicInfoData
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
+import com.cyanix.pixfold.domain.comic.PackedPageCountProbe
 import com.cyanix.pixfold.domain.comic.PageBytes
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
+import com.cyanix.pixfold.domain.comic.applyPackedPageCounts
 import com.cyanix.pixfold.domain.comic.comicInfoOfEntry
 import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.pack.CbzOutputSink
 import com.cyanix.pixfold.domain.plan.VolumePackPlan
 import java.io.BufferedInputStream
+import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.zip.ZipInputStream
 
 /**
@@ -328,7 +333,9 @@ class SafVolumeProbeSession internal constructor(
     private val buildDocumentUri: (docId: String) -> Uri,
     private val readComicInfoFromUri: (Uri) -> ComicInfoData?,
     private val dirOfVolume: (ComicVolume) -> String,
-) : OutputExistsProbe, ExistingComicInfoProbe {
+    /** 读「已打包 CBZ 的图片张数」（2026-12-16）；默认 null = 不探。 */
+    private val readPageCountFromUri: (Uri) -> Int? = { null },
+) : OutputExistsProbe, ExistingComicInfoProbe, PackedPageCountProbe {
 
     constructor(
         context: Context,
@@ -348,6 +355,9 @@ class SafVolumeProbeSession internal constructor(
             readComicInfoFromSafUri(context.applicationContext.contentResolver, cbzUri)
         },
         dirOfVolume = dirOfVolume,
+        readPageCountFromUri = { cbzUri ->
+            readPackedPageCountFromSafUri(context.applicationContext.contentResolver, cbzUri)
+        },
     )
 
     private data class DirSnapshot(
@@ -371,11 +381,20 @@ class SafVolumeProbeSession internal constructor(
         return readComicInfoFromUri(cbzUri)
     }
 
-    /** 单趟批量探测：先标 `outputExists`，再复命中目录缓存读取已有 CBZ 里的 `ComicInfo.xml`。 */
+    /** 已打包 CBZ 的图片张数（读中央目录，不解压）；读不到返回 null。 */
+    override fun pageCountOf(volume: ComicVolume): Int? {
+        val cbzUri = findExistingCbzUri(volume) ?: return null
+        return readPageCountFromUri(cbzUri)
+    }
+
+    /** 单趟批量探测：先标 `outputExists`，再复命中目录缓存读取已有 CBZ 里的 `ComicInfo.xml`，最后补已打包卷的页数。 */
     fun probe(volumes: List<ComicVolume>): List<ComicVolume> =
-        applyExistingComicInfo(
-            volumes = markOutputExists(volumes, this),
-            probe = this,
+        applyPackedPageCounts(
+            applyExistingComicInfo(
+                volumes = markOutputExists(volumes, this),
+                probe = this,
+            ),
+            this,
         )
 
     private fun childrenOf(parentDocId: String): DirSnapshot? {
@@ -442,6 +461,104 @@ internal fun readComicInfoFromSafUri(resolver: ContentResolver, cbzUri: Uri): Co
     null
 }
 
+/**
+ * 读「已打包 CBZ 的图片张数」—— [PackedPageCountProbe] 的 SAF 实现（2026-12-16）。
+ *
+ * 只读 zip 的**中央目录**：seek 到文件尾找 EOCD → 按 cdOffset 读中央目录。
+ * 不解压整包 —— 4.7 GiB 的包也是毫秒级。
+ *
+ * 计数口径：中央目录里「不是目录（名字不以 / 结尾）且不是 ComicInfo.xml」的条目数。
+ * 读不到 / 不是 zip ⇒ null（调用方保持「未探到」）。
+ */
+internal fun readPackedPageCountFromSafUri(resolver: ContentResolver, cbzUri: Uri): Int? = try {
+    resolver.openFileDescriptor(cbzUri, "r")?.use { pfd ->
+        val size = pfd.statSize
+        if (size <= 0) null
+        else FileInputStream(pfd.fileDescriptor).channel.use { ch -> countCbzImageEntries(ch, size) }
+    }
+} catch (e: Exception) {
+    Log.w(COMIC_INFO_TAG, "读 CBZ 中央目录失败，按未知处理: $cbzUri", e)
+    null
+}
+
+/** 中央目录里数「图片条目」数（= 张数）。只认中央目录，不解压。 */
+internal fun countCbzImageEntries(ch: FileChannel, fileSize: Long): Int? {
+    // EOCD 在文件最后至多 65557 字节（22 + 65535 注释）；往前再留 76 字节给 zip64。
+    val tailLen = minOf(fileSize, (65557 + 76).toLong()).toInt()
+    val tail = ByteArray(tailLen)
+    readFully(ch, fileSize - tailLen, tail)
+    var eocd = -1
+    for (i in tailLen - 22 downTo 0) {
+        if (le32(tail, i) == 0x06054b50) { eocd = i; break }
+    }
+    if (eocd < 0) return null
+
+    var totalEntries = le16(tail, eocd + 10).toLong()
+    var cdSize = le32u(tail, eocd + 12)
+    var cdOffset = le32u(tail, eocd + 16)
+    if (totalEntries == 0xFFFFL || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
+        // Zip64：EOCD 的字段溢出，真值在 Zip64 EOCD record 里（经 locator 找到）。
+        val loc = eocd - 20
+        if (loc < 0 || le32(tail, loc) != 0x07064b50) return null
+        val z64Offset = le64(tail, loc + 8)
+        val z64 = ByteArray(56)
+        readFully(ch, z64Offset, z64)
+        if (le32(z64, 0) != 0x06064b50) return null
+        totalEntries = le64(z64, 32)
+        cdSize = le64(z64, 40)
+        cdOffset = le64(z64, 48)
+    }
+    if (cdSize < 0 || cdSize > 64L * 1024 * 1024) return null
+
+    val cd = ByteArray(cdSize.toInt())
+    readFully(ch, cdOffset, cd)
+    var i = 0
+    var count = 0
+    var seen = 0L
+    while (i + 46 <= cd.size) {
+        if (le32(cd, i) != 0x02014b50) break
+        val nameLen = le16(cd, i + 28)
+        val extraLen = le16(cd, i + 30)
+        val commentLen = le16(cd, i + 32)
+        val nameStart = i + 46
+        if (nameStart + nameLen > cd.size) break
+        val name = String(cd, nameStart, nameLen, Charsets.UTF_8)
+        if (!name.endsWith("/")) {
+            val base = name.substringAfterLast('/')
+            if (!base.equals(COMIC_INFO_ENTRY_NAME, ignoreCase = true)) count++
+        }
+        i = nameStart + nameLen + extraLen + commentLen
+        seen++
+        if (seen > 10_000_000L) break
+    }
+    return count
+}
+
+private fun readFully(ch: FileChannel, pos: Long, dst: ByteArray) {
+    var p = pos
+    var off = 0
+    while (off < dst.size) {
+        val n = ch.read(ByteBuffer.wrap(dst, off, dst.size - off), p)
+        if (n < 0) break
+        off += n
+        p += n
+    }
+}
+
+private fun le16(b: ByteArray, i: Int): Int =
+    (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8)
+
+private fun le32(b: ByteArray, i: Int): Int =
+    (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8) or
+        ((b[i + 2].toInt() and 0xFF) shl 16) or ((b[i + 3].toInt() and 0xFF) shl 24)
+
+private fun le32u(b: ByteArray, i: Int): Long = le32(b, i).toLong() and 0xFFFFFFFFL
+
+private fun le64(b: ByteArray, i: Int): Long {
+    var v = 0L
+    for (k in 0 until 8) v = v or ((b[i + k].toLong() and 0xFF) shl (8 * k))
+    return v
+}
 private const val COMIC_INFO_TAG = "SafExistingComicInfo"
 private const val COMIC_INFO_ENTRY_NAME = "ComicInfo.xml"
 

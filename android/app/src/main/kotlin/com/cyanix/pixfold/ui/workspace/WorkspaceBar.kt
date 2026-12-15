@@ -137,8 +137,10 @@ fun WorkspaceBar(
             summaryText = if (state.collections.isEmpty()) {
                 stringResource(R.string.workspace_empty)
             } else {
-                val folderCount = state.collections.size
-                val imageCount = state.collections.sumOf { it.images.size }
+                // 已打包 CBZ 卷（packedCbz ≠ null）不计入「文件夹 / 图片」计数。
+                val loose = state.collections.filterNot { it.isPackedCbz }
+                val folderCount = loose.size
+                val imageCount = loose.sumOf { it.images.size }
                 val folders = pluralStringResource(
                     R.plurals.workspace_summary_folders,
                     folderCount,

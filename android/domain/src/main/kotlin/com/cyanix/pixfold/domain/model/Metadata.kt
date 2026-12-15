@@ -138,6 +138,13 @@ data class ComicVolume(
     val overridden: Set<MetaField> = emptySet(),
     val pageOrder: PageOrderState = pageOrderOf(pages),
     val included: Boolean = true,
+    /**
+     * 已打包 CBZ 卷的图片张数（2026-12-16，异步探测填入）。
+     *
+     * 已打包卷的 [pages] 为空（没有可排序的散图）⇒ `pageOrder.order.size = 0`，张数靠这个字段。
+     * `null` = 还没探到（此时 [pageCount] 回退页序）。
+     */
+    val packedPageCount: Int? = null,
 ) {
     /**
      * **扫描层**分组键 —— 与 [seriesDir] 同源。
@@ -148,8 +155,8 @@ data class ComicVolume(
      */
     val seriesKey: String get() = seriesDir
 
-    /** 页面张数以**页序**为准(与页码预览、XML 的 PageCount 同源)。 */
-    val pageCount: Int get() = pageOrder.order.size
+    /** 页面张数以**页序**为准(与页码预览、XML 的 PageCount 同源)。已打包 CBZ 卷取 [packedPageCount]。 */
+    val pageCount: Int get() = packedPageCount ?: pageOrder.order.size
 
     /**
      * 该字段自己的待确认项;没有则 `null`。

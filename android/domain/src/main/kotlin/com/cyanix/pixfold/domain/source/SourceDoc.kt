@@ -26,6 +26,15 @@ data class SourceDoc(
     /** 图片判定按 MIME 前缀，不按扩展名 —— 扩展名可以被改成任意值。 */
     val isImage: Boolean get() = mimeType.startsWith("image/")
 
+    /**
+     * 已打包的 CBZ 卷（一个 .cbz 文件 = 一卷）。
+     *
+     * **按文件名后缀判**，不按 MIME：ExternalStorageProvider 对 .cbz 报的 mime 是
+     * `application/zip` 还是 `application/octet-stream` 因 provider/版本而异，
+     * 而用户认的就是 `.cbz` 这个后缀。
+     */
+    val isCbzFile: Boolean get() = displayName.endsWith(".cbz", ignoreCase = true)
+
     companion object {
         /** 与 `DocumentsContract.Document.MIME_TYPE_DIR` 同值。写死常量是为了不 import Android。 */
         const val MIME_TYPE_DIR: String = "vnd.android.document/directory"
