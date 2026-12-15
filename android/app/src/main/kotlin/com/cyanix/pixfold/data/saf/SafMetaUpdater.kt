@@ -8,9 +8,11 @@ import android.util.Log
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdatePlan
+import com.cyanix.pixfold.domain.pack.CancelledSignal
+import com.cyanix.pixfold.domain.pack.CbzCodecRegistry
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdater
-import com.cyanix.pixfold.domain.pack.CbzMetaRewriter
 import com.cyanix.pixfold.domain.pack.NotAZipException
+import com.cyanix.pixfold.nativebridge.FileSpillStore
 import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.pack.UpdatePreflight
 import java.io.File
@@ -154,18 +156,18 @@ class SafMetaUpdater(
                 val out = resolver.openOutputStream(tempUri, "w")
                     ?: return failAndClean(tempUri, UpdateFailure.ReadFailed, "无法打开临时包输出流")
                 out.use { sink ->
-                    entryCount = CbzMetaRewriter.rewrite(
+                    // 走 [CbzCodecRegistry]：生产环境注入的是 Rust 实现（`NativeCbzCodec`），
+                    // JVM 单测仍是 Kotlin 实现。两者的契约由同一套测试钉死。
+                    entryCount = CbzCodecRegistry.codec.rewrite(
                         input = source,
                         out = sink,
                         comicInfoXml = plan.comicInfoXml,
                         timeMillis = timeMillis,
-                        spillDir = spillDir,
-                        onEntryWritten = { done, total ->
-                            onProgress(done, total)
-                            // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 ——
-                            // 原包一个字节都没动过。停在条目中间才会留下中央目录不完整的包。
-                            if (shouldStop()) throw CancelledSignal()
-                        },
+                        spillStore = spillDir?.let { FileSpillStore(it) },
+                        onEntryWritten = { done, total -> onProgress(done, total) },
+                        // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 ——
+                        // 原包一个字节都没动过。停在条目中间才会留下中央目录不完整的包。
+                        shouldStop = shouldStop,
                     )
                 }
             }
@@ -215,9 +217,6 @@ class SafMetaUpdater(
             }
         }
     }
-
-    /** 取消信号。用独立异常类型是为了不把它和真正的 IO 异常混成一条分支。 */
-    private class CancelledSignal : RuntimeException()
 
     private fun failAndClean(tempUri: Uri, reason: UpdateFailure, detail: String?): CbzMetaUpdateOutcome {
         deleteQuietly(tempUri)

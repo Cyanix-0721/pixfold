@@ -3,9 +3,6 @@ package com.cyanix.pixfold.domain.pack
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
@@ -59,9 +56,18 @@ import java.util.zip.ZipOutputStream
  */
 class NotAZipException(message: String) : Exception(message)
 
+/**
+ * 用户在条目边界按了取消。
+ *
+ * 用独立异常类型是为了不把它和真正的 IO 异常混成一条分支 —— 平台层对这两者的处置
+ * 完全不同（取消只需删临时包，IO 失败要按 `UpdateFailure` 给建议）。
+ */
+class CancelledSignal(message: String = "用户取消") : Exception(message)
+// 有 `(String)` 构造：JNI 的 ThrowNew 只认这个签名（`NoSuchMethodError: ... <init>(String) not found` 踩过）。
+
 object CbzMetaRewriter {
 
-    /** 小于这个大小的条目留在内存里，超过就落 [spillDir] 的临时文件。 */
+    /** 小于这个大小的条目留在内存里，超过就落 [SpillStore] 的槽位。 */
     internal const val INLINE_LIMIT_BYTES: Long = 8L * 1024 * 1024
 
     private const val BUFFER_BYTES = 64 * 1024
@@ -75,23 +81,28 @@ object CbzMetaRewriter {
      * @param timeMillis  条目时间戳。**必须显式给定**：取系统时钟会让同一输入产出不同字节
      *                    （与 `CbzWriter.write` 同一条理由）。**旧条目的 mtime 不保留** ——
      *                    保留它会让"同一份输入 + 同一个新 XML"产出两种字节，回读比对做不了。
-     * @param spillDir    大条目与大小未知条目的落盘目录（平台层传 `cacheDir`）。
+     * @param spillStore  大条目与大小未知条目的落盘方式（平台层传基于 `cacheDir` 的实现）。
      *                    传 `null` 表示"我确认不会有需要落盘的条目"：遇到大小未知（DEFLATED）
      *                    或超过 [INLINE_LIMIT_BYTES] 的条目会抛 `IllegalStateException`，
      *                    **而不是退化成爆内存**（D2b 踩过 `OutOfMemoryError` 被杀进程）。
+     *
+     *                    **2026-12-16 起是 [SpillStore] 端口而非 `java.io.File`**：
+     *                    那是 `domain/` 里最后一处文件系统依赖，迁 Rust 时它必须消失
+     *                    （见 `docs/notes/rust-core-migration.md`）。
      * @param onEntryWritten 每写完一条回调 `(已写条目数, 总条目数)`。总条目数传 `0` =
      *                    **未知**（`ZipInputStream` 读到末尾才知道有几条），调用方据此显示不确定态进度。
      * @return 写出的条目总数（含新的 ComicInfo.xml）
      * @throws NotAZipException [input] 的头部魔数不是 ZIP。**抛出时 [out] 一个字节都没写。**
-     * @throws IllegalStateException 见 [spillDir]；或某条目读到一半失败
+     * @throws IllegalStateException 见 [spillStore]；或某条目读到一半失败
      */
     fun rewrite(
         input: InputStream,
         out: OutputStream,
         comicInfoXml: String,
         timeMillis: Long,
-        spillDir: File?,
+        spillStore: SpillStore?,
         onEntryWritten: (done: Int, total: Int) -> Unit = { _, _ -> },
+        shouldStop: () -> Boolean = { false },
     ): Int {
         require(timeMillis > 0) { "timeMillis 必须为正：$timeMillis" }
 
@@ -134,9 +145,15 @@ object CbzMetaRewriter {
                 zin.closeEntry()
                 continue
             }
-            copyEntry(zin, entry, zip, timeMillis, spillDir, buffer)
+            copyEntry(zin, entry, zip, timeMillis, spillStore, buffer)
             written++
             onEntryWritten(written, 0)
+
+            // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 ——
+            // 原包一个字节都没动过。停在条目中间才会留下中央目录不完整的包。
+            if (shouldStop()) {
+                throw CancelledSignal()
+            }
         }
 
         // finish() + flush() 而非 close()：写出中央目录并刷空缓冲流，不关闭调用方的流。
@@ -150,7 +167,7 @@ object CbzMetaRewriter {
         source: ZipEntry,
         zip: ZipOutputStream,
         timeMillis: Long,
-        spillDir: File?,
+        spillStore: SpillStore?,
         buffer: ByteArray,
     ) {
         // 直通流式透传（复核约束 #5）：必须显式同时守卫 STORED 且本地头给出非负 size 与 crc。
@@ -171,9 +188,9 @@ object CbzMetaRewriter {
 
         // 大小未知（DEFLATED 的 ZipInputStream 给 -1）时，落盘是唯一安全选择 ——
         // 不能先把未知大小的东西读进内存再判断，那正是 OOM 的触发方式。
-        if (source.size < 0 && spillDir == null) {
+        if (source.size < 0 && spillStore == null) {
             throw IllegalStateException(
-                "条目大小未知（DEFLATED）但没有给 spillDir，拒绝读进内存：" + source.name,
+                "条目大小未知（DEFLATED）但没有给 spillStore，拒绝读进内存：" + source.name,
             )
         }
 
@@ -184,57 +201,54 @@ object CbzMetaRewriter {
             else -> BUFFER_BYTES
         }
         val mem = ByteArrayOutputStream(initialCapacity)
-        var spill: File? = null
-        var spillOut: OutputStream? = null
+        var spill: SpillSlot? = null
         try {
             while (true) {
                 val n = zin.read(buffer)
                 if (n < 0) break
                 crc.update(buffer, 0, n)
                 size += n
-                if (spillOut == null) {
+                val slot = spill
+                if (slot == null) {
                     if (size > INLINE_LIMIT_BYTES) {
-                        if (spillDir == null) {
+                        if (spillStore == null) {
                             throw IllegalStateException(
-                                "条目超过 " + INLINE_LIMIT_BYTES + " 字节且没有给 spillDir：" + source.name,
+                                "条目超过 " + INLINE_LIMIT_BYTES + " 字节且没有给 spillStore：" + source.name,
                             )
                         }
-                        val f = File.createTempFile("cbzmeta-", ".bin", spillDir)
-                        spill = f
-                        val fo = BufferedOutputStream(FileOutputStream(f), BUFFER_BYTES)
-                        mem.writeTo(fo)
+                        val s = spillStore.create()
+                            ?: throw IllegalStateException("spillStore.create() 返回了 null：" + source.name)
+                        // 把已经攒下的部分倒过去，再接着写这一块。
+                        s.write(mem.toByteArray())
                         mem.reset()
-                        spillOut = fo
-                        spillOut.write(buffer, 0, n)
+                        s.write(buffer.copyOfRange(0, n))
+                        spill = s
                     } else {
                         mem.write(buffer, 0, n)
                     }
                 } else {
-                    spillOut.write(buffer, 0, n)
+                    slot.write(buffer.copyOfRange(0, n))
                 }
             }
             zin.closeEntry()
 
             val entry = stored(source.name, size, crc.value, timeMillis)
             zip.putNextEntry(entry)
-            if (spill != null) {
-                spillOut?.flush()
-                spillOut?.close()
-                spillOut = null
-                FileInputStream(spill).use { fin ->
-                    while (true) {
-                        val n = fin.read(buffer)
-                        if (n < 0) break
-                        zip.write(buffer, 0, n)
-                    }
+            val slot = spill
+            if (slot != null) {
+                slot.finishWrite()
+                while (true) {
+                    val n = slot.read(buffer)
+                    if (n <= 0) break
+                    zip.write(buffer, 0, n)
                 }
             } else {
                 mem.writeTo(zip)
             }
             zip.closeEntry()
         } finally {
-            runCatching { spillOut?.close() }
-            runCatching { spill?.delete() }
+            // 失败路径也必须清掉临时资源 —— 清理者不能把原始错误盖掉，故忽略其结果。
+            runCatching { spill?.discard() }
         }
     }
 

@@ -1,0 +1,31 @@
+[package]
+name = "pixfold-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+# cdylib 供 Android 经 JNI 调用；rlib 供 Rust 测试与桌面 CLI 直接调用。
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# JNI 绑定。这是本 crate **唯一**的第三方依赖，理由见 src/lib.rs「零第三方依赖」一节：
+# 手写 JNI 函数表要按槽位对齐 `jni.h`，错一个位置就是随机崩溃（症状是「偶发」，
+# 最难查）。这一层的正确性不值得自己赌一遍。
+#
+# 它只在 `jni-bridge` feature 下启用，桌面 CLI 与 Rust 单测不编译它。
+# 版本锁在 0.21：0.22 把入口改成 `EnvUnowned` + `with_env` 闭包风格，
+# 与这里「在 Read/Write 实现里反复取 env」的用法不匹配（那正是本层的核心需求）。
+jni = { version = "0.21", optional = true }
+
+# DEFLATE 解压：转写时遇到别人写的 DEFLATED 条目要把它解出来再存成 STORED。
+# 纯 Rust 后端（miniz_oxide），无 C 依赖，Android 交叉编译无障碍。
+# 这是本 crate 的第二个第三方依赖 —— 自己实现 inflate 的成本与风险都不值得。
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[features]
+default = []
+# Android 桥接层。Gradle 交叉编译时打开；host 单测默认关闭。
+jni-bridge = ["dep:jni"]
+

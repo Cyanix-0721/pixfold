@@ -187,7 +187,10 @@ fun writeCbz(
 
     // 流式写入:每页两遍 —— 第一遍算 size/CRC(边读过丢),第二遍写出去。
     // 峰值内存 = 一个缓冲区,与页大小无关。
-    CbzWriter.writeStreaming(
+    //
+    // 走 [CbzCodecRegistry] 而不是直接 `CbzWriter`:生产环境注入的是 Rust 实现
+    // (见 `app/.../nativebridge/NativeCbzCodec.kt`),JVM 单测仍用 Kotlin 实现。
+    CbzCodecRegistry.codec.writeStreaming(
         comicInfoXml = plan.comicInfoXml,
         pages = plan.pages,
         source = source,
