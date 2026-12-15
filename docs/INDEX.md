@@ -57,10 +57,11 @@
 | [`notes/decisions-archive.md`](notes/decisions-archive.md) | 已裁决问题台账（原 `HANGOFF.md` §11 第 9–18 条，含各自实现与真机记录） |
 | [`notes/d4-optimization-and-non-adb-testing.md`](notes/d4-optimization-and-non-adb-testing.md) | D4 项目优化审查（P0–P2 + 6 条复核约束）、无 ADB 纯 JVM 测试方案（RNG 实证/Roborazzi/离线 SAF/PITest/边界矩阵）与 `d4/opt-and-non-adb-tests` 实施清单（M1–M9） |
 | [`notes/d4-m3e-ui-polish.md`](notes/d4-m3e-ui-polish.md) | Material 3 Expressive（`material3 1.5.0-rc01`）UI 全面升级与 D4a 细节打磨实证（U1–U4 API 核验、30 张 Roborazzi 黄金图矩阵、跨切片红线与 **M1–M9 + U1–U4 + `d4/ui-polish-m3e` 第一/二轮联合待真机核对清单**） |
+| [`notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](notes/2026-12-15-handoff-rust-core-and-ui-redesign.md) | **交接**：核心迁移（`domain/pack` 的 IO+zip → Rust，经 UniFFI 接安卓）→ 之后再做 UI 重构。含已勘明的迁移范围（只有 3 个文件需 Rust 化）、现成验收判据、本轮 11 条已裁决事项、以及「项目当前零 NDK/Cargo 配置」这一已知坑 |
 
 ### 第四层：规格与计划（superpowers 产物）
 
-**六份全部保留，无一份失效。** 状态如下：
+**全部保留，无一份失效。** 状态如下：
 
 | 文件 | 状态 | 现在还读它吗 |
 | --- | --- | --- |
@@ -77,6 +78,7 @@
 | [`superpowers/plans/2026-11-24-live-ui-preview.md`](superpowers/plans/2026-11-24-live-ui-preview.md) | 已执行计划（实时 UI 预览画廊） | 仅溯源时读 |
 | [`superpowers/specs/2026-11-25-live-device-showcase-design.md`](superpowers/specs/2026-11-25-live-device-showcase-design.md) | 已实施规格（真机 scrcpy 与 Debug 15 场景直达） | 改 `DebugShowcaseScreen` / `scripts/live_device.py` 或多态入口时读 |
 | [`superpowers/plans/2026-11-25-live-device-showcase.md`](superpowers/plans/2026-11-25-live-device-showcase.md) | 已执行计划（真机 scrcpy 与 Debug 15 场景直达） | 仅溯源时读 |
+| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **提案，未实施**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**执行排在核心迁移之后** |
 
 ### 附：项目级 skill（`.agents/skills/`）
 
