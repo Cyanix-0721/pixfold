@@ -460,6 +460,11 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 | 暂排除 | Tauri(Rust + Web) | 移动端为 2.x 新路径,与 Android 优先相悖;SAF 无成熟路径;须以 Rust 重写 Python 行为参考 |
 | 本轮未进入 | Qt/QML、Slint | 单人维护面/生态/学习成本不占优 |
 
+> **2026-12-15 补充裁决（Rust 只做 IO + zip，不做全量迁移）**：用户裁定跨端路线为「**只迁 IO + zip：桌面 CLI 复用 Rust 那层，纯逻辑仍用 Kotlin/JVM，迭代快**」。
+> 范围**严格限定**在 `domain/pack` 的 zip 读写与那处 `java.io.File`（详见 [`docs/notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](../notes/2026-12-15-handoff-rust-core-and-ui-redesign.md) §3.2）；排序 / 命名 / ComicInfo / 计划 / 报告等纯逻辑**保持 Kotlin**，因为跨端可编译、Rust 化收益低。
+> 由此产生的两条附带结论：① **不考虑 iOS**（现阶段），但抽象时为其留余地；② **不用 Compose Desktop** —— 桌面若真做 GUI 倾向 Tauri，不复用 Android UI 代码；桌面优先只做 CLI + MCP（MCP 不含移动端）。
+> 上述属「零三方依赖」约定的破例，须在实施时写明理由。
+
 #### 历史归档:2026-09-08 决策依据
 
 > 以下为 09-08 当时的锁定说明与候选排序,**已被上面的重审取代**;保留以记录当时的对照论证。文中的“已锁定”指当时结论,不是现状。
