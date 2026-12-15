@@ -287,7 +287,7 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
 
 ### 12.6 版本锚点
 
-> **2026-11-16 订正**：仓库根 `.mise.toml` 现为 `java = "temurin-21"`（Robolectric 4.17 的 SDK 36 sandbox 硬性要 Java 21，见 `android/run-gradle.bat` 注释）；下表 `temurin-17` 条目为 2026-09-16 的历史记录，当前构建 JDK 以 **21** 为准。
+> **2026-11-16 订正**：仓库根 `.mise.toml` 现为 `java = "temurin-21"`（2026-12-16 起再加 `rust = "stable"`，见 §12.9）（Robolectric 4.17 的 SDK 36 sandbox 硬性要 Java 21，见 `android/run-gradle.bat` 注释）；下表 `temurin-17` 条目为 2026-09-16 的历史记录，当前构建 JDK 以 **21** 为准。
 
 | 项 | 版本 |
 | --- | --- |
@@ -337,3 +337,27 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
      ```
 - **配合用法**：Compose Preview 与 Device Hub 侧栏面板的 UI 调试分工与跨机推荐组合见 [`docs/notes/d4-m3e-ui-polish.md`](d4-m3e-ui-polish.md) §6.2。
 
+
+### 12.9 Rust 与 NDK（2026-12-16，Rust 核心迁移带来的新依赖）
+
+- **Rust**：mise 管理，`.mise.toml` 声明 `rust = "stable"`。**host 用 `stable-x86_64-pc-windows-gnu`，不是默认的 msvc**：
+  本机没有 MSVC C++ 工具（VS Installer 在、VC Tools 无）⇒ msvc host 链接不了；GNU host 的链接器用 scoop 装的
+  `mingw-winlibs-ucrt`（16.2.0）。
+  ```
+  rustup toolchain install stable-x86_64-pc-windows-gnu
+  rustup default stable-x86_64-pc-windows-gnu
+  rustup target add aarch64-linux-android x86_64-linux-android --toolchain stable-x86_64-pc-windows-gnu
+  scoop install mingw-winlibs-ucrt
+  ```
+  另：`RUSTUP_HOME` 是 `C:\Users\Administrator\.rustup`（mise 的 rustup 也指这里）；mise 会注入 `RUSTUP_TOOLCHAIN`，
+  命令行要显式选 toolchain 时用 `rustup run stable-x86_64-pc-windows-gnu …` 绕它。
+- **NDK**：Android Studio → SDK Tools 装 **NDK (Side by Side)**，本机 **r30 / `30.0.16248370`**（`Sdk\ndk\30.0.16248370`，带 `package.xml`）。
+  `app/build.gradle.kts` 的 `pixfold.ndk` 属性默认指它（`-Ppixfold.ndk=…` 可覆盖）。
+  ⚠️ **手动解压的 NDK 没有 `package.xml`，SDK Manager 认不到**（SDK Tools 里显示 Not Installed）—— 不要那样装。
+  （2026-12-16 曾先手动解压 r28c 凑合，当天改为 AS 装的 r30，r28c 与下载残留已删。）
+- **Gradle 接线**：`:app` 有两个 Rust 任务（`android/app/build.gradle.kts` 末尾）：
+  `cargoBuildAndroid`（交叉编译 arm64-v8a / x86_64 的 `libpixfold_core.so` 进 jniLibs）、
+  `cargoBuildHost`（Windows 的 `pixfold_core.dll` 给 JVM 单测，`java.library.path` 由 `testOptions.unitTests.all` 设）。
+  cargo 路径/NDK 路径可用 Gradle 属性 `pixfold.cargo` / `pixfold.ndk` / `pixfold.rustToolchain` 覆盖。
+  改了 Rust 源码后直接跑 `gate.sh` 即可（`InputDirectory` 声明让任务自己重跑，不必手工 cargo）。
+- 详见 [`docs/notes/rust-core-migration.md`](rust-core-migration.md) §3（工具链 + 11 条踩坑）。

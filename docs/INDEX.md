@@ -58,7 +58,7 @@
 | [`notes/d4-optimization-and-non-adb-testing.md`](notes/d4-optimization-and-non-adb-testing.md) | D4 项目优化审查（P0–P2 + 6 条复核约束）、无 ADB 纯 JVM 测试方案（RNG 实证/Roborazzi/离线 SAF/PITest/边界矩阵）与 `d4/opt-and-non-adb-tests` 实施清单（M1–M9） |
 | [`notes/d4-m3e-ui-polish.md`](notes/d4-m3e-ui-polish.md) | Material 3 Expressive（`material3 1.5.0-rc01`）UI 全面升级与 D4a 细节打磨实证（U1–U4 API 核验、30 张 Roborazzi 黄金图矩阵、跨切片红线与 **M1–M9 + U1–U4 + `d4/ui-polish-m3e` 第一/二轮联合待真机核对清单**） |
 | [`notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](notes/2026-12-15-handoff-rust-core-and-ui-redesign.md) | **交接**：核心迁移（`domain/pack` 的 IO+zip → Rust，经 UniFFI 接安卓）→ 之后再做 UI 重构。含已勘明的迁移范围（只有 3 个文件需 Rust 化）、现成验收判据、本轮 11 条已裁决事项、以及「项目当前零 NDK/Cargo 配置」这一已知坑 |
-| [`notes/rust-core-migration.md`](notes/rust-core-migration.md) | **Rust 核心迁移（IO + zip）实施笔记**（2026-12-16）：CbzCodec 端口 + CbzCodecRegistry 注入、SpillStore 端口替掉 java.io.File、rust/pixfold-core（zip 写入 / 转写 / CRC32 / JNI 桥）、golden 逐字节等价与契约测试、工具链（mise rust gnu + NDK 28.2.13676358 + scoop mingw）、11 条踩坑记录、未做项与待办 |
+| [`notes/rust-core-migration.md`](notes/rust-core-migration.md) | **Rust 核心迁移（IO + zip）实施笔记**（2026-12-16）：CbzCodec 端口 + CbzCodecRegistry 注入、SpillStore 端口替掉 java.io.File、rust/pixfold-core（zip 写入 / 转写 / CRC32 / JNI 桥）、golden 逐字节等价与契约测试、工具链（mise rust gnu + NDK r30 30.0.16248370 + scoop mingw）、11 条踩坑记录、未做项与待办 |
 
 ### 第四层：规格与计划（superpowers 产物）
 

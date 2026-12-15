@@ -60,10 +60,10 @@ Kotlin (domain)                       Rust (pixfold-core)
 
 | 项 | 值 |
 |---|---|
-| Rust | mise `rust@stable`（1.100.1）+ 追加 toolchain `stable-x86_64-pc-windows-gnu` |
+| Rust | mise `rust@stable`（1.100.1，**已写进 `.mise.toml`**: `rust = "stable"`）+ 追加 toolchain `stable-x86_64-pc-windows-gnu` |
 | host 链接器 | scoop `mingw-winlibs-ucrt` 16.2.0（**本机没有 MSVC**） |
 | Android target | `aarch64-linux-android`、`x86_64-linux-android` |
-| NDK | `C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/28.2.13676358`（r28c，手动解压装的） |
+| NDK | `C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/30.0.16248370`（r30，2026-12-16 由 Android Studio → SDK Tools 装的） |
 | 构建入口 | Gradle 任务 `cargoBuildAndroid` / `cargoBuildHost`（`android/app/build.gradle.kts` 末尾） |
 | 产物 | `app/build/rustJniLibs/<abi>/libpixfold_core.so`（经 Variant API `addGeneratedSourceDirectory` 进 jniLibs） |
 | JVM 单测 | `app/build/rustHostLib/pixfold_core.dll`（java.library.path 由 `testOptions.unitTests.all` 设） |
@@ -75,7 +75,7 @@ Kotlin (domain)                       Rust (pixfold-core)
    `RUSTUP_TOOLCHAIN`，要 `rustup run <toolchain>` 绕）。
 2. **proc-macro 构建脚本强制走 host 链接器** —— 只设 `--target` 不够，要换 host toolchain 本身。
 3. `sdkmanager --install ndk;<ver>` 的 `;` 被 .bat 吃掉；新 `android sdk install ndk@<ver>` 报 `No url`。
-   → 直接下 `android-ndk-r28c-windows.zip` 解压到 `Sdk/ndk/28.2.13676358`。（`aria2c` 还因 `Downloads` 目录不存在空转）
+   → 先直接下 `android-ndk-r28c-windows.zip` 解压到 `Sdk/ndk/28.2.13676358` 凑合（`aria2c` 还因 `Downloads` 目录不存在空转）。**该目录没有 `package.xml` ⇒ AS 的 SDK Manager 显示 Not Installed**；12-16 改由用户在 Android Studio → SDK Tools 里装 **r30**，路径改默认值到 `ndk/30.0.16248370`，手压的 r28c + `android/build/ndk-dl` 已删。
 4. **`jni` crate 0.22 的 API 是 `EnvUnowned` + `with_env` 闭包**，与「在 `Read`/`Write` 实现里反复取 env」
    的需求不匹配 → 锁 `0.21`。
 5. **`GlobalRef` 被 Drop 后裸指针悬空** —— 症状是 `NoSuchMethodError: [B.read([B)I`（不崩溃、只是「方法找不到」，

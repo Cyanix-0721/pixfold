@@ -43,6 +43,14 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 - **Android SDK**：由 Studio 的 SDK Manager 装到默认位置；组件含 platform-tools、build-tools、platforms android-36 / 37、cmdline-tools。
 - **环境变量**：`ANDROID_HOME` 指向 SDK 根；用户 PATH 加 `<sdk>\platform-tools`、`<sdk>\cmdline-tools\latest\bin`。
 - **adb**：一律来自 SDK 的 platform-tools，不装独立 adb 包；验证用 `Get-Command adb -All` 确认只剩一份。
+- **NDK**：Android Studio → SDK Tools 装 **NDK (Side by Side)**（本机 **r30 / 30.0.16248370**）。`app/build.gradle.kts` 的 `pixfold.ndk` 属性默认指它（`-Ppixfold.ndk=…` 可覆盖）。⚠️ 手动解压的 NDK 没有 `package.xml`，SDK Manager 认不到（显示 Not Installed），别用那种装法。
+- **Rust**：mise 管理，`.mise.toml` 声明 `rust = "stable"`。**host 链接器不在 Rust 里** —— 本机没有 MSVC 构建工具，故用 GNU host toolchain + scoop 的 `mingw-winlibs-ucrt`：
+  ```
+  rustup toolchain install stable-x86_64-pc-windows-gnu && rustup default stable-x86_64-pc-windows-gnu
+  rustup target add aarch64-linux-android x86_64-linux-android --toolchain stable-x86_64-pc-windows-gnu
+  scoop install mingw-winlibs-ucrt
+  ```
+  它们由 Gradle 的 `cargoBuildAndroid`（jniLibs `.so`）与 `cargoBuildHost`（JVM 单测 `.dll`）自动调用，不用手工跑 cargo。
 
 > 具体安装命令（scoop / mise / sdkmanager、`ANDROID_HOME` 与 PATH 设置）与踩坑见 [`docs/notes/environment.md`](docs/notes/environment.md) §12.2。
 
