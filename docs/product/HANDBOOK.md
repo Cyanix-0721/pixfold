@@ -467,6 +467,8 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 >
 > **2026-12-16 落地**：`rust/pixfold-core`（零依赖手写 ZIP 写入/转写/CRC32）+ `CbzCodec` 端口（默认 Kotlin，app 注入 Rust）+ `SpillStore` 端口（替掉 `domain` 里唯一那处 `java.io.File`）+ JNI 桥（`app/.../nativebridge/`）。
 > Rust crate 只引 2 个第三方依赖：`jni`（JNI 绑定）与 `flate2`（DEFLATE 解压，rust_backend）。理由与踩坑见 [`docs/notes/rust-core-migration.md`](../notes/rust-core-migration.md)。
+>
+> **2026-12-16 补充裁决（桌面端排期）**：**安卓版发布之后**才开始桌面端 —— 无论 CLI 还是 GUI。本轮只留了 `rust/pixfold-core` 的可编译示例（`examples/desktop_cli.rs`），不是正式 CLI，也不做 GUI。
 
 #### 历史归档:2026-09-08 决策依据
 
