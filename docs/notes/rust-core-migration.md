@@ -88,7 +88,8 @@ Kotlin (domain)                       Rust (pixfold-core)
 9. **`apply(from=...)` 的脚本拿不到 AGP 的 `android {}` 访问器**、跨脚本也引用不到脚本里定义的 task 类；
    → Rust 构建全部放进 `app/build.gradle.kts`。
 10. **AGP 9 不接受 Provider 进 `sourceSets.main.jniLibs.srcDir(...)`** → 用 `androidComponents.onVariants { variant.sources.jniLibs?.addGeneratedSourceDirectory(...) }`（这条路才会自动带 task 依赖）。
-11. **Rust 最初没做 inflate**（转写 DEFLATED 条目要解压）→ 契约测试抓出来（243 vs 336 字节）→ 加 `flate2`（rust_backend）+ `BufRead for BufReader` + `skip_data_descriptor`。
+11. **`.mise.toml` 加上 `rust = "stable"` 之后，`run-gradle.bat` 的 `mise exec` 会注入 `RUSTUP_TOOLCHAIN`**（指向 mise 装的 msvc host）⇒ cargo 改走 msvc 工具链 + scoop 的 `link.exe` ⇒ 链接失败。修法：Gradle 的两个 cargo 任务里显式 `environment("RUSTUP_TOOLCHAIN", toolchain.get())` 压回去。
+12. **Rust 最初没做 inflate**（转写 DEFLATED 条目要解压）→ 契约测试抓出来（243 vs 336 字节）→ 加 `flate2`（rust_backend）+ `BufRead for BufReader` + `skip_data_descriptor`。
 
 ## 4. 依赖（破例记录）
 
