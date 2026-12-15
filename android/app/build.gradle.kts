@@ -247,6 +247,10 @@ abstract class CargoNdkBuildTask : DefaultTask() {
                     add("--features")
                     add("jni-bridge")
                 }
+                // .mise.toml 声明 rust 之后，run-gradle.bat 的 `mise exec` 会注入 RUSTUP_TOOLCHAIN
+                // （指向 mise 装的 msvc host）⇒ cargo 会用 msvc 工具链 + scoop 的 link.exe 而链接失败。
+                // 显式压回去：这里要的始终是 GNU host。
+                environment("RUSTUP_TOOLCHAIN", toolchain.get())
                 environment("CARGO_TARGET_${envTriple.uppercase()}_LINKER", clang.absolutePath)
                 environment("CC_$envTriple", clang.absolutePath)
                 environment("AR_$envTriple", File(clangDir, "llvm-ar.exe").absolutePath)
@@ -415,6 +419,10 @@ abstract class CargoHostBuildTask : DefaultTask() {
     @get:Input
     abstract val cargoExecutable: org.gradle.api.provider.Property<String>
 
+    /** rustup toolchain 名。与 Android 任务同理：压住 mise exec 注入的 RUSTUP_TOOLCHAIN。 */
+    @get:Input
+    abstract val toolchain: org.gradle.api.provider.Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -429,6 +437,7 @@ abstract class CargoHostBuildTask : DefaultTask() {
             workingDir = rustDir.get().asFile
             executable = cargoExecutable.get()
             args = listOf("build", "--release", "--target", triple, "--features", "jni-bridge")
+            environment("RUSTUP_TOOLCHAIN", toolchain.get())
         }
         val built = File(rustDir.get().asFile, "target/$triple/release/pixfold_core.dll")
         if (!built.exists()) throw GradleException("cargo 没有产出 $built")
@@ -444,6 +453,10 @@ val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
     cargoExecutable.set(
         providers.gradleProperty("pixfold.cargo").orNull
             ?: "C:/Users/Administrator/AppData/Local/mise/installs/rust/stable/cargo.exe",
+    )
+    toolchain.set(
+        providers.gradleProperty("pixfold.rustToolchain").orNull
+            ?: "stable-x86_64-pc-windows-gnu",
     )
     outputDir.set(layout.buildDirectory.dir("rustHostLib"))
 }
