@@ -405,6 +405,11 @@ fun PixFoldApp(
             val collections = remember(workspaceState) {
                 workspaceState.collectionsOr()
             }
+            // 已打包的 CBZ 卷（ImageCollection.packedCbz ≠ null）只进「打包 / 元数据」的卷列表，
+            // **不进「整理图片」** —— 它们没有可排序的散图（images 为空）。
+            val organizeCollections = remember(collections) {
+                collections.filterNot { it.isPackedCbz }
+            }
 
             // 懒启动：用户已经在首页点了工作流，等这次加载真正成功后补上导航。
             // 失败 / 空目录一律清掉 pending —— 留在首页并让大卡继续禁用，
@@ -503,12 +508,12 @@ fun PixFoldApp(
             // ---- 工作流 A 的共享状态（托管于 activeSession，配置变更存活 + 同目录增量对账）----
             activeSession.syncOrganizeCollections(
                 workspaceKey = workspaceHandle?.treeUri,
-                collections = collections,
+                collections = organizeCollections,
             )
             // 刷新后原先选中的集合可能已被删掉：派生当前真正可用的集合 id，并在副作用回写。
-            val currentCollectionId = collections.firstOrNull { it.id == activeSession.activeCollectionId }?.id
-                ?: collections.firstOrNull()?.id.orEmpty()
-            LaunchedEffect(collections, activeSession) {
+            val currentCollectionId = organizeCollections.firstOrNull { it.id == activeSession.activeCollectionId }?.id
+                ?: organizeCollections.firstOrNull()?.id.orEmpty()
+            LaunchedEffect(organizeCollections, activeSession) {
                 if (activeSession.activeCollectionId != currentCollectionId) {
                     activeSession.activeCollectionId = currentCollectionId
                 }
@@ -579,7 +584,7 @@ fun PixFoldApp(
                         activeSession.resetWorkflowSessions(
                             workspaceKey = readyWorkspaceHandle?.treeUri,
                             rootPath = libraryRootPath,
-                            collections = collections,
+                            collections = organizeCollections,
                             baseVolumes = baseVolumes,
                         )
                     }
@@ -639,7 +644,7 @@ fun PixFoldApp(
                     }
                     DestinationSurface {
                         OrganizeSteps(
-                            collections = collections,
+                            collections = organizeCollections,
                             // 步骤级返回同样跟随手势进度:开关透传进工作流子 NavDisplay 的转场策略。
                             predictiveBackAnimation = settings.predictiveBackAnimation,
                             onActiveCollectionChange = { activeSession.activeCollectionId = it },

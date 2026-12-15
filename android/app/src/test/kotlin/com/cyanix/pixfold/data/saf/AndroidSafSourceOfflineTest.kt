@@ -76,7 +76,12 @@ class AndroidSafSourceOfflineTest {
 
         assertEquals("漫画工作区", source.displayNameOf(provider.treeUri.toString()))
         val byId = success.collections.associateBy { it.id }
-        assertEquals(setOf("SeriesA/Vol01", "SeriesB"), byId.keys)
+        // 2026-12-16：.cbz 不再当「非图片」过滤 —— 它变成一个「已打包 CBZ」集合（packedCbz 非空）。
+        assertEquals(setOf("SeriesA/Vol01", "SeriesA/Vol01.cbz", "SeriesB"), byId.keys)
+        val packed = assertNotNull(byId["SeriesA/Vol01.cbz"])
+        assertTrue(packed.isPackedCbz, ".cbz 条目应变成已打包 CBZ 集合")
+        assertTrue(packed.images.isEmpty(), "已打包卷没有散图")
+        assertEquals("SeriesA", packed.seriesName)
 
         val vol01 = assertNotNull(byId["SeriesA/Vol01"])
         assertEquals("Vol01", vol01.name)
