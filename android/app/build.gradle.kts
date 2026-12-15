@@ -299,6 +299,20 @@ abstract class CargoNdkBuildTask : DefaultTask() {
 
 // ==================== 接线 ====================
 
+// 路径推导：**不写死用户名**。以前这两条是 `C:/Users/Administrator/...`，换机就被用户名卡住。
+//   Android SDK 根 → `ANDROID_HOME`（README 已约定）；没有就回退 `%LOCALAPPDATA%\Android\Sdk`
+//   mise 数据目录 → `MISE_DATA_DIR`；没有就回退 `%LOCALAPPDATA%\mise`
+val androidSdkRoot: String = providers.environmentVariable("ANDROID_HOME").orNull
+    ?: providers.environmentVariable("LOCALAPPDATA").orNull?.let { "$it/Android/Sdk" }
+    ?: ""
+val defaultNdkDir: String =
+    if (androidSdkRoot.isEmpty()) "" else "$androidSdkRoot/ndk/30.0.16248370"
+val miseDataDir: String = providers.environmentVariable("MISE_DATA_DIR").orNull
+    ?: providers.environmentVariable("LOCALAPPDATA").orNull?.let { "$it/mise" }
+    ?: ""
+// 兜底 `cargo` 交给 PATH 解析（写不上绝对路径时）。
+val defaultCargo: String = if (miseDataDir.isEmpty()) "cargo" else "$miseDataDir/installs/rust/stable/cargo.exe"
+
 val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     group = "rust"
     description = "把 rust/pixfold-core 交叉编译成 Android 各 ABI 的 .so"
@@ -307,13 +321,10 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
         File(
             providers.gradleProperty("pixfold.ndk").orNull
                 // 2026-12-16 起由 Android Studio 的 SDK Tools 装的 r30（有 package.xml，SDK Manager 认）。
-    ?: "C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/30.0.16248370",
+                ?: defaultNdkDir,
         ),
     )
-    cargoExecutable.set(
-        providers.gradleProperty("pixfold.cargo").orNull
-            ?: "C:/Users/Administrator/AppData/Local/mise/installs/rust/stable/cargo.exe",
-    )
+    cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
         providers.gradleProperty("pixfold.rustToolchain").orNull
             ?: "stable-x86_64-pc-windows-gnu",
@@ -450,10 +461,7 @@ val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
     group = "rust"
     description = "把 rust/pixfold-core 编译成宿主动态库（JVM 单测加载）"
     rustDir.set(rootProject.layout.projectDirectory.dir("../rust"))
-    cargoExecutable.set(
-        providers.gradleProperty("pixfold.cargo").orNull
-            ?: "C:/Users/Administrator/AppData/Local/mise/installs/rust/stable/cargo.exe",
-    )
+    cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
         providers.gradleProperty("pixfold.rustToolchain").orNull
             ?: "stable-x86_64-pc-windows-gnu",

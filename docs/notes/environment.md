@@ -358,6 +358,6 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
 - **Gradle 接线**：`:app` 有两个 Rust 任务（`android/app/build.gradle.kts` 末尾）：
   `cargoBuildAndroid`（交叉编译 arm64-v8a / x86_64 的 `libpixfold_core.so` 进 jniLibs）、
   `cargoBuildHost`（Windows 的 `pixfold_core.dll` 给 JVM 单测，`java.library.path` 由 `testOptions.unitTests.all` 设）。
-  cargo 路径/NDK 路径可用 Gradle 属性 `pixfold.cargo` / `pixfold.ndk` / `pixfold.rustToolchain` 覆盖。
+  cargo 路径/NDK 路径默认从 `ANDROID_HOME` / `LOCALAPPDATA` 推（不写死用户名），也可用 Gradle 属性 `pixfold.cargo` / `pixfold.ndk` / `pixfold.rustToolchain` 覆盖。
   改了 Rust 源码后直接跑 `gate.sh` 即可（`InputDirectory` 声明让任务自己重跑，不必手工 cargo）。
 - 详见 [`docs/notes/rust-core-migration.md`](rust-core-migration.md) §3（工具链 + 11 条踩坑）。
