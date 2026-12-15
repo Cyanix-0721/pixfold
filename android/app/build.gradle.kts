@@ -302,7 +302,8 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     ndkDir.set(
         File(
             providers.gradleProperty("pixfold.ndk").orNull
-                ?: "C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/28.2.13676358",
+                // 2026-12-16 起由 Android Studio 的 SDK Tools 装的 r30（有 package.xml，SDK Manager 认）。
+    ?: "C:/Users/Administrator/AppData/Local/Android/Sdk/ndk/30.0.16248370",
         ),
     )
     cargoExecutable.set(
