@@ -212,6 +212,8 @@
 ust/pixfold-core（手写 ZIP 写入/转写/CRC32 + JNI 桥 + Zip64 写入）与 Gradle cargoBuildAndroid/cargoBuildHost 任务。证据：golden 6 组 JDK 字节向量逐字节一致、CbzCodecContractTest 10 条两份实现逐字节相同、Rust 31 条测试、四道闸门 app 1203 / domain 995 全绿、gate-last.rc=0。未做：真机核对（待授权）。 | TODO | 
 ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebridge/* + PixFoldApplication.kt + AndroidManifest.xml + pp/build.gradle.kts + CbzMetaRewriterTest.kt + TempFileSpillStore.kt + CbzCodecContractTest.kt + docs/notes/rust-core-migration.md |
 
+| 2026-12-16 | **已打包 CBZ 卷可扫描**（分支 `d4/cbz-packed-volumes`）：工作区扫描认「直接放 .cbz 的目录」= 系列、每个 .cbz = 一卷（`collectionsFrom` 新增分支、`ImageCollection.packedCbz`；`comicVolumesFrom` 产出 `pages=空、included=false、cbzFileName=真实文件名` 的卷）。这类卷只走「更新元数据」，不进「整理图片」/「打包」。页数从 zip 中央目录读（EOCD→CD，含 Zip64，不解压整包），新增 `PackedPageCountProbe` 端口 + `SafVolumeProbeSession` 探测，`ComicVolume.packedPageCount`。既有 `AndroidSafSourceOfflineTest` 的 .cbz 断言相应更新。四道闸门绿：2208 tests / 0 失败 / `gate-last.rc=0`。**真机未验**。 | `9159456`，合并 `d3224fc` | `SourceGroups.kt` + `ImageCollection.kt` + `SourceDoc.kt` + `ComicVolumesFrom.kt` + `Metadata.kt` + `PackedPageCountProbe.kt`(新) + `SafPackPlatform.kt` + `PixFoldApp.kt` + `WorkspaceBar.kt` + 4 个新测试 + 2 个旧测试 + `HANDBOOK.md` |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。
