@@ -539,7 +539,8 @@ fun LibrarySteps(
         val updater = metaUpdater ?: return
         updatePreflight = null
         updateSizeBytes = null
-        updateEntryCount = null
+        // 总条目数 = 页数 + 新写的 ComicInfo —— 确认框显示「条目数：N」、进度圈的总数都靠它。
+        updateEntryCount = updateEntryCountOf(volume)
         updateDone = 0
         updateTotal = 0
         updateCancelling = false
@@ -579,7 +580,9 @@ fun LibrarySteps(
         // 每次执行前复位：上次取消过会让这一次的按钮一进来就是禁用态。
         updateCancelling = false
         updateDone = 0
-        updateTotal = 0
+        // 总数先放上（= updateEntryCount）：原生 rewrite 的回调 total 恒 0（顺序读不知道总数），
+        // 不先给的话进度就只剩「当前」一个数、转不确定态的圈（2026-12-16 用户指出的问题）。
+        updateTotal = updateEntryCount ?: 0
         updating = true
         val token = CancellationToken()
         updateCancelToken = token
@@ -596,7 +599,8 @@ fun LibrarySteps(
                         runCatching {
                             updater.update(plan, volume, { token.isCancelled }) { done, total ->
                                 updateDone = done
-                                updateTotal = total
+                                // total=0（原生 rewrite）不覆盖 startUpdate 的预期总数。
+                                if (total > 0) updateTotal = total
                             }
                         }.getOrElse { e ->
                             if (e is CancellationException) throw e
@@ -1129,6 +1133,15 @@ private fun BackgroundPackProgressDialog(
         volumeLabel = volumeLabel,
     )
 }
+
+/**
+ * 预计写进新包的条目数 = 页数 + 新写的 ComicInfo（1 条）。
+ *
+ * 页数为 0 = 页数未知 ⇒ null：**不编数字**，进度保持不确定态（与 `entryCount: 0` 的
+ * 「0 表示还不知道」同一口径）。
+ */
+internal fun updateEntryCountOf(volume: ComicVolume): Int? =
+    if (volume.pageCount > 0) volume.pageCount + 1 else null
 
 /** 记录上一次对账的卷列表（普通可变字段，避免组合期写快照状态触发多余重组）。 */
 private class LastLibraryVolumes(var volumes: List<ComicVolume>)
