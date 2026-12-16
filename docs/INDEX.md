@@ -241,7 +241,10 @@ ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebrid
 | **D4a** MVP 界面闭环 | 🔄 | 功能项（设置页/主题体系/全量 i18n/开源许可页）已落地并真机核对；工作区选取已搬到首页 + 工作区列表 v4（两分区/图钉/拖拽/上限 8）2026-10-26 真机全通过。**2026-10-26 用户裁决：不算完成** ——「UI 还有很多细节要打磨」，保持 🔄，不设退出日期 |
 | **D4b** MVP 真实文件闭环 | ✅ 2026-10-26 | 退出条件「真实文件端到端闭环」逐条取证：真实产出 CBZ（38,085,495 B / 79,764,587 B）、4.73 GiB + Zip64、改名执行与撤销、计划页预检、Series 三条语义、通知直达、双层圆环进度弹窗；CBZ 被 Kuro Reader Pro 1.6.7 打开 24/24 页。**原「未含工作流 C」一项已于 2026-10-26 深夜关闭**（就地更新独立成轮，不属于 D4b 的退出条件） |
 | **工作流 C** 就地更新 CBZ 元数据 | ✅ 代码+闸门 2026-10-26 / 真机 **6/6 全通过**（1–5 于 2026-10-27，验收 6 于 2026-11-08） | 临时包 + 三段式回退；流式整包重写（ZIP 无法只改一个条目）；`CbzMetaRewriter` 输出全 STORED、`ComicInfo.xml` 恒第 0 条；两处入口只给 `outputExists` 的卷。闸门 app 864 / domain 976 / lint 0 / APK 34,685,788 B；变异 M3/M7 等价、M4 只能真机断 |
+| **Rust 核心迁移**（IO+zip→Rust） | ✅ 2026-12-16 | 真机清单齐：isAvailable / rewriteCbz（4.7GB）/ writeCbz（4.7GB）；单条目≥4GiB 的 Zip64 分支按用户裁决不验（见 notes/rust-core-migration.md §9） |
 | **D5** 增强功能 | ⬜ | 未开始（原「CBZ 更新模式」一项已移出） |
+
+**下一步**：UI 重构（`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`，与 D5 同轮）。
 
 ## 旧编号映射：`§9.1「…」` 该去哪
 
