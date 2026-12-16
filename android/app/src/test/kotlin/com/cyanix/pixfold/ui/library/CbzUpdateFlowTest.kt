@@ -15,7 +15,10 @@ import com.cyanix.pixfold.domain.comic.ComicInfo
 import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdatePlan
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdater
 import com.cyanix.pixfold.domain.pack.UpdateFailure
+import com.cyanix.pixfold.domain.pack.UpdatePreflight
 import com.cyanix.pixfold.domain.source.SERIES_PREFIX
 import com.cyanix.pixfold.ui.expandChipWaterfall
 import org.junit.Rule
@@ -49,7 +52,7 @@ class CbzUpdateFlowTest {
     private val library = MockDataB.library
     private val withArchive: ComicVolume = library.volumes.first { it.outputExists }
 
-    private fun show(updater: FakeCbzMetaUpdater) {
+    private fun show(updater: CbzMetaUpdater) {
         rule.setContent {
             LibrarySteps(
                 rootPath = library.rootPath,
@@ -126,6 +129,49 @@ class CbzUpdateFlowTest {
             .fetchSemanticsNode()
             .config[SemanticsProperties.Text]
             .joinToString("") { it.text }
+
+
+    @Test
+    fun `update progress total comes from the volume page count when the codec reports total 0`() {
+        // 2026-12-16 用户：「更新时应该显示总进度，只显示当前不清楚进度」。
+        // 原生 rewrite 顺序读不知道总数（onProgress 的 total 恒 0）⇒ 界面用 pageCount + 1
+        // （页 + 新 ComicInfo）补上，进度圈必须是确定态（wavy），不再是「只有当前数」。
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val updater = object : CbzMetaUpdater {
+            override fun targetExists(volume: ComicVolume): Boolean = true
+            override fun preflight(plan: CbzMetaUpdatePlan, volume: ComicVolume): UpdatePreflight =
+                UpdatePreflight.Unknown
+            override fun update(
+                plan: CbzMetaUpdatePlan,
+                volume: ComicVolume,
+                shouldStop: () -> Boolean,
+                onProgress: (Int, Int) -> Unit,
+            ): CbzMetaUpdateOutcome {
+                onProgress(1, 0)
+                entered.countDown()
+                release.await()
+                return CbzMetaUpdateOutcome.Updated(entryCount = volume.pageCount + 1, xmlBytes = 42)
+            }
+        }
+        show(updater)
+        goToMetadata()
+        selectArchiveVolume()
+        rule.onNodeWithTag(TAG_METADATA_UPDATE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_UPDATE_CONFIRM_DIALOG).assertIsDisplayed()
+        rule.onNodeWithText(TestText.of(R.string.update_meta_confirm)).performClick()
+        rule.waitUntil(5_000) { entered.count == 0L }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_UPDATE_PROGRESS_WAVY).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_UPDATE_PROGRESS_LOADING).assertDoesNotExist()
+        val total = withArchive.pageCount + 1
+        rule.onNodeWithText("1 / $total").assertIsDisplayed()
+
+        release.countDown()
+        awaitUpdateSettled()
+    }
 
     @Test
     fun `no update entry anywhere when the updater is not injected`() {
