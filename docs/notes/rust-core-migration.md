@@ -130,3 +130,18 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 2. 真机：授权后装 APK，跑一次正常打包（小包）确认 `PixFoldNative.isAvailable == true`、
    产物能被阅读器打开；再跑一次大包确认 Zip64 的缺口。
 3. `CbzCodecRegistry` 是全局可变点（`@Volatile var`）—— app 启动装一次、测试 `resetToDefault()`。
+## 8. 真机补记（2026-12-16）：rewrite 两个只在真机暴露的缺陷
+
+1. **JNI 局部引用泄漏 → OOM**。4.7GB「子産み島2&3」（1599 页）点「更新元数据」→ 写到
+   `*.updating` 257,111,775 B 时 `java.lang.OutOfMemoryError`，随后 JNI 在 pending
+   exception 下 `FindClass` → SIGABRT。257MB ÷ 64KiB ≈ 3923 次 = 256MB 堆上限 →
+   根因是 `new_byte_array`（`JavaWriter.write`/`JavaReader.read`/`JavaSpillSlot.read|write`）与
+   `get_object_array_element`/`new_string` 的局部引用在 native 帧返回前不会释放（jni 0.21 的
+   `JByteArray` 没有 Drop）。修：每处用完立刻 `env.delete_local_ref(...)`。
+2. **带数据描述符（bit 3）的旧 `ComicInfo.xml` 无法跳过**。修完 OOM 后报
+   「要丢弃的条目 ComicInfo.xml 带数据描述符，无法安全跳过」——该包是 Java `ZipOutputStream` 写的，
+   **每个条目** flags 0x0808 / method 8 / size 0。修：`skip_data` 对 DEFLATED+descriptor 的
+   丢弃条用 inflate 读到底，再 `skip_data_descriptor`（回归：tests/rewrite.rs T15）。
+
+真机复验：更新成功 → 「元数据已更新（条目数 1600）」，5,070,079,031 → 5,078,975,271 B；
+新 ComicInfo.xml 在第 0 条（232 B, STORED）；Zip64 EOCD 生效（total 1600, cd_offset 5,078,882,468）。

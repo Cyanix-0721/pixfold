@@ -214,6 +214,8 @@ ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebrid
 
 | 2026-12-16 | **已打包 CBZ 卷可扫描**（分支 `d4/cbz-packed-volumes`）：工作区扫描认「直接放 .cbz 的目录」= 系列、每个 .cbz = 一卷（`collectionsFrom` 新增分支、`ImageCollection.packedCbz`；`comicVolumesFrom` 产出 `pages=空、included=false、cbzFileName=真实文件名` 的卷）。这类卷只走「更新元数据」，不进「整理图片」/「打包」。页数从 zip 中央目录读（EOCD→CD，含 Zip64，不解压整包），新增 `PackedPageCountProbe` 端口 + `SafVolumeProbeSession` 探测，`ComicVolume.packedPageCount`。既有 `AndroidSafSourceOfflineTest` 的 .cbz 断言相应更新。四道闸门绿：2208 tests / 0 失败 / `gate-last.rc=0`。**真机未验**。 | `9159456`，合并 `d3224fc` | `SourceGroups.kt` + `ImageCollection.kt` + `SourceDoc.kt` + `ComicVolumesFrom.kt` + `Metadata.kt` + `PackedPageCountProbe.kt`(新) + `SafPackPlatform.kt` + `PixFoldApp.kt` + `WorkspaceBar.kt` + 4 个新测试 + 2 个旧测试 + `HANDBOOK.md` |
 
+| 2026-12-16 | **真机验已打包 CBZ 卷 + Rust rewrite 两修**（分支 `d4/rewrite-jni-refs-fix`）：真机点 1599 页 4.7GB 的「更新元数据」→ ① OOM（写到 257MB≈64KiB×3923 打满 256MB 堆，`PixFoldNative.rewriteCbz`）根因 JNI 局部引用泄漏 → 全部 `delete_local_ref`；② 「要丢弃的条目 ComicInfo.xml 带数据描述符」→ `skip_data` 支持 DEFLATED+descriptor（inflate 到底 + 吃描述符，T15 回归）。真机复验：元数据已更新 条目数 1600，5,070,079,031→5,078,975,271 B，Zip64 EOCD cd_offset 5,078,882,468。闸门 rc=0。 | `7127297`，合并 `87e51ef` | `android.rs` + `rewrite.rs` + `tests/rewrite.rs` + `docs/notes/rust-core-migration.md` |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。
