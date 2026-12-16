@@ -294,7 +294,10 @@ class SafPackPlatformOfflineTest {
         )
 
         assertEquals(0, report.writtenCount)
-        assertIs<PackRunOutcome.MissingPages>(report.entries.single().outcome)
+        // 2026-12-16：`writeOne` 探测过之后 `writeCbz` 跳过重复探测（prechecked）⇒ 这个
+        // 「探测通过后又打不开」的窗口从 writeCbz 二次探测的 MissingPages 变成写入阶段
+        // 抛异常 → Failed。半成品照样被 discardFor 删掉。
+        assertIs<PackRunOutcome.Failed>(report.entries.single().outcome)
         assertFalse(
             provider.fileAt("SeriesA/Partial.cbz").exists(),
             "写入中途失败必须由 discardFor 删除半成品 CBZ，不得在用户目录留下残缺文件",

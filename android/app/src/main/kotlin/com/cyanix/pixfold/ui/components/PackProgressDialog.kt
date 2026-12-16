@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.PagePhase
 import com.cyanix.pixfold.domain.task.TaskProgress
 
 /** 打包进度弹窗本体。 */
@@ -101,6 +102,8 @@ fun PackProgressDialog(
     modifier: Modifier = Modifier,
     cancelling: Boolean = false,
     volumeLabel: String? = null,
+    /** 页级进度处在「检查缺页」还是「写入」阶段（2026-12-16：0% 停留那次）。 */
+    pagePhase: PagePhase = PagePhase.Writing,
 ) {
     // 二次确认：打包中途取消会留下不完整 CBZ（用户 2026-10-20 裁决要求确认）。
     // 状态放组件内部 —— 调用方只需要知道「用户最终决定取消」，中间那一步是
@@ -258,7 +261,12 @@ fun PackProgressDialog(
             if (pageDone != null && pageTotal != null && pageTotal > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.pack_progress_pages, pageDone, pageTotal),
+                    text = stringResource(
+                        if (pagePhase == PagePhase.Checking) R.string.pack_progress_checking_pages
+                        else R.string.pack_progress_pages,
+                        pageDone,
+                        pageTotal,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

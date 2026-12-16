@@ -106,6 +106,16 @@ fun setVolumeIncluded(state: LibraryState, volumeId: String, included: Boolean):
     return state.copy(volumes = replaceVolume(state.volumes, setIncluded(volume, included)))
 }
 
+/** 全选 / 全不选：全部卷的 `included` 一起设（2026-12-16 用户要求）。 */
+fun setAllIncluded(state: LibraryState, included: Boolean): LibraryState =
+    state.copy(volumes = state.volumes.map { setIncluded(it, included) })
+
+/** 一个 1 级条目（系列，或一个单本）整组勾选/取消。 */
+fun setGroupIncluded(state: LibraryState, group: VolumeGroup, included: Boolean): LibraryState {
+    val ids = group.volumes.map { it.id }.toSet()
+    return state.copy(volumes = state.volumes.map { if (it.id in ids) setIncluded(it, included) else it })
+}
+
 /** 用编辑后的卷替换库中的对应项(元数据编辑器的唯一写回入口)。 */
 fun updateVolume(state: LibraryState, volume: ComicVolume): LibraryState =
     state.copy(volumes = replaceVolume(state.volumes, volume))

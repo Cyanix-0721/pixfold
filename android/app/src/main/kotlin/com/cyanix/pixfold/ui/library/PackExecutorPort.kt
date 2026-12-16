@@ -53,6 +53,8 @@ interface PackExecutorPort {
         token: CancellationToken,
         onProgress: (TaskProgress) -> Unit,
         onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit = { _, _, _ -> },
+        /** 探测阶段每确认一页可打开回调（2026-12-16：给 0% 停留补上进度）。 */
+        onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit = { _, _, _ -> },
     ): PackUiOutcome
 
     /**

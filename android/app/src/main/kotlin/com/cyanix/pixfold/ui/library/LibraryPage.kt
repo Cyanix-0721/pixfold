@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -42,6 +43,8 @@ import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.comic.VolumeGroup
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.selectVolume
+import com.cyanix.pixfold.domain.library.setAllIncluded
+import com.cyanix.pixfold.domain.library.setGroupIncluded
 import com.cyanix.pixfold.domain.library.setVolumeIncluded
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.text.Msg
@@ -80,6 +83,12 @@ fun volumeCardTag(id: String) = "library-volume-$id"
 
 /** 卷的 included 勾选框。 */
 fun volumeIncludedTag(id: String) = "library-included-$id"
+
+/** 顶部「全选 / 全不选」按钮（2026-12-16 用户要求）。 */
+const val TAG_LIBRARY_SELECT_ALL = "library-select-all"
+
+/** 系列级勾选框。 */
+fun seriesSelectTag(name: String) = "library-series-select-$name"
 
 /** 系列分组标题。 */
 fun seriesHeaderTag(series: String) = "library-series-$series"
@@ -218,6 +227,13 @@ fun LibraryPage(
                         modifier = Modifier.testTag(TAG_LIBRARY_SUMMARY),
                     )
                 }
+                val allIncluded = state.volumeCount > 0 && state.includedCount == state.volumeCount
+                TextButton(
+                    onClick = { onStateChange(setAllIncluded(state, !allIncluded)) },
+                    modifier = Modifier.testTag(TAG_LIBRARY_SELECT_ALL),
+                ) {
+                    Text(stringResource(if (allIncluded) R.string.lib_select_none else R.string.lib_select_all))
+                }
             }
         }
 
@@ -264,7 +280,9 @@ fun LibraryPage(
                 // 就是那一本 —— 给每个单本配一个「系列头 + 1 卷」读起来像在说"这些单本
                 // 各自是一个系列"。系列头只在 group.isSeries 时出现。
                 if (group.isSeries) {
-                    item(key = "series-${group.key}") { SeriesHeader(group = group) }
+                    item(key = "series-${group.key}") {
+                        SeriesHeader(group = group, onToggleAll = { onStateChange(setGroupIncluded(state, group, it)) })
+                    }
                 }
                 val groupCount = group.volumes.size
                 itemsIndexed(group.volumes, key = { _, it -> it.id }) { index, volume ->
@@ -322,7 +340,7 @@ private fun LibraryEmptyState() {
  * 只渲染**真系列**。单本不进来 —— 见调用点注释。
  */
 @Composable
-private fun SeriesHeader(group: VolumeGroup) {
+private fun SeriesHeader(group: VolumeGroup, onToggleAll: (Boolean) -> Unit) {
     val volumes = group.volumes
     val pending = volumes.count { it.needsConfirmation }
     val seriesTitle = group.name
@@ -355,6 +373,15 @@ private fun SeriesHeader(group: VolumeGroup) {
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             )
         }
+        // 系列级勾选（2026-12-16 用户要求）：勾/取消整个系列里的卷。
+        val seriesSelectCd = stringResource(R.string.lib_series_select_cd, group.name)
+        Checkbox(
+            checked = volumes.all { it.included },
+            onCheckedChange = onToggleAll,
+            modifier = Modifier
+                .testTag(seriesSelectTag(group.name))
+                .semantics { contentDescription = seriesSelectCd },
+        )
     }
 }
 

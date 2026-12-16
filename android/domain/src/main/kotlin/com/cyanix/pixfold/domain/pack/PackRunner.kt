@@ -131,6 +131,8 @@ fun runPackPlans(
     timeMillis: Long,
     onProgress: (TaskProgress, Int) -> Unit = { _, _ -> },
     onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit = { _, _, _ -> },
+    /** 探测阶段每确认一页可打开回调（2026-12-16：给 0% 停留补上进度）。 */
+    onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit = { _, _, _ -> },
 ): PackRunReport {
     require(timeMillis > 0) { "timeMillis 必须为正：$timeMillis（时间戳需由调用方显式给定以保证可复现）" }
 
@@ -147,9 +149,14 @@ fun runPackPlans(
 
         val outcome = when {
             plan.skipped -> PackRunOutcome.Skipped
-            else -> writeOne(plan, bytes, sink, timeMillis) { done, total ->
-                onPageWritten(index, done, total)
-            }
+            else -> writeOne(
+                plan = plan,
+                bytes = bytes,
+                sink = sink,
+                timeMillis = timeMillis,
+                onPageWritten = { done, total -> onPageWritten(index, done, total) },
+                onPageChecked = { checked, total -> onPageChecked(index, checked, total) },
+            )
         }
         entries += PackRunEntry(plan, outcome)
 
@@ -175,6 +182,7 @@ private fun writeOne(
     sink: CbzOutputSink,
     timeMillis: Long,
     onPageWritten: (Int, Int) -> Unit = { _, _ -> },
+    onPageChecked: (Int, Int) -> Unit = { _, _ -> },
 ): PackRunOutcome {
     val cbzPlan = buildCbzWritePlan(plan.volume)
 
@@ -183,10 +191,17 @@ private fun writeOne(
     // 探测**只问能不能打开**,不读内容 —— 旧实现调 `bytesOf` 会把整页读进内存,
     // 在 256MB 堆上遇到 100MB 的页直接 OOM(真机实测,且留下 0 字节 CBZ)。
     // 开完立即关,避免泄漏文件描述符。
-    val missing = cbzPlan.pages.filter { page ->
-        val stream = bytes.openFor(page.itemId) ?: return@filter true
+    val missing = ArrayList<com.cyanix.pixfold.domain.pack.CbzPageEntry>()
+    var checked = 0
+    for (page in cbzPlan.pages) {
+        val stream = bytes.openFor(page.itemId)
+        if (stream == null) {
+            missing += page
+            continue
+        }
         runCatching { stream.close() }
-        false
+        checked++
+        onPageChecked(checked, cbzPlan.pages.size)
     }
     if (missing.isNotEmpty()) return PackRunOutcome.MissingPages(missing)
 
@@ -195,7 +210,8 @@ private fun writeOne(
 
     // ③ 写入。失败时必须请求清理 —— 否则半成品留在目标目录。
     return try {
-        val result = out.use { writeCbz(cbzPlan, bytes, it, timeMillis, onPageWritten) }
+        // 上面已经逐页探测过（并报了 onPageChecked）⇒ 跳过 writeCbz 里重复的那一遍。
+        val result = out.use { writeCbz(cbzPlan, bytes, it, timeMillis, onPageWritten, onPageChecked, prechecked = true) }
         if (result.ok) {
             PackRunOutcome.Written(pageCount = cbzPlan.pageCount)
         } else {

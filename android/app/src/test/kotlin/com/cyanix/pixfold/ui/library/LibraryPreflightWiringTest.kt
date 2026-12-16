@@ -70,6 +70,7 @@ class LibraryPreflightWiringTest {
             token: CancellationToken,
             onProgress: (TaskProgress) -> Unit,
             onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit,
+            onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit,
         ): PackUiOutcome {
             executeCalls++
             return PackUiOutcome.Error("不应被调用")
@@ -186,6 +187,7 @@ class LibraryPreflightWiringTest {
                         token: CancellationToken,
                         onProgress: (TaskProgress) -> Unit,
                         onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit,
+                        onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit,
                     ): PackUiOutcome = PackUiOutcome.Error("不应被调用")
                 },
             )

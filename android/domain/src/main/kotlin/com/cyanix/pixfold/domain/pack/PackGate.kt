@@ -68,6 +68,7 @@ fun runPackPlansChecked(
     timeMillis: Long,
     onProgress: (TaskProgress, Int) -> Unit = { _, _ -> },
     onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit = { _, _, _ -> },
+    onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit = { _, _, _ -> },
 ): PackCheckedOutcome {
     val preflight = preflightPackPlans(
         plans = plans,
@@ -88,6 +89,7 @@ fun runPackPlansChecked(
             timeMillis = timeMillis,
             onProgress = onProgress,
             onPageWritten = onPageWritten,
+            onPageChecked = onPageChecked,
         ),
     )
 }

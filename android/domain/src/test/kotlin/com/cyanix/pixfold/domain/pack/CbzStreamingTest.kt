@@ -428,4 +428,31 @@ class ProbeDoesNotReadContentTest {
                 "否则 100MB 的页会把整页拉进内存",
         )
     }
+    /** 2026-12-16：探测缺页阶段也要报进度（1 分钟级 0% 停留的根因）。 */
+    @Test
+    fun `page check progress is reported for every page before the first page is written`() {
+        val volume = aot1.copy(
+            pages = aot1.pages.take(4),
+            pageOrder = pageOrderOf(aot1.pages.take(4)),
+        )
+        val bytes = streamingPageByteSource { ByteArray(64) { 3 }.inputStream() }
+        val sink = CbzOutputSink { ByteArrayOutputStream() }
+        val events = mutableListOf<String>()
+
+        runPackPlans(
+            plans = buildPackagePlans(listOf(volume)),
+            bytes = bytes,
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = time,
+            onPageWritten = { _, done, _ -> events += "w$done" },
+            onPageChecked = { _, done, total -> events += "c$done/$total" },
+        )
+
+        assertEquals(
+            listOf("c1/4", "c2/4", "c3/4", "c4/4", "w1", "w2", "w3", "w4"),
+            events,
+            "先逐页报「检查」再逐页报「写入」，且各只报一遍",
+        )
+    }
 }

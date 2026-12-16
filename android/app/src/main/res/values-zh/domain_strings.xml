@@ -224,8 +224,8 @@
     <!-- ============ 工作流 C：就地更新已有 CBZ 里的 ComicInfo.xml ============ -->
     <string name="domain_update_meta_title">更新元数据</string>
     <string name="domain_update_meta_size_warning">压缩包体积 %1$s。整包会被重写，且无法撤销。</string>
-    <string name="domain_update_meta_entry_summary">所有条目原样保留（共 %1$d 个），只替换 ComicInfo.xml。</string>
-    <string name="domain_update_done_summary">%1$s 已写入新的 ComicInfo.xml（条目数：%2$d）。</string>
+    <string name="domain_update_meta_entry_summary">共 %1$d 页原样保留，只替换 ComicInfo.xml。</string>
+    <string name="domain_update_done_summary">%1$s 已写入新的 ComicInfo.xml（共 %2$d 页）。</string>
     <string name="domain_update_fail_target_missing">压缩包不在了，可能已被删除或改名——刷新列表后重试。</string>
     <string name="domain_update_fail_permission_lost">文件夹授权失效了，请重新选择工作区文件夹。</string>
     <string name="domain_update_fail_no_space">剩余空间不足以写出新的压缩包，腾出空间后重试。</string>

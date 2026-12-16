@@ -165,9 +165,14 @@ class SafMetaUpdater(
                         timeMillis = timeMillis,
                         spillStore = spillDir?.let { FileSpillStore(it) },
                         // 原生 rewrite 顺序读不知道总数（回调 total 恒 0）⇒ 用 plan.entryCount
-                        // （页数 + 1，LibrarySteps 算的）补上，进度圈才是确定态。
+                        // （= 页数，LibrarySteps 算的）补上，进度圈才是确定态。
+                        // done 是「写出的条目数」（第 1 个是 ComicInfo）→ 换成页数要 -1。
                         onEntryWritten = { done, total ->
-                            onProgress(done, if (total > 0) total else plan.entryCount)
+                            if (plan.entryCount > 0) {
+                                onProgress((done - 1).coerceAtLeast(0), plan.entryCount)
+                            } else {
+                                onProgress(done, total)
+                            }
                         },
                         // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 ——
                         // 原包一个字节都没动过。停在条目中间才会留下中央目录不完整的包。
