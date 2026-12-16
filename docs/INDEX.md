@@ -218,6 +218,8 @@ ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebrid
 
 | 2026-12-16 | **更新元数据进度显示总条目数**（分支 `d4/update-progress-total`）：用户提「更新时只显示当前不清楚进度」「打包双层、重新打包单层」。`CbzUpdateProgressDialog` 已有确定态（total>0 → wavy 环 + `done / total`）但原生 rewrite 回调 total 恒 0 → 永远不确定态。改：`updateEntryCountOf(volume)=pageCount+1`（页+新 ComicInfo；0 页⇒null 不编数）→ `updateEntryCount`（确认框「共 N 个条目」也显出来了）→ `startUpdate` 的 `updateTotal` 初值；`SafMetaUpdater` 回调 total=0 时用 `plan.entryCount` 兜底。新增 `CbzUpdateFlowTest` 用例（total=0 的半阻塞假 updater → wavy 在 / loading 不在 / 读 `1 / 1600`）。闸门 rc=0，2209 tests / 0 失败。**真机**：4.7GB 包确认框显示「所有条目原样保留（共 1600 个）」，进度框单层 wavy 环读 `288 / 1600`，完成「元数据已更新（条目数 1600）」。 | `439f947`, merge `04f0b8d` | `LibrarySteps.kt` + `SafMetaUpdater.kt` + `CbzUpdateFlowTest.kt` |
 
+| 2026-12-16 | **打包 UX 三修**（分支 `d4/pack-ux-fixes`）：① 漫画库加「全选/全不选」按钮（`TAG_LIBRARY_SELECT_ALL`）+ 系列头加系列级 Checkbox（`seriesSelectTag`，contentDescription）→ `setAllIncluded` / `setGroupIncluded`；② 更新元数据展示**页数 1599**（原 1600 是页数+ComicInfo）：`updateEntryCountOf` 去 +1、进度 `done-1`/total=pageCount、确认「共 %1$d 页原样保留」、结果「共 %2$d 页」、en 文案避开 PluralsCandidate；③ 进度弹窗卷名错位：`BackgroundPackProgressDialog` 的 volumeLabel 改用 `volumes.filter{it.included}` 索引（原来用 `progress.processed` 索引全量 volumes，只勾 1 卷时显示第一卷）。**未做**：打包开头 0% 停约 1min（`PackRunner.writeOne` 的 1599 次 openFor 缺页预探测 + `writeCbz` 内部再探一遍，全程无进度回调）——待方案。闸门 rc=0（2200+）；并发偶发一次 `CbzCodecContractTest` UnsatisfiedLinkError（重跑即绿）。 | `930b90d`（分支 `d4/pack-ux-fixes`，未合并） | 11 files |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。
