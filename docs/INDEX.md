@@ -220,6 +220,8 @@ ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebrid
 
 | 2026-12-16 | **打包 UX 三修**（分支 `d4/pack-ux-fixes`）：① 漫画库加「全选/全不选」按钮（`TAG_LIBRARY_SELECT_ALL`）+ 系列头加系列级 Checkbox（`seriesSelectTag`，contentDescription）→ `setAllIncluded` / `setGroupIncluded`；② 更新元数据展示**页数 1599**（原 1600 是页数+ComicInfo）：`updateEntryCountOf` 去 +1、进度 `done-1`/total=pageCount、确认「共 %1$d 页原样保留」、结果「共 %2$d 页」、en 文案避开 PluralsCandidate；③ 进度弹窗卷名错位：`BackgroundPackProgressDialog` 的 volumeLabel 改用 `volumes.filter{it.included}` 索引（原来用 `progress.processed` 索引全量 volumes，只勾 1 卷时显示第一卷）。**未做**：打包开头 0% 停约 1min（`PackRunner.writeOne` 的 1599 次 openFor 缺页预探测 + `writeCbz` 内部再探一遍，全程无进度回调）——待方案。闸门 rc=0（2200+）；并发偶发一次 `CbzCodecContractTest` UnsatisfiedLinkError（重跑即绿）。 | `930b90d`（分支 `d4/pack-ux-fixes`，未合并） | 11 files |
 
+| 2026-12-16 | **打包探测阶段也报页进度**（分支 `d4/pack-ux-fixes`）：根因 = `PackRunner.writeOne` 的 1599 次 `openFor` 缺页预探测 + `writeCbz` 内部再探一遍，全程无进度回调 ⇒ 0% / 0 / 1 停约 1 分钟。改：`CbzWritePlan.writeCbz` / `runPackPlans` / `executePackPlans` / `runPackPlansChecked` / `PackExecutorPort.execute` 加 `onPageChecked(volumeIndex, checked, total)`；`writeOne` 探测后 `writeCbz(prechecked = true)` 跳过重复探测（原来二次探测的 MissingPages 窗口变成写入阶段 Failed，测试相应改）；`PackTaskBus` 加 `PagePhase{Checking,Writing}` + `Running.pagePhase`；`PackProgressDialog` 在 Checking 时显示「检查页 x / y」；新增 CbzStreamingTest 的「检查→写入」顺序断言。闸门 rc=0。 | `7a9050d` | 15 files |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。
