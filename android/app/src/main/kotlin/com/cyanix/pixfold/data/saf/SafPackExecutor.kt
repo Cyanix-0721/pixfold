@@ -118,6 +118,7 @@ class SafPackExecutor(
         token: CancellationToken,
         onProgress: (TaskProgress) -> Unit,
         onPageWritten: (volumeIndex: Int, pageDone: Int, pageTotal: Int) -> Unit,
+        onPageChecked: (volumeIndex: Int, checked: Int, total: Int) -> Unit,
     ): PackUiOutcome = withContext(Dispatchers.IO) {
         // ---- 1. 组装平台三件套 ----
         val sink = SafCbzOutputSink(appContext, treeUri) { plan -> outputDirRelOf(plan) }
@@ -151,6 +152,7 @@ class SafPackExecutor(
                 timeMillis = System.currentTimeMillis(),
                 onProgress = { progress, _ -> onProgress(progress) },
                 onPageWritten = onPageWritten,
+                onPageChecked = onPageChecked,
             )
         } catch (e: Exception) {
             // 领域层内部不该抛（它把 per-volume 失败都收进了报告），但「不该抛」不等于

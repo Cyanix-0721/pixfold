@@ -128,10 +128,10 @@ object PackTaskBus {
      * 并发交错时把 `cancelling = true` 覆盖回 `false`。
      * 非 Running 状态下直接忽略（收尾后再来的页回调没有意义）。
      */
-    fun publishPage(pageDone: Int, pageTotal: Int) {
+    fun publishPage(pageDone: Int, pageTotal: Int, phase: PagePhase = PagePhase.Writing) {
         mutableState.update { current ->
             val running = current as? PackTaskState.Running ?: return@update current
-            running.copy(pageDone = pageDone, pageTotal = pageTotal)
+            running.copy(pageDone = pageDone, pageTotal = pageTotal, pagePhase = phase)
         }
     }
 
@@ -200,6 +200,8 @@ sealed interface PackTaskState {
         val cancelling: Boolean,
         val pageDone: Int? = null,
         val pageTotal: Int? = null,
+        /** 页级进度现在处于哪个阶段（2026-12-16：检查缺页 / 写入）。默认写入。 */
+        val pagePhase: PagePhase = PagePhase.Writing,
     ) : PackTaskState
 
     /** 已收尾。结果要被界面取走（并在展示后 [PackTaskBus.consumeResult]）。 */
@@ -250,3 +252,11 @@ data class PackTaskRequest(
     /** 通知与恢复提示里给用户看的名字（工作区显示名）。 */
     val workspaceName: String,
 )
+
+/**
+ * 页级进度所处阶段（2026-12-16）：
+ * - [Checking] = 探测「每页能不能打开」（`writeOne` / `writeCbz` 的预探测）——
+ *   1 分钟级别的 0% 停留就发生在这里；
+ * - [Writing] = 真正写页。
+ */
+enum class PagePhase { Checking, Writing }

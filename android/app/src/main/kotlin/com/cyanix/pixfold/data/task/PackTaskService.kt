@@ -198,6 +198,10 @@ class PackTaskService : Service() {
                     // 一次 StateFlow 写入 —— 但每页本身就是一次 provider 读取 +
                     // 一次 ZIP 写入，一次状态更新的开销可以忽略。
                     onPageWritten = { _, done, total -> PackTaskBus.publishPage(done, total) },
+                    // 探测阶段（checking）：也是页级进度，界面显示「检查页 x / y」而不是停在 0%。
+                    onPageChecked = { _, checked, total ->
+                        PackTaskBus.publishPage(checked, total, PagePhase.Checking)
+                    },
                 )
                 // 取消标记从总线的令牌读，而不是猜「报告条数少了」——
                 // `packRunAsExecutionReport` 会把未处理的卷补成「尚未开始」，

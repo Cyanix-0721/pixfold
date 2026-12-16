@@ -166,6 +166,10 @@ fun writeCbz(
     out: OutputStream,
     timeMillis: Long,
     onPageWritten: (Int, Int) -> Unit = { _, _ -> },
+    /** 探测阶段每确认一页可打开回调 `(已检查, 总数)`（2026-12-16：给 0% 停留补上进度）。 */
+    onPageChecked: (Int, Int) -> Unit = { _, _ -> },
+    /** 调用方**已经探测过**全部页时可跳过这里重复的一遍（`PackRunner.writeOne` 就是）。 */
+    prechecked: Boolean = false,
 ): CbzWriteResult {
     // 参数校验前置:失败原因不该取决于"恰好缺不缺图"。CbzWriter.write 里也有同一断言,
     // 但缺图路径不会走到那里 —— 若只靠下游校验,`timeMillis = 0` + 缺图会静默返回
@@ -176,13 +180,22 @@ fun writeCbz(
     //
     // 这里**不再**把字节取成 ByteArray —— 那正是 OOM 的来源。探测只需要"能不能打开",
     // 打开后立刻关掉:留着不关会泄漏文件描述符(一次打包几百页就能耗尽 fd)。
-    val missing = plan.pages.filter { page ->
-        val stream = source.openFor(page.itemId) ?: return@filter true
-        runCatching { stream.close() }
-        false
-    }
-    if (missing.isNotEmpty()) {
-        return CbzWriteResult(writtenEntries = emptyList(), missing = missing)
+    if (!prechecked) {
+        val missing = ArrayList<CbzPageEntry>()
+        var checked = 0
+        for (page in plan.pages) {
+            val stream = source.openFor(page.itemId)
+            if (stream == null) {
+                missing += page
+                continue
+            }
+            runCatching { stream.close() }
+            checked++
+            onPageChecked(checked, plan.pages.size)
+        }
+        if (missing.isNotEmpty()) {
+            return CbzWriteResult(writtenEntries = emptyList(), missing = missing)
+        }
     }
 
     // 流式写入:每页两遍 —— 第一遍算 size/CRC(边读过丢),第二遍写出去。

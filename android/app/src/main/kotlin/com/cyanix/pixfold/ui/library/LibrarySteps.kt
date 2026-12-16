@@ -1135,6 +1135,7 @@ private fun BackgroundPackProgressDialog(
         onCancel = onCancel,
         cancelling = running.cancelling,
         volumeLabel = volumeLabel,
+        pagePhase = running.pagePhase,
     )
 }
 
