@@ -222,6 +222,8 @@ ust/** + CbzCodec.kt + CbzMetaRewriter.kt + CbzWritePlan.kt + pp/.../nativebrid
 
 | 2026-12-16 | **打包探测阶段也报页进度**（分支 `d4/pack-ux-fixes`）：根因 = `PackRunner.writeOne` 的 1599 次 `openFor` 缺页预探测 + `writeCbz` 内部再探一遍，全程无进度回调 ⇒ 0% / 0 / 1 停约 1 分钟。改：`CbzWritePlan.writeCbz` / `runPackPlans` / `executePackPlans` / `runPackPlansChecked` / `PackExecutorPort.execute` 加 `onPageChecked(volumeIndex, checked, total)`；`writeOne` 探测后 `writeCbz(prechecked = true)` 跳过重复探测（原来二次探测的 MissingPages 窗口变成写入阶段 Failed，测试相应改）；`PackTaskBus` 加 `PagePhase{Checking,Writing}` + `Running.pagePhase`；`PackProgressDialog` 在 Checking 时显示「检查页 x / y」；新增 CbzStreamingTest 的「检查→写入」顺序断言。闸门 rc=0。**真机**：全选 15→18、全不选→0；系列头勾选 `青水庵` 0→2→0；更新确认框「共 692 页原样保留」；只勾 unzip 打包截屏 `检查页 59 / 1599`（3%）+ 卷名 `子産み島2&3_unzip`，然后成功 1 → `子産み島2&3_unzip (1).cbz`。 | `7a9050d` → merge `c08943f` | 15 files |
 
+| 2026-12-16 | **Rust 核心迁移收尾**：真机清单齐 —— isAvailable / rewriteCbz / writeCbz（4.7GB 包）；单条目≥4GiB Zip64 分支按用户裁决不再验（现实不存在单图 4GB+）。`docs/notes/rust-core-migration.md` §6/§7 更新、新增 §9。 | docs |
+
 ## 当前状态
 
 阶段路线、退出条件与各阶段状态以 [`docs/product/HANDBOOK.md` §9](../docs/product/HANDBOOK.md) 为准，本节只是速览。

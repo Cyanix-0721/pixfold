@@ -114,12 +114,13 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 
 ## 6. 本轮**没做**的（诚实登记）
 
-- **真机核对**：未做（需用户逐次授权）。四道闸门绿 + 契约测试绿**不等于**真机通过。
+- ~~**真机核对**：未做~~ → **已做（2026-12-16）见 §9**。
 - **桌面 CLI 复用**：本轮只在 `rust/pixfold-core/examples/desktop_cli.rs` 留了一个可编译入口
   （`cargo run --example desktop_cli -- <cbz> <xml> <out>`），未做正式 CLI。
 - **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 > 65535 或
   cd size/offset ≥ 4 GiB → Zip64 EOCD + locator）。65536 条目的用例已被 JDK `ZipFile` 读回
   （`entries=65537`）。**「单条目 ≥ 4 GiB」那条分支没跑过真数据**（造 4 GiB 太贵）——只有代码推演。
+  （2026-12-16 用户裁决：现实不存在单个图片 4GB 以上、打包后 >4GB 都很少 ⇒ 该分支**不再验**，记作已知空白。）
 - **`setUseZip64` 的接线**：Kotlin 侧本来也没接（`Zip64Assessment` 有判定、无接线），本轮未改变。
 - **UI 重构**：另一件事（交接文档 §四），本轮没动。
 
@@ -145,3 +146,13 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 
 真机复验：更新成功 → 「元数据已更新（条目数 1600）」，5,070,079,031 → 5,078,975,271 B；
 新 ComicInfo.xml 在第 0 条（232 B, STORED）；Zip64 EOCD 生效（total 1600, cd_offset 5,078,882,468）。
+
+## 9. 真机核对完成（2026-12-16）
+
+- `PixFoldNative.isAvailable == true`：nativeloader 日志 `Load .../libpixfold_core.so ... ok`。
+- `rewriteCbz`（更新元数据 · 4.7GB / 1599 页包）：成功「元数据已更新（条目数 1600）」；5,070,079,031 →
+  5,078,975,271 B；Zip64 EOCD cd_offset 5,078,882,468。途中修 2 个真机缺陷（§8）。
+- `writeCbz`（打包 · 同 1599 页解压结果）：成功 1「共 1 项：成功 1」；产物 5,078,975,334 B；
+  Zip64 EOCD total 1600 / cd_offset 5,078,882,531。
+- 单条目 ≥4GiB 的 Zip64 扩展字段分支：**未验、不再验**（用户 2026-12-16：现实不存在单图 4GB 以上）——已知空白。
+- **结论：Rust 核心迁移完成。**
