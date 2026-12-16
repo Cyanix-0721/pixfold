@@ -3,6 +3,9 @@
 > **性质**：交接笔记（非产品权威；产品决策唯一权威仍以 [`docs/product/HANDBOOK.md`](../product/HANDBOOK.md) 为准）。
 > **写于**：2026-12-15 21:58 (+08:00)。本文所有结论在写下那一刻为真，之后可能已变 —— **动手前先核对 `git status` / `git log` / 分支是否还在 / 待办是否已完成**。
 > **关联**：[`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](../superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md)（第二步的 UI 设计规格）
+>
+> **2026-12-16 更新**：第 1 步**核心迁移 ✅ 已完成**（见 `docs/notes/rust-core-migration.md` §9）。**现在从第 2 步 UI 重构开始**（S0–S9，与 D5 同轮）。
+> 动手前先 `git log --oneline -5` / `git status` 核对（`dev` 应含 `c42d32a`）。
 
 ---
 
