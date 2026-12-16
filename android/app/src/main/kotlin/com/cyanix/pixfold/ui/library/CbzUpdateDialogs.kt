@@ -370,7 +370,7 @@ fun CbzUpdateResultDialog(
     val ok = outcome is CbzMetaUpdateOutcome.Updated
     val body: String = when (outcome) {
         is CbzMetaUpdateOutcome.Updated ->
-            textOf(TextKey.UpdateDoneSummary, volumeName, outcome.entryCount)
+            textOf(TextKey.UpdateDoneSummary, volumeName, (outcome.entryCount - 1).coerceAtLeast(0))
         is CbzMetaUpdateOutcome.Failed -> {
             val key = updateFailureKey(outcome.reason)
             val base = if (key != null) textOf(key) else ""

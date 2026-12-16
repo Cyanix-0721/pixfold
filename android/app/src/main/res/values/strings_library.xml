@@ -71,6 +71,9 @@
     <string name="lib_volume_cd">Volume %1$s%2$s</string>
     <string name="lib_volume_cd_selected">\u0020(currently selected)</string>
     <string name="lib_include_cd">Include volume %1$s</string>
+    <string name="lib_select_all">Select all</string>
+    <string name="lib_select_none">Select none</string>
+    <string name="lib_series_select_cd">Select series %1$s</string>
     <string name="lib_volume_current">Current</string>
     <plurals name="lib_volume_suggestion">
         <item quantity="one">%1$d page · suggested Title "%2$s" (%3$s)</item>

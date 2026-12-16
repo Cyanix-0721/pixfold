@@ -143,4 +143,18 @@ class LibraryStateTest {
         assertEquals(state, state.copy(), "缓存字段不得破坏 data class 的 equals 语义")
         assertEquals(state.hashCode(), state.copy().hashCode(), "缓存字段不得破坏 data class 的 hashCode 语义")
     }
+    @Test
+    fun `setAllIncluded turns every volume on or off`() {
+        assertEquals(0, setAllIncluded(state, false).includedCount)
+        assertEquals(state.volumeCount, setAllIncluded(setAllIncluded(state, false), true).includedCount)
+    }
+
+    @Test
+    fun `setGroupIncluded only touches the volumes of that group`() {
+        val group = state.seriesGroups.first { it.isSeries }
+        val after = setGroupIncluded(state, group, false)
+        assertTrue(group.volumes.all { v -> after.volumes.first { it.id == v.id }.included.not() })
+        assertTrue(after.volumes.filter { it.id !in group.volumes.map { g -> g.id } }.all { it.included })
+        assertEquals(state.includedCount - group.volumeCount, after.includedCount)
+    }
 }

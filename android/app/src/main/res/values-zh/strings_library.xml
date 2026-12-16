@@ -66,6 +66,9 @@
     <string name="lib_volume_cd">卷 %1$s%2$s</string>
     <string name="lib_volume_cd_selected">（当前选中）</string>
     <string name="lib_include_cd">勾选卷 %1$s</string>
+    <string name="lib_select_all">全选</string>
+    <string name="lib_select_none">全不选</string>
+    <string name="lib_series_select_cd">勾选系列 %1$s</string>
     <string name="lib_volume_current">当前</string>
     <plurals name="lib_volume_suggestion">
         <item quantity="other">%1$d 页 · 建议 Title「%2$s」（%3$s）</item>

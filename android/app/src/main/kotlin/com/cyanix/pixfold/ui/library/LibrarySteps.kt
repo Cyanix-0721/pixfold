@@ -1121,8 +1121,12 @@ private fun BackgroundPackProgressDialog(
     val running = busState as? PackTaskState.Running ?: return
     // 正在写的卷名（弹窗底部一行）。取 `processed` 指向的那一卷：
     // 用 `dirPath`（含作者前缀）而不是清洗后的 `title`（User said m15457）。
-    val volumeLabel = remember(running.progress.processed, volumes) {
-        volumes.getOrNull(running.progress.processed)?.dirPath?.takeIf { it.isNotEmpty() }
+    // 2026-12-16 真机缺陷：`progress.processed` 是**计划列表**（buildPackagePlans 过滤后的
+    // included 卷）里的下标，不能拿去索引全量 volumes（只勾 1 卷时显示成了第一卷
+    // [A極振り…]）。按同一个过滤（included）后的列表取。
+    val includedVolumes = remember(volumes) { volumes.filter { it.included } }
+    val volumeLabel = remember(running.progress.processed, includedVolumes) {
+        includedVolumes.getOrNull(running.progress.processed)?.dirPath?.takeIf { it.isNotEmpty() }
     }
     PackProgressDialog(
         progress = running.progress,
@@ -1135,13 +1139,13 @@ private fun BackgroundPackProgressDialog(
 }
 
 /**
- * 预计写进新包的条目数 = 页数 + 新写的 ComicInfo（1 条）。
+ * 更新时要显示的**页数**（= `volume.pageCount`）。
  *
- * 页数为 0 = 页数未知 ⇒ null：**不编数字**，进度保持不确定态（与 `entryCount: 0` 的
- * 「0 表示还不知道」同一口径）。
+ * 2026-12-16 用户指正：之前给的是「页数 + ComicInfo」= 条目数（1600）—— 把 ComicInfo
+ * 也算进去了。界面说「页数」就该是 1599。页数为 0 = 未知 ⇒ null：**不编数字**。
  */
 internal fun updateEntryCountOf(volume: ComicVolume): Int? =
-    if (volume.pageCount > 0) volume.pageCount + 1 else null
+    if (volume.pageCount > 0) volume.pageCount else null
 
 /** 记录上一次对账的卷列表（普通可变字段，避免组合期写快照状态触发多余重组）。 */
 private class LastLibraryVolumes(var volumes: List<ComicVolume>)

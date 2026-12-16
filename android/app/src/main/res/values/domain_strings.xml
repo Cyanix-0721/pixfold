@@ -240,8 +240,8 @@
     <!-- ============ Workflow C: update ComicInfo.xml inside an existing CBZ ============ -->
     <string name="domain_update_meta_title">Update metadata</string>
     <string name="domain_update_meta_size_warning">The archive is %1$s. The whole file is rewritten, and this cannot be undone.</string>
-    <string name="domain_update_meta_entry_summary">Every entry is kept (%1$d). Only ComicInfo.xml is replaced.</string>
-    <string name="domain_update_done_summary">%1$s now carries the new ComicInfo.xml (entries: %2$d).</string>
+    <string name="domain_update_meta_entry_summary">Kept page count: %1$d. Only ComicInfo.xml is replaced.</string>
+    <string name="domain_update_done_summary">%1$s now carries the new ComicInfo.xml (page count: %2$d).</string>
     <string name="domain_update_fail_target_missing">The archive is gone — it may have been deleted or renamed. Refresh the library and try again.</string>
     <string name="domain_update_fail_permission_lost">Access to the folder was revoked. Pick the workspace folder again.</string>
     <string name="domain_update_fail_no_space">Not enough free space to write the new archive. Free some space and retry.</string>

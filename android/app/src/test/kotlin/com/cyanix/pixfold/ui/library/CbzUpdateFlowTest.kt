@@ -166,7 +166,7 @@ class CbzUpdateFlowTest {
 
         rule.onNodeWithTag(TAG_UPDATE_PROGRESS_WAVY).assertIsDisplayed()
         rule.onNodeWithTag(TAG_UPDATE_PROGRESS_LOADING).assertDoesNotExist()
-        val total = withArchive.pageCount + 1
+        val total = withArchive.pageCount
         rule.onNodeWithText("1 / $total").assertIsDisplayed()
 
         release.countDown()
