@@ -78,7 +78,7 @@ impl Write for JavaWriter {
         let signed: Vec<i8> = buf.iter().map(|b| *b as i8).collect();
         env.set_byte_array_region(&arr, 0, &signed)
             .map_err(|e| std::io::Error::other(format!("set_byte_array_region 失败：{e}")))?;
-        env.call_method(
+        let call = env.call_method(
             &out,
             "write",
             SIG_WRITE,
@@ -87,8 +87,13 @@ impl Write for JavaWriter {
                 JValue::Int(0),
                 JValue::Int(buf.len() as i32),
             ],
-        )
-        .map_err(|e| std::io::Error::other(format!("OutputStream.write 失败：{e}")))?;
+        );
+        // ★ 局部引用必须显式删：jni 0.21 的 JByteArray 没有 Drop，而 native 帧返回前
+        //   所有局部引用都不会被回收。一次 4.7GB 转写要调这里的 write 上千次 ——
+        //   2026-12-16 真机：写到 257MB（≈64KiB × 3923 次 = 245MiB 堆）就
+        //   OutOfMemoryError 崩了。删掉立刻可回收。
+        let _ = env.delete_local_ref(arr);
+        call.map_err(|e| std::io::Error::other(format!("OutputStream.write 失败：{e}")))?;
         Ok(buf.len())
     }
 
@@ -159,6 +164,9 @@ impl Read for JavaReader {
             let global = env
                 .new_global_ref(&fresh)
                 .map_err(|e| std::io::Error::other(format!("new_global_ref 失败：{e}")))?;
+            // 转成 GlobalRef 之后，new_byte_array 的那个局部引用要删掉（同 write 的教训）：
+            // 头部读取的 buf 尺寸在 4/2/30/64KiB 之间来回变，每次都要新建一块。
+            let _ = env.delete_local_ref(fresh);
             self.buffer = Some(global);
             self.buffer_len = want;
         }
@@ -224,10 +232,13 @@ fn collect_pages(
         let name_obj = env.get_object_array_element(file_names, i).ok()?;
         let id: JString = id_obj.into();
         let name: JString = name_obj.into();
-        out.push(CbzPage::new(
-            jstring_to_string(env, &id)?,
-            jstring_to_string(env, &name)?,
-        ));
+        let id_s = jstring_to_string(env, &id);
+        let name_s = jstring_to_string(env, &name);
+        // get_object_array_element 每次给一个局部引用，同样不能留到 native 帧结束
+        // （每页 2 个，千页就是几千个）。
+        let _ = env.delete_local_ref(id);
+        let _ = env.delete_local_ref(name);
+        out.push(CbzPage::new(id_s?, name_s?));
     }
     Some(out)
 }
@@ -296,10 +307,13 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
             .l()
             .ok()?;
         if stream.is_null() {
+            let _ = env.delete_local_ref(key);
             return None;
         }
         // 这里必须**把 `GlobalRef` 存进 `JavaReader`**，不能只存裸指针 —— 见该结构体的文档。
         let global = env.new_global_ref(&stream).ok()?;
+        let _ = env.delete_local_ref(stream);
+        let _ = env.delete_local_ref(key);
         Some(Box::new(JavaReader {
             env: env_ptr,
             input: global,
@@ -380,8 +394,9 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
         let signed: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
         env.set_byte_array_region(&arr, 0, &signed)
             .map_err(|e| CoreError::Io(format!("set_byte_array_region 失败：{e}")))?;
-        env.call_method(&slot, "write", SIG_SLOT_WRITE, &[JValue::Object(&arr)])
-            .map_err(|e| CoreError::Io(format!("SpillSlot.write 失败：{e}")))?;
+        let call = env.call_method(&slot, "write", SIG_SLOT_WRITE, &[JValue::Object(&arr)]);
+        let _ = env.delete_local_ref(arr);
+        call.map_err(|e| CoreError::Io(format!("SpillSlot.write 失败：{e}")))?;
         Ok(())
     }
 
@@ -402,17 +417,19 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
         let arr = env
             .new_byte_array(buf.len() as i32)
             .map_err(|e| CoreError::Io(format!("new_byte_array 失败：{e}")))?;
-        let n = env
-            .call_method(&slot, "read", SIG_SLOT_READ, &[JValue::Object(&arr)])
+        let call = env.call_method(&slot, "read", SIG_SLOT_READ, &[JValue::Object(&arr)]);
+        let n = call
             .map_err(|e| CoreError::Io(format!("SpillSlot.read 失败：{e}")))?
             .i()
             .map_err(|e| CoreError::Io(format!("SpillSlot.read 返回值不是 int：{e}")))?;
         if n <= 0 {
+            let _ = env.delete_local_ref(arr);
             return Ok(0);
         }
         let mut signed = vec![0i8; n as usize];
-        env.get_byte_array_region(&arr, 0, &mut signed)
-            .map_err(|e| CoreError::Io(format!("get_byte_array_region 失败：{e}")))?;
+        let region = env.get_byte_array_region(&arr, 0, &mut signed);
+        let _ = env.delete_local_ref(arr);
+        region.map_err(|e| CoreError::Io(format!("get_byte_array_region 失败：{e}")))?;
         for (i, b) in signed.iter().enumerate() {
             buf[i] = *b as u8;
         }
@@ -454,6 +471,7 @@ impl crate::spill::SpillStore for JavaSpillStore {
             return None;
         }
         let global = env.new_global_ref(&created).ok()?;
+        let _ = env.delete_local_ref(created);
         Some(Box::new(JavaSpillSlot {
             env: self.env,
             slot: unsafe { JObject::from_raw(global.as_obj().as_raw()) },

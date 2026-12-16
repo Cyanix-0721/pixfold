@@ -339,13 +339,31 @@ impl<R: Read> BufReader<R> {
     /// 跳过条目数据。仅用于「要丢弃的条目」（目录项、旧 ComicInfo）。
     fn skip_data(&mut self, header: &LocalHeader, buffer: &mut [u8]) -> Result<()> {
         if header.flags & 0x0008 != 0 {
-            // 有数据描述符：size 在头里是 0，只能顺序读到描述符为止。
-            // 转写路径里要丢弃的条目不会有这种形态（旧 ComicInfo 是我们自己写的 STORED），
-            // 故这里明确拒绝而不是猜。
-            return Err(CoreError::Io(format!(
-                "要丢弃的条目 {} 带数据描述符，无法安全跳过",
-                header.name
-            )));
+            // 数据描述符（bit 3）：头里的 size/crc 是 0，真实大小在数据之后。
+            // 2026-12-16 真机：第三方 CBZ（Java ZipOutputStream 写的）**每个条目**都带
+            // 描述符，旧 ComicInfo.xml 也是这样 —— 不能再「明确拒绝」，得把它吃掉。
+            match header.method {
+                8 => {
+                    // DEFLATED：用 inflate 读到底 —— 解码器恰好在流结束处停下，
+                    // 之后把数据描述符吃掉即可（与 copy_entry 的 DEFLATED 分支同一套路）。
+                    let mut decoder = flate2::bufread::DeflateDecoder::new(&mut *self);
+                    loop {
+                        let n = decoder.read(buffer)?;
+                        if n == 0 {
+                            break;
+                        }
+                    }
+                    skip_data_descriptor(self)?;
+                    return Ok(());
+                }
+                // STORED 带描述符：没有长度只能扫描描述符签名，有误判风险 ⇒ 仍拒绝。
+                _ => {
+                    return Err(CoreError::Io(format!(
+                        "要丢弃的条目 {} 带数据描述符，无法安全跳过",
+                        header.name
+                    )));
+                }
+            }
         }
         let mut remaining = header.compressed_size;
         while remaining > 0 {

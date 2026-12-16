@@ -327,6 +327,38 @@ fn a_large_entry_beyond_the_inline_limit_spills_and_round_trips() {
     assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
 }
 
+// T15（2026-12-16 真机）：被丢弃的旧 ComicInfo.xml 是 DEFLATED + 数据描述符
+// —— Java `ZipOutputStream` 写出的包**每个条目**都长这样（flags 0x0808, method 8, size 0）。
+#[test]
+fn a_dropped_comic_info_with_a_data_descriptor_is_skipped() {
+    use std::io::Write as _;
+    let payload = b"<old/>";
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload).unwrap();
+    let compressed = enc.finish().unwrap();
+
+    let mut src = Vec::new();
+    src.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    src.extend_from_slice(&20u16.to_le_bytes());
+    src.extend_from_slice(&0x0008u16.to_le_bytes());
+    src.extend_from_slice(&8u16.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&0u32.to_le_bytes());
+    src.extend_from_slice(&13u16.to_le_bytes());
+    src.extend_from_slice(&0u16.to_le_bytes());
+    src.extend_from_slice(b"ComicInfo.xml");
+    src.extend_from_slice(&compressed);
+    src.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    src.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
+    src.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    src.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+
+    let out = rewrite(&src, "<ComicInfo />", None);
+    assert_eq!(names(&out), vec!["ComicInfo.xml"]);
+}
+
 // T12（对应 `neither the input nor the output stream is closed`）
 #[test]
 fn the_written_bytes_are_returned_to_the_caller() {
