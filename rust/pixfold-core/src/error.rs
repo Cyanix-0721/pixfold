@@ -23,6 +23,12 @@ pub enum CoreError {
     /// 条目名以 `/` 结尾 —— 阅读器会把它当目录项。
     DirectoryEntryName(String),
 
+    /// 条目名不是合法 UTF-8。
+    InvalidUtf8EntryName(Vec<u8>),
+
+    /// 条目名的 UTF-8 编码超过 ZIP 的 16 位长度字段。
+    EntryNameTooLong { bytes: usize },
+
     /// 输入的前几个字节不是 ZIP 魔数。
     ///
     /// 真机缺陷（2026-10-27）：`ZipInputStream` 对非 ZIP 输入不抛异常，只返回 `None`，
@@ -61,6 +67,12 @@ impl fmt::Display for CoreError {
             Self::EmptyEntryName => write!(f, "条目名不能为空"),
             Self::DirectoryEntryName(n) => {
                 write!(f, "条目名不能以 / 结尾（会被当成目录项）：{n}")
+            }
+            Self::InvalidUtf8EntryName(bytes) => {
+                write!(f, "条目名不是合法 UTF-8（{} 字节）", bytes.len())
+            }
+            Self::EntryNameTooLong { bytes } => {
+                write!(f, "条目名 UTF-8 编码后不能超过 65535 字节（实际 {bytes}）")
             }
             Self::NotAZip { head } => {
                 let hex: Vec<String> = head.iter().map(|b| format!("{b:02X}")).collect();

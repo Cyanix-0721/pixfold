@@ -17,6 +17,7 @@ import java.util.zip.ZipInputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -87,6 +88,24 @@ class CbzStreamingTest {
         val entries = readBack(out.toByteArray())
         assertEquals(plan.pageCount + 1, entries.size, "ComicInfo.xml + 每页一条")
         assertContentEquals("bytes-of-p1".toByteArray(), entries[1].second)
+    }
+
+    @Test
+    fun `writeStreaming rejects a page name over the 16 bit length limit before opening it`() {
+        val pages = listOf(CbzPageEntry("p1", "a".repeat(65536)))
+        var opened = 0
+        val source = streamingPageByteSource {
+            opened += 1
+            ByteArray(0).inputStream()
+        }
+        val out = ByteArrayOutputStream()
+        val ex = assertFailsWith<IllegalArgumentException> {
+            CbzWriter.writeStreaming("<ComicInfo />", pages, source, out, time)
+        }
+        assertTrue("条目名" in ex.message.orEmpty(), "报错应点明条目名，实际 ${ex.message}")
+        assertTrue("65535" in ex.message.orEmpty(), "报错应点明长度上限，实际 ${ex.message}")
+        assertEquals(0, out.size(), "校验失败时不得先写 ComicInfo")
+        assertEquals(0, opened, "校验失败时不得先打开页流")
     }
 
     @Test

@@ -227,6 +227,22 @@ class CbzWriterTest {
     }
 
     @Test
+    fun `a page name over the 16 bit length limit is rejected before writing`() {
+        val out = ByteArrayOutputStream()
+        val ex = assertFailsWith<IllegalArgumentException> {
+            CbzWriter.write(
+                xml,
+                listOf(CbzEntry("a".repeat(65536), ByteArray(0))),
+                out,
+                time,
+            )
+        }
+        assertTrue("条目名" in ex.message.orEmpty(), "报错应点明条目名，实际 ${ex.message}")
+        assertTrue("65535" in ex.message.orEmpty(), "报错应点明长度上限，实际 ${ex.message}")
+        assertEquals(0, out.size(), "校验失败时不得先写 ComicInfo")
+    }
+
+    @Test
     fun `entries compare by byte content rather than identity`() {
         // ByteArray 的 equals 是引用比较,data class 生成的实现会让"内容相同"的两个条目不等,
         // 于是去重与断言都会静默出错。这里钉死按内容比较。

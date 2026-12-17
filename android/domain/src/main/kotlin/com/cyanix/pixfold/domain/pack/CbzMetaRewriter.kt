@@ -116,6 +116,7 @@ object CbzMetaRewriter {
         if (!looksLikeZip(head, headLen)) {
             throw NotAZipException("文件头不是 ZIP：" + hexOf(head, headLen))
         }
+        if (shouldStop()) throw CancelledSignal()
 
         val zip = ZipOutputStream(BufferedOutputStream(out, BUFFER_BYTES))
         zip.setLevel(0)
@@ -134,6 +135,8 @@ object CbzMetaRewriter {
         // ZipInputStream.close() 会关掉底层 input —— 所有权在调用方，故不用 use。
         val zin = ZipInputStream(source)
         while (true) {
+            // 只在条目边界停：入口与每轮循环顶部检查，跳过目录 / 旧 ComicInfo 的路径也覆盖。
+            if (shouldStop()) throw CancelledSignal()
             val entry = zin.nextEntry ?: break
             if (entry.isDirectory) {
                 zin.closeEntry()
@@ -148,12 +151,6 @@ object CbzMetaRewriter {
             copyEntry(zin, entry, zip, timeMillis, spillStore, buffer)
             written++
             onEntryWritten(written, 0)
-
-            // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 ——
-            // 原包一个字节都没动过。停在条目中间才会留下中央目录不完整的包。
-            if (shouldStop()) {
-                throw CancelledSignal()
-            }
         }
 
         // finish() + flush() 而非 close()：写出中央目录并刷空缓冲流，不关闭调用方的流。

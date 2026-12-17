@@ -26,11 +26,11 @@
 //! 抛哪个类由 [`raise`] 决定，与 Kotlin 侧 `UpdateFailure` 的六种原因对齐。
 
 use crate::error::CoreError;
-use crate::writer::{write_cbz, CbzPage, SINGLE_PASS_LIMIT_BYTES};
+use crate::writer::{CbzPage, SINGLE_PASS_LIMIT_BYTES, write_cbz};
 use crate::zip::EntryTime;
-use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JValue};
-use jni::sys::{jint, jlong, JNIEnv as RawEnv};
 use jni::JNIEnv;
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JValue};
+use jni::sys::{JNIEnv as RawEnv, jint, jlong};
 use std::io::{Read, Write};
 
 /// 读缓冲大小，与 Kotlin 侧 `CbzWriter.STREAM_BUFFER_BYTES` 一致。
@@ -224,7 +224,9 @@ impl Drop for JavaReader {
 // ============================ 工具函数 ============================
 
 fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
-    env.get_string(s).ok().map(|js| js.to_string_lossy().into_owned())
+    env.get_string(s)
+        .ok()
+        .map(|js| js.to_string_lossy().into_owned())
 }
 
 /// 把 `CoreError` 映射成 Java 异常。
@@ -235,10 +237,17 @@ fn raise(env: &mut JNIEnv, err: &CoreError) {
     let (class, msg) = match err {
         CoreError::NotAZip { .. } => (NOT_A_ZIP, err.to_string()),
         // 取消走 domain 的 `CancelledSignal`（`SafMetaUpdater` 单独 catch 它，走删临时包的分支）。
-        CoreError::Cancelled => ("com/cyanix/pixfold/domain/pack/CancelledSignal", err.to_string()),
+        CoreError::Cancelled => (
+            "com/cyanix/pixfold/domain/pack/CancelledSignal",
+            err.to_string(),
+        ),
         CoreError::NonPositiveTime(_)
         | CoreError::EmptyEntryName
-        | CoreError::DirectoryEntryName(_) => ("java/lang/IllegalArgumentException", err.to_string()),
+        | CoreError::DirectoryEntryName(_)
+        | CoreError::InvalidUtf8EntryName(_)
+        | CoreError::EntryNameTooLong { .. } => {
+            ("java/lang/IllegalArgumentException", err.to_string())
+        }
         _ => ("java/lang/IllegalStateException", err.to_string()),
     };
     let _ = env.throw_new(class, msg);
@@ -346,7 +355,10 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
 
     let page_count = pages.len();
     let out_raw = unsafe { JObject::from_raw(out_ref.as_obj().as_raw()) };
-    let mut writer = JavaWriter { env: env_ptr, out: out_raw };
+    let mut writer = JavaWriter {
+        env: env_ptr,
+        out: out_raw,
+    };
 
     let mut opener = |item_id: &str| -> Option<Box<dyn Read + '_>> {
         let mut env = unsafe { JNIEnv::from_raw(env_ptr) }.ok()?;
@@ -609,7 +621,10 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
     };
 
     let out_raw = unsafe { JObject::from_raw(out_ref.as_obj().as_raw()) };
-    let mut writer = JavaWriter { env: env_ptr, out: out_raw };
+    let mut writer = JavaWriter {
+        env: env_ptr,
+        out: out_raw,
+    };
 
     let mut reader = JavaReader {
         env: env_ptr,

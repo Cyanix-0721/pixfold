@@ -2,10 +2,10 @@
 //!
 //! 断言同源，不另立标准。每条注明对应的 Kotlin 测试。
 
-use pixfold_core::{rewrite_cbz, EntryTime, MemorySpill, RewriteOptions};
+use pixfold_core::{EntryTime, MemorySpill, RewriteOptions, rewrite_cbz};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const TIME: EntryTime = EntryTime {
     millis: 1_700_000_000_000,
@@ -79,7 +79,26 @@ fn raw_local_header(
     uncompressed_size: u32,
     payload: &[u8],
 ) -> Vec<u8> {
-    let name = name.as_bytes();
+    raw_local_header_bytes(
+        name.as_bytes(),
+        flags,
+        method,
+        crc,
+        compressed_size,
+        uncompressed_size,
+        payload,
+    )
+}
+
+fn raw_local_header_bytes(
+    name: &[u8],
+    flags: u16,
+    method: u16,
+    crc: u32,
+    compressed_size: u32,
+    uncompressed_size: u32,
+    payload: &[u8],
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
     out.extend_from_slice(&20u16.to_le_bytes());
@@ -129,7 +148,8 @@ fn names(bytes: &[u8]) -> Vec<String> {
         }
         let name_len = u16::from_le_bytes(bytes[pos + 28..pos + 30].try_into().unwrap()) as usize;
         let extra_len = u16::from_le_bytes(bytes[pos + 30..pos + 32].try_into().unwrap()) as usize;
-        let comment_len = u16::from_le_bytes(bytes[pos + 32..pos + 34].try_into().unwrap()) as usize;
+        let comment_len =
+            u16::from_le_bytes(bytes[pos + 32..pos + 34].try_into().unwrap()) as usize;
         let start = pos + 46;
         out.push(String::from_utf8_lossy(&bytes[start..start + name_len]).into_owned());
         pos = start + name_len + extra_len + comment_len;
@@ -182,7 +202,12 @@ fn two_comic_info_variants_collapse_into_one() {
         ("comicinfo.xml", b"<b/>"),
     ]);
     let out = names(&rewrite(&src, "<ComicInfo />", None));
-    assert_eq!(out.iter().filter(|n| n.eq_ignore_ascii_case("ComicInfo.xml")).count(), 1);
+    assert_eq!(
+        out.iter()
+            .filter(|n| n.eq_ignore_ascii_case("ComicInfo.xml"))
+            .count(),
+        1
+    );
     assert_eq!(out, vec!["ComicInfo.xml", "001.jpg"]);
 }
 
@@ -233,7 +258,10 @@ fn a_size_unknown_entry_without_a_spill_store_is_rejected() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("大小未知"), "应报大小未知，实际：{err}");
+    assert!(
+        err.to_string().contains("大小未知"),
+        "应报大小未知，实际：{err}"
+    );
 }
 
 // T8b（对应 `a file that is not a zip is rejected instead of being silently emptied`）
@@ -251,7 +279,10 @@ fn a_file_that_is_not_a_zip_is_rejected_before_writing_anything() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("不是 ZIP"), "应报不是 ZIP，实际：{err}");
+    assert!(
+        err.to_string().contains("不是 ZIP"),
+        "应报不是 ZIP，实际：{err}"
+    );
     assert!(out.is_empty(), "拒绝时必须一个字节都不写");
 }
 
@@ -413,7 +444,10 @@ fn a_data_descriptor_that_does_not_match_the_payload_is_rejected() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("数据描述符"), "应报描述符不一致，实际：{err}");
+    assert!(
+        err.to_string().contains("数据描述符"),
+        "应报描述符不一致，实际：{err}"
+    );
 }
 
 #[test]
@@ -443,7 +477,38 @@ fn a_stored_entry_with_a_data_descriptor_is_rejected() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("数据描述符"), "应明确拒绝，实际：{err}");
+    assert!(
+        err.to_string().contains("数据描述符"),
+        "应明确拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn an_entry_name_that_is_not_utf8_is_rejected() {
+    let name = [b'c', b'a', b'f', 0x82, b'.', b'j', b'p', b'g'];
+    let payload = b"A";
+    let src = raw_zip(raw_local_header_bytes(
+        &name,
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    ));
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("UTF-8"),
+        "应明确拒绝非法 UTF-8，实际：{err}"
+    );
 }
 
 #[test]
@@ -458,7 +523,10 @@ fn an_encrypted_entry_is_rejected_instead_of_becoming_a_fake_plain_entry() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("加密"), "应明确拒绝加密条目，实际：{err}");
+    assert!(
+        err.to_string().contains("加密"),
+        "应明确拒绝加密条目，实际：{err}"
+    );
 }
 
 #[test]
@@ -511,7 +579,10 @@ fn a_stored_entry_with_a_bad_crc_is_rejected() {
         || Ok(false),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("CRC"), "应报 CRC 不匹配，实际：{err}");
+    assert!(
+        err.to_string().contains("CRC"),
+        "应报 CRC 不匹配，实际：{err}"
+    );
 }
 
 #[test]
@@ -620,7 +691,10 @@ fn a_failed_first_spill_write_discards_the_slot() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("槽位写满"));
-    assert!(discarded.load(Ordering::SeqCst), "首次写入失败也必须 discard");
+    assert!(
+        discarded.load(Ordering::SeqCst),
+        "首次写入失败也必须 discard"
+    );
 }
 
 // T15（2026-12-16 真机）：被丢弃的旧 ComicInfo.xml 是 DEFLATED + 数据描述符

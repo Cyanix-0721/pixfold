@@ -133,5 +133,9 @@ fn rust_writer_matches_jdk_zip_output_byte_for_byte() {
 #[test]
 fn every_golden_case_is_actually_exercised() {
     // 反向守卫：若 GOLDEN 被误删成空数组，上面的循环会「全绿」而什么都没验。
-    assert!(GOLDEN.len() >= 6, "golden 用例不该少于 6 个，实际 {}", GOLDEN.len());
+    assert!(
+        GOLDEN.len() >= 6,
+        "golden 用例不该少于 6 个，实际 {}",
+        GOLDEN.len()
+    );
 }

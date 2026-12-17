@@ -55,6 +55,7 @@ Kotlin (domain)                       Rust (pixfold-core)
 3. **DOS 时间按本地时区换算** —— ZIP 的时间字段没有时区。Rust 侧收 `EntryTime { millis, utc_offset_seconds }`，
    偏移由 Kotlin 的 `TimeZone.getDefault().getOffset(t)/1000` 传（`utcOffsetSecondsAt`）。
    传 0 会让产物与 Kotlin 版差 8 小时（东八区），对拍立刻红。
+   本地年份落在 1980–2099 之外时，JDK 还会写 EXTT（<1980）或 NTFS（≥2100）扩展时间字段，Rust 同样复刻。
 
 ## 3. 工具链（从零搭，交接文档说的那个坑）
 
@@ -117,8 +118,8 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 - ~~**真机核对**：未做~~ → **已做（2026-12-16）见 §9**。
 - **桌面 CLI 复用**：本轮只在 `rust/pixfold-core/examples/desktop_cli.rs` 留了一个可编译入口
   （`cargo run --example desktop_cli -- <cbz> <xml> <out>`），未做正式 CLI。
-- **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 > 65535 或
-  cd size/offset ≥ 4 GiB → Zip64 EOCD + locator）。65536 条目的用例已被 JDK `ZipFile` 读回
+- **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 ≥ 65535 或
+  cd size/offset ≥ 4 GiB → Zip64 EOCD + locator；恰好 65535 条也按 JDK 写 Zip64 EOCD）。65536 条目的用例已被 JDK `ZipFile` 读回
   （`entries=65537`）。**「单条目 ≥ 4 GiB」那条分支没跑过真数据**（造 4 GiB 太贵）——只有代码推演。
   （2026-12-16 用户裁决：现实不存在单个图片 4GB 以上、打包后 >4GB 都很少 ⇒ 该分支**不再验**，记作已知空白。）
 - **`setUseZip64` 的接线**：Kotlin 侧本来也没接（`Zip64Assessment` 有判定、无接线），本轮未改变。

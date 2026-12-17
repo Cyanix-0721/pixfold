@@ -9,7 +9,7 @@
 //! 这个 example 不经过 JNI：桌面侧直接把 `std::fs::File` 传给 `rewrite_cbz`。
 //! 正因为如此，它也是「这层真的可复用」的活证据 —— 没有 Android 也能跑。
 
-use pixfold_core::{rewrite_cbz, EntryTime, RewriteOptions};
+use pixfold_core::{EntryTime, RewriteOptions, rewrite_cbz};
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 

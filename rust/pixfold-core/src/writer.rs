@@ -25,7 +25,7 @@
 
 use crate::crc32::Crc32;
 use crate::error::{CoreError, Result};
-use crate::zip::{EntryTime, StoredEntry, ZipWriter};
+use crate::zip::{EntryTime, StoredEntry, ZipWriter, validate_entry_name};
 use std::io::{Read, Write};
 
 /// 元数据条目的固定名（ComicInfo 标准约定，大小写敏感）。
@@ -97,6 +97,9 @@ where
     if time.millis <= 0 {
         return Err(CoreError::NonPositiveTime(time.millis));
     }
+    for page in pages {
+        validate_entry_name(&page.file_name)?;
+    }
 
     let mut zip = ZipWriter::new(out);
 
@@ -117,8 +120,9 @@ where
         let mut buffered = true;
 
         {
-            let mut stream = open(&page.item_id)
-                .ok_or_else(|| CoreError::PageUnavailable { item_id: page.item_id.clone() })?;
+            let mut stream = open(&page.item_id).ok_or_else(|| CoreError::PageUnavailable {
+                item_id: page.item_id.clone(),
+            })?;
             loop {
                 let n = stream.read(&mut io_buffer)?;
                 if n == 0 {
@@ -138,12 +142,20 @@ where
             }
         }
 
-        zip.begin_entry(&page.file_name, StoredEntry { size, crc: crc.finish() }, time)?;
+        zip.begin_entry(
+            &page.file_name,
+            StoredEntry {
+                size,
+                crc: crc.finish(),
+            },
+            time,
+        )?;
         if buffered {
             zip.write_data(&page_buffer)?;
         } else {
-            let mut stream = open(&page.item_id)
-                .ok_or_else(|| CoreError::PageUnavailable { item_id: page.item_id.clone() })?;
+            let mut stream = open(&page.item_id).ok_or_else(|| CoreError::PageUnavailable {
+                item_id: page.item_id.clone(),
+            })?;
             loop {
                 let n = stream.read(&mut io_buffer)?;
                 if n == 0 {

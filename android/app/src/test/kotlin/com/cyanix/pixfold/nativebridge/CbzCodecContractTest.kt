@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.nativebridge
 
 import com.cyanix.pixfold.domain.pack.CbzPageEntry
+import com.cyanix.pixfold.domain.pack.CancelledSignal
 import com.cyanix.pixfold.domain.pack.KotlinCbzCodec
 import com.cyanix.pixfold.domain.pack.NotAZipException
 import com.cyanix.pixfold.domain.pack.SpillSlot
@@ -102,6 +103,83 @@ class CbzCodecContractTest {
         val payload = mapOf("p1" to "x".toByteArray())
         val outputs = implementations.map { (_, codec) -> writeVia(codec, xml, pages, payload) }
         assertContentEquals(outputs[0], outputs[1])
+    }
+
+    @Test
+    fun `writeStreaming matches JDK DOS time wrap after 2107`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray())
+        val timeIn2108 = 4_370_544_000_000L
+        val outputs = implementations.map { (_, codec) ->
+            writeVia(codec, "<ComicInfo />", pages, payload, time = timeIn2108)
+        }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "2108 年时间必须与 JDK 的 7 位年份截断一致，不能钳到 2107",
+        )
+    }
+
+    @Test
+    fun `writeStreaming matches JDK extended timestamp before 1980`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray())
+        val outputs = implementations.map { (_, codec) ->
+            writeVia(codec, "<ComicInfo />", pages, payload, time = 86_400_000L)
+        }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "1980 年前的 EXTT 扩展时间字段必须与 JDK 逐字节一致",
+        )
+    }
+
+    @Test
+    fun `writeStreaming rejects a page name over 16 bits before writing anything`() {
+        val pages = listOf(CbzPageEntry("p1", "a".repeat(65536)))
+        for ((name, codec) in implementations) {
+            var opened = 0
+            val out = ByteArrayOutputStream()
+            val source = streamingPageByteSource {
+                opened += 1
+                ByteArray(0).inputStream()
+            }
+            assertFailsWith<IllegalArgumentException>("$name 应拒绝超长条目名") {
+                codec.writeStreaming(
+                    "<ComicInfo />",
+                    pages,
+                    source,
+                    out,
+                    1_700_000_000_000L,
+                    { _, _ -> },
+                )
+            }
+            assertEquals(0, out.size(), "$name 拒绝超长名称时不得写任何字节")
+            assertEquals(0, opened, "$name 拒绝超长名称时不得打开页流")
+        }
+    }
+
+    @Test
+    fun `writeStreaming uses Zip64 EOCD at exactly 65535 entries in both implementations`() {
+        val pages = List(65534) { CbzPageEntry("p$it", "$it.jpg") }
+        val source = streamingPageByteSource { ByteArray(0).inputStream() }
+        val outputs = implementations.map { (_, codec) ->
+            val out = ByteArrayOutputStream()
+            codec.writeStreaming(
+                "<ComicInfo />",
+                pages,
+                source,
+                out,
+                1_700_000_000_000L,
+                { _, _ -> },
+            )
+            out.toByteArray()
+        }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "恰好 65535 条目时 Kotlin 与 Rust 都必须写 Zip64 EOCD",
+        )
     }
 
     @Test
@@ -238,6 +316,44 @@ class CbzCodecContractTest {
         return bos.toByteArray()
     }
 
+    private fun writeU16(out: ByteArrayOutputStream, value: Int) {
+        out.write(value and 0xFF)
+        out.write((value ushr 8) and 0xFF)
+    }
+
+    private fun writeU32(out: ByteArrayOutputStream, value: Long) {
+        out.write((value and 0xFF).toInt())
+        out.write(((value ushr 8) and 0xFF).toInt())
+        out.write(((value ushr 16) and 0xFF).toInt())
+        out.write(((value ushr 24) and 0xFF).toInt())
+    }
+
+    private fun rawZipWithEntryName(name: ByteArray, payload: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        writeU32(out, 0x0403_4b50L)
+        writeU16(out, 20)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, crc)
+        writeU32(out, payload.size.toLong())
+        writeU32(out, payload.size.toLong())
+        writeU16(out, name.size)
+        writeU16(out, 0)
+        out.write(name)
+        out.write(payload)
+        writeU32(out, 0x0605_4b50L)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 1)
+        writeU16(out, 1)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, 0)
+        return out.toByteArray()
+    }
+
     private fun rewriteVia(
         codec: com.cyanix.pixfold.domain.pack.CbzCodec,
         input: ByteArray,
@@ -268,6 +384,71 @@ class CbzCodecContractTest {
             assertFailsWith<NotAZipException>("$name 应抛 NotAZipException") {
                 rewriteVia(codec, garbage)
             }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects an invalid utf8 entry name from both implementations`() {
+        val name = byteArrayOf(
+            'c'.code.toByte(),
+            'a'.code.toByte(),
+            'f'.code.toByte(),
+            0x82.toByte(),
+            '.'.code.toByte(),
+            'j'.code.toByte(),
+            'p'.code.toByte(),
+            'g'.code.toByte(),
+        )
+        val src = rawZipWithEntryName(name, "A".toByteArray())
+        for ((label, codec) in implementations) {
+            assertFailsWith<IllegalArgumentException>("$label 应拒绝非法 UTF-8 条目名") {
+                rewriteVia(codec, src)
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite checks cancellation before writing ComicInfo from both implementations`() {
+        val src = zipOf("001.jpg" to "A".toByteArray())
+        for ((name, codec) in implementations) {
+            val progress = mutableListOf<Int>()
+            val out = ByteArrayOutputStream()
+            assertFailsWith<CancelledSignal>("$name 应立即取消") {
+                codec.rewrite(
+                    ByteArrayInputStream(src),
+                    out,
+                    "<ComicInfo />",
+                    1_700_000_000_000L,
+                    null,
+                    { done, _ -> progress += done },
+                    { true },
+                )
+            }
+            assertTrue(progress.isEmpty(), "$name 首次取消前不得回调进度：$progress")
+            assertEquals(0, out.size(), "$name 首次取消时不得写出任何字节")
+        }
+    }
+
+    @Test
+    fun `rewrite checks cancellation after skipping a directory entry from both implementations`() {
+        val src = zipOf("pages/" to ByteArray(0))
+        for ((name, codec) in implementations) {
+            var calls = 0
+            assertFailsWith<CancelledSignal>("$name 应在目录条目后的边界取消") {
+                codec.rewrite(
+                    ByteArrayInputStream(src),
+                    ByteArrayOutputStream(),
+                    "<ComicInfo />",
+                    1_700_000_000_000L,
+                    null,
+                    { _, _ -> },
+                    {
+                        calls += 1
+                        calls >= 3
+                    },
+                )
+            }
+            assertEquals(3, calls, "$name 应与 Rust 在每个条目边界检查取消")
         }
     }
 

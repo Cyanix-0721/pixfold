@@ -8,7 +8,7 @@
 //!
 //! 断言的内容与 Kotlin 侧**同源**，不是另立一套标准 —— 每一条都注明了对应哪个 Kotlin 测试。
 
-use pixfold_core::{write_cbz, CbzPage, CoreError, EntryTime};
+use pixfold_core::{CbzPage, CoreError, EntryTime, write_cbz};
 use std::io::{Cursor, Read};
 
 const TIME: EntryTime = EntryTime {
@@ -25,7 +25,10 @@ struct Fixture {
 impl Fixture {
     fn new(payloads: Vec<(&str, Vec<u8>)>) -> Self {
         Self {
-            payloads: payloads.into_iter().map(|(n, b)| (n.to_string(), b)).collect(),
+            payloads: payloads
+                .into_iter()
+                .map(|(n, b)| (n.to_string(), b))
+                .collect(),
             opened: Vec::new(),
         }
     }
@@ -75,7 +78,11 @@ fn read_back(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
         let data_start = name_start + name_len + extra_len;
         let data = bytes[data_start..data_start + size].to_vec();
         assert_eq!(flags & 0x0800, 0x0800, "{name} 必须置 UTF-8 标志位");
-        assert_eq!(crc, pixfold_core::crc32::crc32(&data), "{name} 的 CRC 与数据不符");
+        assert_eq!(
+            crc,
+            pixfold_core::crc32::crc32(&data),
+            "{name} 的 CRC 与数据不符"
+        );
         out.push((name, data));
         pos = data_start + size;
     }
@@ -145,7 +152,10 @@ fn entry_order_follows_the_caller_list_rather_than_any_sorting() {
     )
     .unwrap();
     assert_eq!(
-        read_back(&out).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        read_back(&out)
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect::<Vec<_>>(),
         vec!["ComicInfo.xml", "007.jpg", "001.jpg", "003.jpg"]
     );
 }
@@ -227,7 +237,10 @@ fn a_two_pass_page_change_with_the_same_length_is_rejected() {
         |_, _| Ok(()),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("CRC"), "应发现第二遍内容变化，实际：{err}");
+    assert!(
+        err.to_string().contains("CRC"),
+        "应发现第二遍内容变化，实际：{err}"
+    );
 }
 
 // ---- 失败路径 ----
@@ -271,7 +284,10 @@ fn a_non_positive_timestamp_is_rejected() {
         |_, _| Ok(()),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("timeMillis"), "报错应点明问题所在：{err}");
+    assert!(
+        err.to_string().contains("timeMillis"),
+        "报错应点明问题所在：{err}"
+    );
 }
 
 #[test]
@@ -287,7 +303,33 @@ fn a_directory_shaped_page_name_is_rejected() {
         |_, _| Ok(()),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("目录项"), "报错应点明目录项：{err}");
+    assert!(
+        err.to_string().contains("目录项"),
+        "报错应点明目录项：{err}"
+    );
+}
+
+#[test]
+fn a_page_name_longer_than_16_bits_is_rejected_before_writing_anything() {
+    let plan = vec![CbzPage::new("p1", "a".repeat(usize::from(u16::MAX) + 1))];
+    let mut out = Vec::new();
+    let mut opened = false;
+    let err = write_cbz(
+        &mut out,
+        "<ComicInfo />",
+        &plan,
+        &mut |_: &str| {
+            opened = true;
+            Some(Box::new(Cursor::new(Vec::new())) as Box<dyn Read>)
+        },
+        TIME,
+        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("65535"), "应报条目名超长：{err}");
+    assert!(out.is_empty(), "拒绝超长名称时不得先写 ComicInfo");
+    assert!(!opened, "拒绝超长名称时不得先打开页流");
 }
 
 // ---- 进度回调（对应 Kotlin `page progress is reported once per page`）----
@@ -452,7 +494,9 @@ fn more_than_65535_entries_writes_a_zip64_eocd() {
         &mut out,
         "<ComicInfo />",
         &pages,
-        &mut |_: &str| Some(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn std::io::Read>),
+        &mut |_: &str| {
+            Some(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn std::io::Read>)
+        },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
         |_, _| Ok(()),
@@ -463,7 +507,10 @@ fn more_than_65535_entries_writes_a_zip64_eocd() {
     let has_zip64_eocd = out.windows(4).any(|w| w == sig);
     assert!(has_zip64_eocd, "65536 条目的归档必须写 Zip64 EOCD record");
     let loc = 0x0706_4b50u32.to_le_bytes();
-    assert!(out.windows(4).any(|w| w == loc), "还必须有 Zip64 EOCD locator");
+    assert!(
+        out.windows(4).any(|w| w == loc),
+        "还必须有 Zip64 EOCD locator"
+    );
 
     // 也把产物落到磁盘，方便用 JDK `ZipFile` 做交叉验证（手动跑过：读得出 65536 条）。
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -472,4 +519,57 @@ fn more_than_65535_entries_writes_a_zip64_eocd() {
         .join("zip64-65536.zip");
     std::fs::write(&p, &out).unwrap();
     eprintln!("zip64 产物：{}", p.display());
+}
+
+#[test]
+fn exactly_65535_entries_write_a_zip64_eocd() {
+    // JDK 在 count >= 0xFFFF 时就写 Zip64 EOCD；恰好 65535 条不能误写成纯 ZIP32。
+    let pages: Vec<CbzPage> = (0..65534)
+        .map(|i| CbzPage::new(format!("p{i}"), format!("{i:05}.jpg")))
+        .collect();
+    let mut out: Vec<u8> = Vec::new();
+    write_cbz(
+        &mut out,
+        "<ComicInfo />",
+        &pages,
+        &mut |_: &str| Some(Box::new(Cursor::new(Vec::<u8>::new())) as Box<dyn Read>),
+        TIME,
+        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+
+    let eocd = out.len() - 22;
+    assert_eq!(
+        u32::from_le_bytes(out[eocd..eocd + 4].try_into().unwrap()),
+        0x0605_4b50
+    );
+    assert_eq!(
+        u16::from_le_bytes(out[eocd + 10..eocd + 12].try_into().unwrap()),
+        0xFFFF
+    );
+
+    let locator = eocd - 20;
+    assert_eq!(
+        u32::from_le_bytes(out[locator..locator + 4].try_into().unwrap()),
+        0x0706_4b50
+    );
+    let zip64_eocd_offset =
+        u64::from_le_bytes(out[locator + 8..locator + 16].try_into().unwrap()) as usize;
+    assert_eq!(
+        u32::from_le_bytes(
+            out[zip64_eocd_offset..zip64_eocd_offset + 4]
+                .try_into()
+                .unwrap()
+        ),
+        0x0606_4b50
+    );
+    assert_eq!(
+        u64::from_le_bytes(
+            out[zip64_eocd_offset + 32..zip64_eocd_offset + 40]
+                .try_into()
+                .unwrap()
+        ),
+        65535
+    );
 }

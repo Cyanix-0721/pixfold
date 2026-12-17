@@ -47,7 +47,7 @@ mod error;
 pub mod android;
 
 pub use error::{CoreError, Result};
-pub use rewrite::{rewrite_cbz, RewriteOptions, RewriteStats};
+pub use rewrite::{RewriteOptions, RewriteStats, rewrite_cbz};
 pub use spill::{MemorySpill, SpillStore};
-pub use writer::{write_cbz, write_cbz_in_memory, CbzPage, PageOpener, COMIC_INFO_ENTRY};
+pub use writer::{COMIC_INFO_ENTRY, CbzPage, PageOpener, write_cbz, write_cbz_in_memory};
 pub use zip::{EntryTime, StoredEntry};
