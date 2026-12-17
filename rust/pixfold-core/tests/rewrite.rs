@@ -586,6 +586,87 @@ fn a_stored_entry_with_a_bad_crc_is_rejected() {
 }
 
 #[test]
+fn a_dropped_stored_entry_with_a_bad_crc_is_rejected() {
+    // 旧 ComicInfo 虽会被丢弃，但坏字节不能静默放过：Kotlin 的
+    // ZipInputStream.closeEntry() 会校验 CRC，Rust 也必须一致。
+    let src = raw_zip(raw_local_header(
+        "ComicInfo.xml",
+        0,
+        0,
+        0xDEAD_BEEF,
+        3,
+        3,
+        b"old",
+    ));
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("CRC"),
+        "被丢弃的 STORED 条目也要校验 CRC，实际：{err}"
+    );
+}
+
+#[test]
+fn a_dropped_deflated_entry_with_bad_header_metadata_is_rejected() {
+    use std::io::Write as _;
+
+    let payload = b"<old/>";
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload).unwrap();
+    let compressed = enc.finish().unwrap();
+    let wrong_crc = pixfold_core::crc32::crc32(payload) ^ 1;
+    let src = raw_zip(raw_local_header(
+        "ComicInfo.xml",
+        0,
+        8,
+        wrong_crc,
+        compressed.len() as u32,
+        payload.len() as u32,
+        &compressed,
+    ));
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    let message = err.to_string();
+    assert!(
+        message.contains("元数据") || message.contains("CRC"),
+        "被丢弃的 DEFLATED 条目也要校验头部元数据，实际：{message}"
+    );
+}
+
+#[test]
+fn duplicate_page_names_are_rejected() {
+    // Kotlin 侧 ZipOutputStream 对重名条目抛 ZipException；Rust 写入器也必须拒绝。
+    let src = zipped(&[("001.jpg", b"A"), ("001.jpg", b"B")]);
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("duplicate entry: 001.jpg"),
+        "应报重名条目，实际：{err}"
+    );
+}
+
+#[test]
 fn cancellation_is_checked_before_writing_the_first_entry() {
     let err = rewrite_cbz(
         Cursor::new(zipped(&[])),

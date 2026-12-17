@@ -241,6 +241,10 @@ fn raise(env: &mut JNIEnv, err: &CoreError) {
             "com/cyanix/pixfold/domain/pack/CancelledSignal",
             err.to_string(),
         ),
+        // 与 JDK `ZipOutputStream.putNextEntry` 抛出的异常类与消息保持一致。
+        CoreError::DuplicateEntryName(_) => ("java/util/zip/ZipException", err.to_string()),
+        // Kotlin 侧底层 ZIP / IO 失败是 `IOException` 家族（ZipException 也是其子类）。
+        CoreError::Io(_) => ("java/io/IOException", err.to_string()),
         CoreError::NonPositiveTime(_)
         | CoreError::EmptyEntryName
         | CoreError::DirectoryEntryName(_)

@@ -300,11 +300,11 @@ class PackPreflightTest {
         )
     }
 
-    /** 刚好 4 GiB 的卷不触发（边界必须是「大于」，不是「大于等于」）。 */
+    /** 4 GiB − 2 的卷不触发；0xFFFFFFFF 是 Zip64 哨兵，达到 4 GiB − 1 才触发。 */
     @Test
-    fun `整卷恰好 4GB 时不告 Zip64`() {
-        // 一页 4 GiB − 1 减去 ComicInfo 的 512 字节开销 ⇒ 预估恰好等于上限。
-        val justUnder = Zip32Limits.MAX_CENTRAL_DIR_OFFSET - 512L
+    fun `整卷 4GB 减 2 时不告 Zip64`() {
+        // 一页 4 GiB − 2 减去 ComicInfo 的 512 字节开销 ⇒ 预估恰好等于 4 GiB − 2。
+        val justUnder = Zip32Limits.MAX_CENTRAL_DIR_OFFSET - 513L
         val result = preflightPackPlans(
             listOf(plan("v1", pages = 1, pageBytes = justUnder)),
             hugeAvailable,
@@ -313,7 +313,24 @@ class PackPreflightTest {
         )
         assertTrue(
             result.warnings.none { it is PackWarning.Zip64Required },
-            "恰好等于上限时 ZIP32 仍然装得下 —— 边界写成大于等于会误报",
+            "预估为 4 GiB − 2 时 ZIP32 仍然装得下，不应报 Zip64",
+        )
+    }
+
+    @Test
+    fun `整卷达到 4GB 减 1 时告 Zip64`() {
+        // 加上 ComicInfo 的 512 字节开销后，预估中央目录偏移恰好是 0xFFFFFFFF。
+        val result = preflightPackPlans(
+            listOf(plan("v1", pages = 1, pageBytes = Zip32Limits.MAX_CENTRAL_DIR_OFFSET - 512L)),
+            hugeAvailable,
+            percent10,
+            safetyMargin = 0L,
+        )
+        val warn = assertIs<PackWarning.Zip64Required>(result.warnings.single())
+        assertEquals(
+            Zip64Reason.CentralDirOffsetTooLarge,
+            warn.reason,
+            "0xFFFFFFFF 是 Zip64 哨兵，达到该值必须按 JDK/Rust 写入器报 Zip64",
         )
     }
 

@@ -435,6 +435,26 @@ fn a_zero_length_page_is_a_legal_stored_entry() {
     assert!(entries[1].1.is_empty());
 }
 
+#[test]
+fn duplicate_page_names_are_rejected() {
+    let plan = vec![CbzPage::new("p1", "001.jpg"), CbzPage::new("p2", "001.jpg")];
+    let mut out = Vec::new();
+    let err = write_cbz(
+        &mut out,
+        "<ComicInfo />",
+        &plan,
+        &mut |_: &str| Some(Box::new(Cursor::new(b"A".to_vec())) as Box<dyn Read>),
+        TIME,
+        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("duplicate entry: 001.jpg"),
+        "应报重名条目，实际：{err}"
+    );
+}
+
 // ---- 确定性（对应 Kotlin `the same input and timestamp produce byte identical archives`）----
 
 #[test]

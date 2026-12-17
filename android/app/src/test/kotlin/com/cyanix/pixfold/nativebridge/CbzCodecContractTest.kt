@@ -13,7 +13,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.test.assertContentEquals
@@ -216,6 +218,26 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `writeStreaming rejects duplicate names with the same exception type`() {
+        val cases = listOf(
+            listOf(CbzPageEntry("p1", "ComicInfo.xml")) to "ComicInfo.xml",
+            listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "001.jpg")) to "001.jpg",
+        )
+        val payload = mapOf("p1" to "A".toByteArray(), "p2" to "B".toByteArray())
+        for ((pages, duplicateName) in cases) {
+            for ((name, codec) in implementations) {
+                val ex = assertFailsWith<ZipException>("$name 应拒绝重名条目 $duplicateName") {
+                    writeVia(codec, "<ComicInfo />", pages, payload)
+                }
+                assertTrue(
+                    "duplicate entry: $duplicateName" in ex.message.orEmpty(),
+                    "$name 的重名报错应点明条目，实际 ${ex.message}",
+                )
+            }
+        }
+    }
+
+    @Test
     fun `writeStreaming reports page progress identically`() {
         val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "002.jpg"))
         val payload = mapOf("p1" to "A".toByteArray(), "p2" to "BB".toByteArray())
@@ -387,6 +409,39 @@ class CbzCodecContractTest {
         return out.toByteArray()
     }
 
+    private fun rawZipOf(
+        vararg entries: Pair<String, ByteArray>,
+        badCrc: Set<String> = emptySet(),
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        for ((name, payload) in entries) {
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val actualCrc = java.util.zip.CRC32().apply { update(payload) }.value
+            val crc = if (name in badCrc) actualCrc xor 1L else actualCrc
+            writeU32(out, 0x0403_4b50L)
+            writeU16(out, 20)
+            writeU16(out, 0)
+            writeU16(out, 0)
+            writeU32(out, 0)
+            writeU32(out, crc)
+            writeU32(out, payload.size.toLong())
+            writeU32(out, payload.size.toLong())
+            writeU16(out, nameBytes.size)
+            writeU16(out, 0)
+            out.write(nameBytes)
+            out.write(payload)
+        }
+        writeU32(out, 0x0605_4b50L)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, 0)
+        return out.toByteArray()
+    }
+
     private fun rewriteVia(
         codec: com.cyanix.pixfold.domain.pack.CbzCodec,
         input: ByteArray,
@@ -416,6 +471,36 @@ class CbzCodecContractTest {
         for ((name, codec) in implementations) {
             assertFailsWith<NotAZipException>("$name 应抛 NotAZipException") {
                 rewriteVia(codec, garbage)
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects duplicate page names with the same exception type`() {
+        val src = rawZipOf(
+            "001.jpg" to "A".toByteArray(),
+            "001.jpg" to "B".toByteArray(),
+        )
+        for ((label, codec) in implementations) {
+            val ex = assertFailsWith<ZipException>("$label 应拒绝重复条目名") {
+                rewriteVia(codec, src)
+            }
+            assertTrue(
+                "duplicate entry: 001.jpg" in ex.message.orEmpty(),
+                "$label 的重名报错应点明条目，实际 ${ex.message}",
+            )
+        }
+    }
+
+    @Test
+    fun `rewrite rejects a dropped stored entry with a bad crc from both implementations`() {
+        val src = rawZipOf(
+            "ComicInfo.xml" to "<old/>".toByteArray(),
+            badCrc = setOf("ComicInfo.xml"),
+        )
+        for ((label, codec) in implementations) {
+            assertFailsWith<IOException>("$label 应校验被丢弃条目的 CRC") {
+                rewriteVia(codec, src)
             }
         }
     }

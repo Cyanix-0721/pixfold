@@ -16,25 +16,27 @@ package com.cyanix.pixfold.domain.pack
  * ZIP 传统格式（ZIP32）的限制常量。
  *
  * ZIP 格式规范（APPNOTE.TXT 4.4.17）的 16/32 位字段上限：
- * - 条目数字段为 16 位 ⇒ 最多 65535 条；
- * - 条目大小 / 压缩后大小 / 偏移均为 32 位 ⇒ 最大 4 GB − 1。
+ * - 条目数字段为 16 位，但 0xFFFF 同时是 Zip64 哨兵 ⇒ JDK / Rust 写入器在
+ *   条目数达到 65535 时就写 Zip64 EOCD（65534 条仍是纯 ZIP32）；
+ * - 条目大小 / 压缩后大小 / 偏移均为 32 位，且 0xFFFFFFFF 同时是 Zip64 哨兵 ⇒
+ *   达到 4 GB − 1 时就要写 Zip64 扩展（4 GB − 2 仍是纯 ZIP32）。
  */
 object Zip32Limits {
-    /** 中央目录最多条目数（16 位字段上限）。 */
+    /** 16 位条目数字段上限（0xFFFF，同时是触发 Zip64 的哨兵）。 */
     const val MAX_ENTRIES: Int = 0xFFFF // 65535
 
-    /** 单条目最大大小（字节，32 位字段上限 = 4 GB − 1）。 */
+    /** 触发 Zip64 的单条目大小阈值（字节，0xFFFFFFFF，同时是哨兵）。 */
     const val MAX_ENTRY_SIZE: Long = 0xFFFFFFFFL
 
-    /** 中央目录起始偏移最大值（字节，32 位字段上限）。 */
+    /** 触发 Zip64 的中央目录起始偏移阈值（字节，0xFFFFFFFF，同时是哨兵）。 */
     const val MAX_CENTRAL_DIR_OFFSET: Long = 0xFFFFFFFFL
 }
 
 /** 触发 Zip64 的原因（按判定优先级排列）。 */
 enum class Zip64Reason(val description: String) {
-    TooManyEntries("条目数超过 65535"),
-    EntryTooLarge("条目大小超过 4GB - 1"),
-    CentralDirOffsetTooLarge("中央目录偏移超过 4GB - 1"),
+    TooManyEntries("条目数达到 65535"),
+    EntryTooLarge("条目大小达到 4GB - 1"),
+    CentralDirOffsetTooLarge("中央目录偏移达到 4GB - 1"),
 }
 
 /**
@@ -68,11 +70,11 @@ fun assessZip64Need(
     require(centralDirOffset >= 0) { "centralDirOffset 不能为负：$centralDirOffset" }
 
     return when {
-        entryCount > Zip32Limits.MAX_ENTRIES ->
+        entryCount >= Zip32Limits.MAX_ENTRIES ->
             Zip64Requirement.Needed(Zip64Reason.TooManyEntries)
-        maxEntrySize > Zip32Limits.MAX_ENTRY_SIZE ->
+        maxEntrySize >= Zip32Limits.MAX_ENTRY_SIZE ->
             Zip64Requirement.Needed(Zip64Reason.EntryTooLarge)
-        centralDirOffset > Zip32Limits.MAX_CENTRAL_DIR_OFFSET ->
+        centralDirOffset >= Zip32Limits.MAX_CENTRAL_DIR_OFFSET ->
             Zip64Requirement.Needed(Zip64Reason.CentralDirOffsetTooLarge)
         else -> Zip64Requirement.NotNeeded
     }

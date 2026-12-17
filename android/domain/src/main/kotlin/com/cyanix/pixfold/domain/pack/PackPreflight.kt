@@ -102,7 +102,7 @@ sealed interface PackWarning {
      */
     data class EstimateIsLowerBound(val volumeCount: Int) : PackWarning
 
-    /** 本卷需要 Zip64（条目数 > 65535 或单条目 > 4GB−1）。标准扩展，不阻止执行。 */
+    /** 本卷需要 Zip64（条目数 ≥ 65535，或单条目 / 中央目录偏移 ≥ 4GB−1）。标准扩展，不阻止执行。 */
     data class Zip64Required(
         val outputDisplay: String,
         val reason: Zip64Reason,

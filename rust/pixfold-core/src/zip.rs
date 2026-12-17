@@ -36,6 +36,7 @@
 
 use crate::crc32::crc32;
 use crate::error::{CoreError, Result};
+use std::collections::HashSet;
 use std::io::Write;
 
 /// 本地文件头签名。
@@ -261,6 +262,7 @@ pub struct ZipWriter<W: Write> {
     out: W,
     offset: u64,
     central: Vec<CentralRecord>,
+    names: HashSet<String>,
     open: Option<OpenEntry>,
 }
 
@@ -296,6 +298,7 @@ impl<W: Write> ZipWriter<W> {
             out,
             offset: 0,
             central: Vec::new(),
+            names: HashSet::new(),
             open: None,
         }
     }
@@ -305,7 +308,7 @@ impl<W: Write> ZipWriter<W> {
         self.offset
     }
 
-    /// 开始一个条目：写出本地文件头。
+    /// 开始一个条目：写出本地文件头。重复的条目名会被拒绝（与 JDK `ZipOutputStream` 一致）。
     pub fn begin_entry(&mut self, name: &str, entry: StoredEntry, time: EntryTime) -> Result<()> {
         if self.open.is_some() {
             return Err(CoreError::Io(
@@ -313,6 +316,9 @@ impl<W: Write> ZipWriter<W> {
             ));
         }
         let name_len = validate_entry_name(name)?;
+        if !self.names.insert(name.to_string()) {
+            return Err(CoreError::DuplicateEntryName(name.to_string()));
+        }
         let name_bytes = name.as_bytes();
         let dos_datetime = time.dos_datetime();
         let timestamp_extra = time.timestamp_extra();
@@ -665,6 +671,7 @@ mod tests {
                 timestamp_extra: time.timestamp_extra(),
                 offset,
             }],
+            names: HashSet::new(),
             open: None,
         }
         .finish()
@@ -725,6 +732,7 @@ mod tests {
                 timestamp_extra: Vec::new(),
                 offset,
             }],
+            names: HashSet::new(),
             open: None,
         };
         let bytes = zip.finish().unwrap();
@@ -760,6 +768,7 @@ mod tests {
                 timestamp_extra: Vec::new(),
                 offset,
             }],
+            names: HashSet::new(),
             open: None,
         };
         let bytes = zip.finish().unwrap();

@@ -207,7 +207,6 @@ struct LocalHeader {
     flags: u16,
     crc: u32,
     compressed_size: u64,
-    #[allow(dead_code)]
     uncompressed_size: u64,
     is_directory: bool,
 }
@@ -375,6 +374,9 @@ impl<R: Read> BufReader<R> {
     }
 
     /// 跳过条目数据。仅用于「要丢弃的条目」（目录项、旧 ComicInfo）。
+    ///
+    /// 即使要丢弃，也必须像 JDK `ZipInputStream.closeEntry()` 一样读完并校验
+    /// CRC / 大小 / 压缩方式，不能把损坏输入静默放过。
     fn skip_data(&mut self, header: &LocalHeader, buffer: &mut [u8]) -> Result<()> {
         if header.flags & 0x0008 != 0 {
             // 数据描述符（bit 3）：头里的 size/crc 是 0，真实大小在数据之后。
@@ -408,25 +410,73 @@ impl<R: Read> BufReader<R> {
                     )?;
                     return Ok(());
                 }
-                // STORED 带描述符：没有长度只能扫描描述符签名，有误判风险 ⇒ 仍拒绝。
+                0 => {
+                    // STORED 带描述符：没有长度只能扫描描述符签名，有误判风险 ⇒ 仍拒绝。
+                    return Err(CoreError::Io(format!(
+                        "要丢弃的 STORED 条目 {} 带数据描述符，无法安全跳过",
+                        header.name
+                    )));
+                }
                 _ => {
                     return Err(CoreError::Io(format!(
-                        "要丢弃的条目 {} 带数据描述符，无法安全跳过",
-                        header.name
+                        "不支持的压缩方式 {}：{}",
+                        header.method, header.name
                     )));
                 }
             }
         }
-        let mut remaining = header.compressed_size;
-        while remaining > 0 {
-            let want = (remaining as usize).min(buffer.len());
-            let mut tmp = vec![0u8; want];
-            if !self.read_exact_or_eof(&mut tmp)? {
-                return Err(CoreError::Io("条目数据提前结束".to_string()));
+
+        match header.method {
+            0 => {
+                let mut crc = Crc32::new();
+                let mut remaining = header.compressed_size;
+                while remaining > 0 {
+                    let want = (remaining as usize).min(buffer.len());
+                    if !self.read_exact_or_eof(&mut buffer[..want])? {
+                        return Err(CoreError::Io("条目数据提前结束".to_string()));
+                    }
+                    crc.update(&buffer[..want]);
+                    remaining -= want as u64;
+                }
+                let actual_crc = crc.finish();
+                if actual_crc != header.crc {
+                    return Err(CoreError::Io(format!(
+                        "条目 {} 的 CRC 不匹配：声明 0x{:08x}，实际 0x{:08x}",
+                        header.name, header.crc, actual_crc
+                    )));
+                }
+                Ok(())
             }
-            remaining -= want as u64;
+            8 => {
+                let mut crc = Crc32::new();
+                let mut size = 0u64;
+                let mut decoder = flate2::bufread::DeflateDecoder::new(&mut *self);
+                loop {
+                    let n = decoder.read(buffer)?;
+                    if n == 0 {
+                        break;
+                    }
+                    crc.update(&buffer[..n]);
+                    size += n as u64;
+                }
+                let compressed_size = decoder.total_in();
+                drop(decoder);
+                if header.crc != crc.finish()
+                    || header.uncompressed_size != size
+                    || header.compressed_size != compressed_size
+                {
+                    return Err(CoreError::Io(format!(
+                        "要丢弃的 DEFLATED 条目 {} 的头部元数据与解压结果不一致",
+                        header.name
+                    )));
+                }
+                Ok(())
+            }
+            _ => Err(CoreError::Io(format!(
+                "不支持的压缩方式 {}：{}",
+                header.method, header.name
+            ))),
         }
-        Ok(())
     }
 }
 

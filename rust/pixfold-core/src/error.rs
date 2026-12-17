@@ -29,6 +29,11 @@ pub enum CoreError {
     /// 条目名的 UTF-8 编码超过 ZIP 的 16 位长度字段。
     EntryNameTooLong { bytes: usize },
 
+    /// 条目名重复。
+    ///
+    /// 与 JDK `ZipOutputStream.putNextEntry` 的 `ZipException: duplicate entry` 对齐。
+    DuplicateEntryName(String),
+
     /// 输入的前几个字节不是 ZIP 魔数。
     ///
     /// 真机缺陷（2026-10-27）：`ZipInputStream` 对非 ZIP 输入不抛异常，只返回 `None`，
@@ -74,6 +79,7 @@ impl fmt::Display for CoreError {
             Self::EntryNameTooLong { bytes } => {
                 write!(f, "条目名 UTF-8 编码后不能超过 65535 字节（实际 {bytes}）")
             }
+            Self::DuplicateEntryName(name) => write!(f, "duplicate entry: {name}"),
             Self::NotAZip { head } => {
                 let hex: Vec<String> = head.iter().map(|b| format!("{b:02X}")).collect();
                 write!(f, "文件头不是 ZIP：{}", hex.join(" "))
