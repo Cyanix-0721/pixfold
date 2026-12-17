@@ -73,13 +73,14 @@ pub type PageOpener<'a> = &'a mut dyn FnMut(&str) -> Option<Box<dyn Read + 'a>>;
 ///
 /// - `open`：按 item id 开流。**本函数负责关闭**它开出来的每个流（`Box` 掉落即关）。
 /// - `on_page_written`：每写完一页回调 `(已完成页数, 总页数)`。**放在条目真正写完之后**，
-///   提前报会让进度条跑到实际写入前面。
+///   提前报会让进度条跑到实际写入前面；回调返回错误时立即停止后续页面。
 /// - `single_pass_limit`：单趟缓冲上限，生产传 [`SINGLE_PASS_LIMIT_BYTES`]。
 ///
 /// # 错误
 ///
 /// 某一页在**写入阶段**打不开 ⇒ [`CoreError::PageUnavailable`]。此时输出流里已有不完整
 /// 字节，调用方应当丢弃产物（Kotlin 侧 `CbzOutputSink.discardFor` 就是干这个的）。
+/// 页面回调自身返回的错误也会原样向上传播。
 pub fn write_cbz<W, F>(
     out: W,
     comic_info_xml: &str,
@@ -91,7 +92,7 @@ pub fn write_cbz<W, F>(
 ) -> Result<W>
 where
     W: Write,
-    F: FnMut(usize, usize),
+    F: FnMut(usize, usize) -> Result<()>,
 {
     if time.millis <= 0 {
         return Err(CoreError::NonPositiveTime(time.millis));
@@ -152,7 +153,7 @@ where
             }
         }
         zip.end_entry()?;
-        on_page_written(index + 1, pages.len());
+        on_page_written(index + 1, pages.len())?;
     }
 
     zip.finish()
@@ -184,6 +185,6 @@ pub fn write_cbz_in_memory<W: Write>(
         &mut opener,
         time,
         SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
 }

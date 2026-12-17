@@ -4,6 +4,8 @@
 
 use pixfold_core::{rewrite_cbz, EntryTime, MemorySpill, RewriteOptions};
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const TIME: EntryTime = EntryTime {
     millis: 1_700_000_000_000,
@@ -68,6 +70,53 @@ fn zipped(entries: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+fn raw_local_header(
+    name: &str,
+    flags: u16,
+    method: u16,
+    crc: u32,
+    compressed_size: u32,
+    uncompressed_size: u32,
+    payload: &[u8],
+) -> Vec<u8> {
+    let name = name.as_bytes();
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&method.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&compressed_size.to_le_bytes());
+    out.extend_from_slice(&uncompressed_size.to_le_bytes());
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(payload);
+    out
+}
+
+fn raw_zip(mut parts: Vec<u8>) -> Vec<u8> {
+    parts.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    parts
+}
+
+fn deflated_entry(name: &str, payload: &[u8], signed_descriptor: bool) -> Vec<u8> {
+    use std::io::Write as _;
+
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload).unwrap();
+    let compressed = enc.finish().unwrap();
+    let mut out = raw_local_header(name, 0x0008, 8, 0, 0, 0, &compressed);
+    if signed_descriptor {
+        out.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    }
+    out.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
+    out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out
+}
+
 /// 用**中央目录**读条目名 —— 与真实阅读器的读法一致。
 fn names(bytes: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
@@ -95,8 +144,8 @@ fn rewrite(input: &[u8], xml: &str, spill: Option<&dyn pixfold_core::SpillStore>
         &mut out,
         &RewriteOptions::new(xml, TIME),
         spill,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap();
     out
@@ -180,8 +229,8 @@ fn a_size_unknown_entry_without_a_spill_store_is_rejected() {
         &mut Vec::new(),
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap_err();
     assert!(err.to_string().contains("大小未知"), "应报大小未知，实际：{err}");
@@ -198,8 +247,8 @@ fn a_file_that_is_not_a_zip_is_rejected_before_writing_anything() {
         &mut out,
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap_err();
     assert!(err.to_string().contains("不是 ZIP"), "应报不是 ZIP，实际：{err}");
@@ -215,8 +264,8 @@ fn an_empty_file_is_rejected_as_not_a_zip() {
         &mut out,
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap_err();
     assert!(err.to_string().contains("不是 ZIP"));
@@ -233,8 +282,8 @@ fn a_zip_like_but_broken_header_is_rejected_too() {
         &mut Vec::new(),
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap_err();
     assert!(err.to_string().contains("不是 ZIP"));
@@ -271,8 +320,11 @@ fn progress_advances_once_per_written_entry() {
         &mut out,
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |done, _total| seen.push(done),
-        || false,
+        |done, _total| {
+            seen.push(done);
+            Ok(())
+        },
+        || Ok(false),
     )
     .unwrap();
     assert_eq!(seen, vec![1, 2, 3]);
@@ -327,6 +379,250 @@ fn a_large_entry_beyond_the_inline_limit_spills_and_round_trips() {
     assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
 }
 
+#[test]
+fn an_unsigned_data_descriptor_does_not_leave_its_last_field_in_the_stream() {
+    let mut src = deflated_entry("001.jpg", b"payload", false);
+    src.extend_from_slice(&raw_local_header(
+        "002.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"B"),
+        1,
+        1,
+        b"B",
+    ));
+    let src = raw_zip(src);
+    assert_eq!(
+        names(&rewrite(&src, "<ComicInfo />", Some(&MemorySpill))),
+        vec!["ComicInfo.xml", "001.jpg", "002.jpg"]
+    );
+}
+
+#[test]
+fn a_data_descriptor_that_does_not_match_the_payload_is_rejected() {
+    let mut src = deflated_entry("001.jpg", b"payload", true);
+    let crc_offset = src.len() - 12;
+    src[crc_offset..crc_offset + 4].copy_from_slice(&0u32.to_le_bytes());
+    let src = raw_zip(src);
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        Some(&MemorySpill),
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("数据描述符"), "应报描述符不一致，实际：{err}");
+}
+
+#[test]
+fn a_stored_entry_with_a_data_descriptor_is_rejected() {
+    let mut src = raw_local_header("001.jpg", 0x0008, 0, 0, 0, 0, b"A");
+    src.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    src.extend_from_slice(&pixfold_core::crc32::crc32(b"A").to_le_bytes());
+    src.extend_from_slice(&1u32.to_le_bytes());
+    src.extend_from_slice(&1u32.to_le_bytes());
+    src.extend_from_slice(&raw_local_header(
+        "002.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"B"),
+        1,
+        1,
+        b"B",
+    ));
+    let src = raw_zip(src);
+    let mut out = Vec::new();
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        Some(&MemorySpill),
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("数据描述符"), "应明确拒绝，实际：{err}");
+}
+
+#[test]
+fn an_encrypted_entry_is_rejected_instead_of_becoming_a_fake_plain_entry() {
+    let src = raw_zip(raw_local_header("001.jpg", 0x0001, 0, 0, 1, 1, b"A"));
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("加密"), "应明确拒绝加密条目，实际：{err}");
+}
+
+#[test]
+fn a_truncated_entry_name_is_rejected() {
+    let mut src = raw_local_header("abcd", 0, 0, 0, 0, 0, b"");
+    src.truncate(30);
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("结束"), "应报截断，实际：{err}");
+}
+
+#[test]
+fn a_truncated_data_descriptor_is_rejected() {
+    let mut src = raw_local_header("001.jpg", 0x0008, 8, 0, 0, 0, &{
+        use std::io::Write as _;
+        let mut enc =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(b"payload").unwrap();
+        enc.finish().unwrap()
+    });
+    src.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        Some(&MemorySpill),
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("结束"), "应报截断，实际：{err}");
+}
+
+#[test]
+fn a_stored_entry_with_a_bad_crc_is_rejected() {
+    let src = raw_zip(raw_local_header("001.jpg", 0, 0, 0, 1, 1, b"A"));
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("CRC"), "应报 CRC 不匹配，实际：{err}");
+}
+
+#[test]
+fn cancellation_is_checked_before_writing_the_first_entry() {
+    let err = rewrite_cbz(
+        Cursor::new(zipped(&[])),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(true),
+    )
+    .unwrap_err();
+    assert!(matches!(err, pixfold_core::CoreError::Cancelled));
+}
+
+#[test]
+fn a_stop_callback_error_prevents_any_output() {
+    let mut out = Vec::new();
+    let err = rewrite_cbz(
+        Cursor::new(zipped(&[])),
+        &mut out,
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Err(pixfold_core::CoreError::Io("停止信号失败".to_string())),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("停止信号失败"));
+    assert!(out.is_empty(), "停止信号读取失败时不能先写 ComicInfo");
+}
+
+#[test]
+fn cancellation_is_checked_after_entries_that_are_only_skipped() {
+    let src = zipped(&[("pages/", b"")]);
+    let calls = std::cell::Cell::new(0usize);
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || {
+            let n = calls.get() + 1;
+            calls.set(n);
+            Ok(n >= 3)
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err, pixfold_core::CoreError::Cancelled));
+}
+
+#[test]
+fn a_failed_first_spill_write_discards_the_slot() {
+    struct FailingSlot {
+        discarded: Arc<AtomicBool>,
+    }
+
+    impl pixfold_core::spill::SpillSlot for FailingSlot {
+        fn write(&mut self, _bytes: &[u8]) -> pixfold_core::Result<()> {
+            Err(pixfold_core::CoreError::Io("槽位写满".to_string()))
+        }
+
+        fn finish_write(&mut self) -> pixfold_core::Result<()> {
+            Ok(())
+        }
+
+        fn read(&mut self, _buf: &mut [u8]) -> pixfold_core::Result<usize> {
+            Ok(0)
+        }
+
+        fn discard(&mut self) {
+            self.discarded.store(true, Ordering::SeqCst);
+        }
+    }
+
+    struct FailingStore {
+        discarded: Arc<AtomicBool>,
+    }
+
+    impl pixfold_core::SpillStore for FailingStore {
+        fn create(&self) -> Option<Box<dyn pixfold_core::spill::SpillSlot + '_>> {
+            Some(Box::new(FailingSlot {
+                discarded: Arc::clone(&self.discarded),
+            }))
+        }
+    }
+
+    let discarded = Arc::new(AtomicBool::new(false));
+    let store = FailingStore {
+        discarded: Arc::clone(&discarded),
+    };
+    let src = raw_zip(deflated_entry("001.jpg", b"payload", true));
+    let options = RewriteOptions {
+        comic_info_xml: "<ComicInfo />".to_string(),
+        time: TIME,
+        inline_limit: 1,
+    };
+    let err = rewrite_cbz(
+        Cursor::new(src),
+        &mut Vec::new(),
+        &options,
+        Some(&store),
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("槽位写满"));
+    assert!(discarded.load(Ordering::SeqCst), "首次写入失败也必须 discard");
+}
+
 // T15（2026-12-16 真机）：被丢弃的旧 ComicInfo.xml 是 DEFLATED + 数据描述符
 // —— Java `ZipOutputStream` 写出的包**每个条目**都长这样（flags 0x0808, method 8, size 0）。
 #[test]
@@ -371,8 +667,8 @@ fn the_written_bytes_are_returned_to_the_caller() {
         &mut out,
         &RewriteOptions::new("<ComicInfo />", TIME),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )
     .unwrap();
     assert_eq!(stats.written_entries, 2);

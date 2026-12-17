@@ -11,11 +11,11 @@
 //! 条目名、页序、XML 内容**都不在这里决定** —— 那是 Kotlin 侧 `CbzWritePlan` 的职责，
 //! 这里只保证「给定的条目按给定顺序、以 STORED、带给定时间戳写出去」。
 //!
-//! # 零第三方依赖
+//! # 依赖边界
 //!
-//! `domain` 的「零三方依赖」是刻意约定（HANDBOOK §8.1）。引入 Rust crate 属破例，
-//! 理由写在 [`docs/notes/rust-core-migration.md`]；为了让这个破例尽量小，本 crate
-//! **不引任何 crate**：CRC32 与 ZIP 结构都在 [crc32] / [zip] 里自己实现。
+//! `domain` 的「零三方依赖」是刻意约定（HANDBOOK §8.1）。IO 迁到 Rust 的破例与
+//! 边界写在 [`docs/notes/rust-core-migration.md`]；ZIP 结构仍由 [crc32] / [zip]
+//! 自己实现，只引入平台桥接所需的 `jni` 与解压所需的 `flate2`。
 //!
 //! # 与 JDK `ZipOutputStream` 的字节等价
 //!
@@ -23,11 +23,11 @@
 //! 两次写入的产物，还有 `ZipFile` 走中央目录的读取断言。所以这里不是「造一个能读的
 //! ZIP」，而是**逐字节复刻** JDK 的输出：
 //!
-//! - 通用标志位恒 `0x0808`（bit 3 数据描述符 + bit 11 UTF-8 文件名）；
+//! - 普通 STORED 条目通用标志位恒 `0x0800`（UTF-8 文件名，无数据描述符）；
 //! - `version needed` = 10，`version made by` = 10；
 //! - 无 extra field，`internal attrs` = 0，`external attrs` = 0；
 //! - DOS 时间按**本地时区**换算，2 秒粒度；
-//! - STORED 条目仍写数据描述符（JDK 对 STORED 也会走这条路径）。
+//! - STORED 的 size/CRC 在本地头中已知，不写数据描述符。
 //!
 //! [`docs/notes/rust-core-migration.md`]: ../../docs/notes/rust-core-migration.md
 

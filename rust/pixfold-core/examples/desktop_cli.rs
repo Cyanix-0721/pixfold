@@ -42,8 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out,
         &RewriteOptions::new(xml, time),
         None,
-        |_, _| {},
-        || false,
+        |_, _| Ok(()),
+        || Ok(false),
     )?;
     use std::io::Write;
     out.flush()?;

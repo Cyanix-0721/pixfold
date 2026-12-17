@@ -16,9 +16,9 @@
 //!
 //! # 输入解析：为什么自己解而不是用 crate
 //!
-//! 见 crate 文档「零第三方依赖」。这里只实现转写真正需要的那一小部分：顺序读本地文件头、
-//! 跳过数据、必要时用 STORED 的 size 直接跳过。这与 JDK `ZipInputStream` 的能力范围一致
-//! —— Kotlin 侧本来就只走顺序读，从不看中央目录。
+//! 这里只实现转写真正需要的那一小部分：顺序读本地文件头、跳过数据、必要时用 STORED
+//! 的 size 直接跳过。这与 JDK `ZipInputStream` 的能力范围一致 —— Kotlin 侧本来就只走
+//! 顺序读，从不看中央目录。
 
 use crate::crc32::Crc32;
 use crate::error::{CoreError, Result};
@@ -45,6 +45,8 @@ const SIG_CENTRAL: u32 = 0x0201_4b50;
 const SIG_EOCD: u32 = 0x0605_4b50;
 /// 跨卷分片标记。**不认**它 —— 那说明这只是多卷包的一片，单独转写产出的是残缺包。
 const SIG_SPANNED: u32 = 0x0807_4b50;
+/// 加密条目的通用标志位：traditional / strong / masked header。
+const ENCRYPTED_FLAGS: u16 = 0x0001 | 0x0040 | 0x2000;
 
 /// 转写参数。
 #[derive(Debug, Clone)]
@@ -82,7 +84,9 @@ pub struct RewriteStats {
 ///   条目」：遇到 DEFLATED 或超限条目会**报错**，而不是退化成爆内存。
 /// - `on_entry_written`：每写完一条回调 `(已写条目数, 总条目数)`。总数恒传 `0` 表示
 ///   **未知** —— 顺序读要读到末尾才知道有几条，调用方据此显示不确定态进度。
-/// - `should_stop`：**只在条目边界**询问。停在条目中间会留下中央目录不完整的包。
+///   回调返回错误时立即停止。
+/// - `should_stop`：**只在条目边界**询问；返回 `Ok(true)` 取消，返回错误则原样向上传播。
+///   停在条目中间会留下中央目录不完整的包。
 ///
 /// # 错误
 ///
@@ -99,8 +103,8 @@ pub fn rewrite_cbz<R, W, F, S>(
 where
     R: Read,
     W: Write,
-    F: FnMut(usize, usize),
-    S: FnMut() -> bool,
+    F: FnMut(usize, usize) -> Result<()>,
+    S: FnMut() -> Result<bool>,
 {
     if options.time.millis <= 0 {
         return Err(CoreError::NonPositiveTime(options.time.millis));
@@ -114,6 +118,9 @@ where
     if !looks_like_zip(&head) {
         return Err(CoreError::NotAZip { head: head.to_vec() });
     }
+    if should_stop()? {
+        return Err(CoreError::Cancelled);
+    }
 
     let mut zip = ZipWriter::new(out);
     let mut written = 0usize;
@@ -123,11 +130,14 @@ where
     zip.write_data(xml_bytes)?;
     zip.end_entry()?;
     written += 1;
-    on_entry_written(written, 0);
+    on_entry_written(written, 0)?;
 
     let mut io_buffer = vec![0u8; IO_BUFFER_BYTES];
 
     loop {
+        if should_stop()? {
+            return Err(CoreError::Cancelled);
+        }
         let Some(header) = source.next_local_header()? else {
             break;
         };
@@ -153,12 +163,7 @@ where
             &mut io_buffer,
         )?;
         written += 1;
-        on_entry_written(written, 0);
-
-        // 只在条目边界停：此刻临时包刚写到一半，直接丢弃它即可 —— 原包一个字节都没动过。
-        if should_stop() {
-            return Err(CoreError::Cancelled);
-        }
+        on_entry_written(written, 0)?;
     }
 
     let out = zip.finish()?;
@@ -260,15 +265,25 @@ impl<R: Read> BufReader<R> {
         Ok(true)
     }
 
+    fn read_exact_required(&mut self, buf: &mut [u8]) -> Result<()> {
+        if self.read_exact_or_eof(buf)? {
+            Ok(())
+        } else {
+            Err(CoreError::Io(
+                "输入在条目头或数据描述符中提前结束".to_string(),
+            ))
+        }
+    }
+
     fn read_u32(&mut self) -> Result<u32> {
         let mut b = [0u8; 4];
-        self.read_exact_or_eof(&mut b)?;
+        self.read_exact_required(&mut b)?;
         Ok(u32::from_le_bytes(b))
     }
 
     fn read_u16(&mut self) -> Result<u16> {
         let mut b = [0u8; 2];
-        self.read_exact_or_eof(&mut b)?;
+        self.read_exact_required(&mut b)?;
         Ok(u16::from_le_bytes(b))
     }
 
@@ -303,11 +318,11 @@ impl<R: Read> BufReader<R> {
 
         let mut name_bytes = vec![0u8; name_len];
         if name_len > 0 {
-            self.read_exact_or_eof(&mut name_bytes)?;
+            self.read_exact_required(&mut name_bytes)?;
         }
         let mut extra = vec![0u8; extra_len];
         if extra_len > 0 {
-            self.read_exact_or_eof(&mut extra)?;
+            self.read_exact_required(&mut extra)?;
         }
 
         // Zip64：大小字段为 0xFFFFFFFF 时真实值在 extra 里。转写不需要它，
@@ -324,6 +339,11 @@ impl<R: Read> BufReader<R> {
 
         let name = String::from_utf8_lossy(&name_bytes).into_owned();
         let is_directory = name.ends_with('/');
+        if flags & ENCRYPTED_FLAGS != 0 {
+            return Err(CoreError::Io(format!(
+                "条目 {name} 已加密（flags=0x{flags:04x}），不支持转写"
+            )));
+        }
 
         Ok(Some(LocalHeader {
             name,
@@ -346,14 +366,27 @@ impl<R: Read> BufReader<R> {
                 8 => {
                     // DEFLATED：用 inflate 读到底 —— 解码器恰好在流结束处停下，
                     // 之后把数据描述符吃掉即可（与 copy_entry 的 DEFLATED 分支同一套路）。
+                    let mut crc = Crc32::new();
+                    let mut size = 0u64;
                     let mut decoder = flate2::bufread::DeflateDecoder::new(&mut *self);
                     loop {
                         let n = decoder.read(buffer)?;
                         if n == 0 {
                             break;
                         }
+                        crc.update(&buffer[..n]);
+                        size += n as u64;
                     }
-                    skip_data_descriptor(self)?;
+                    let compressed_size = decoder.total_in();
+                    drop(decoder);
+                    let descriptor = read_data_descriptor(self)?;
+                    validate_descriptor(
+                        &header.name,
+                        descriptor,
+                        crc.finish(),
+                        size,
+                        compressed_size,
+                    )?;
                     return Ok(());
                 }
                 // STORED 带描述符：没有长度只能扫描描述符签名，有误判风险 ⇒ 仍拒绝。
@@ -387,6 +420,13 @@ fn copy_entry<W: Write, R: Read>(
     spill: Option<&dyn SpillStore>,
     buffer: &mut [u8],
 ) -> Result<()> {
+    if header.method == 0 && header.flags & 0x0008 != 0 {
+        return Err(CoreError::Io(format!(
+            "STORED 条目 {} 带数据描述符，无法确定安全的数据边界",
+            header.name
+        )));
+    }
+
     // 直通：STORED + 头里给了非负 size 与 crc ⇒ 直接流式拷贝，
     // 不分配整条目缓冲也不建 spill 文件。
     if header.method == 0 && header.flags & 0x0008 == 0 {
@@ -421,10 +461,8 @@ fn copy_entry<W: Write, R: Read>(
 
     // 其余情况：读到内存，超过内联上限就转到 spill。
     //
-    // 这里分两种输入形态：
-    //   - DEFLATED（method == 8）：**必须解压**。ZipInputStream 读的是解压后的字节，
-    //     Kotlin 版与它等价 —— 不解压就会把压缩流当内容原样写进 STORED 条目。
-    //   - STORED 但带数据描述符（bit 3）：size 在头里是 0，只能顺序读完再补。
+    // DEFLATED（method == 8）必须解压：ZipInputStream 读的是解压后的字节，Kotlin 版与
+    // 它等价 —— 不解压就会把压缩流当内容原样写进 STORED 条目。
     let deflated = header.method == 8;
     if !deflated && header.method != 0 {
         return Err(CoreError::Io(format!(
@@ -439,6 +477,7 @@ fn copy_entry<W: Write, R: Read>(
     let mut size = 0u64;
 
     let result = (|| -> Result<()> {
+        let mut actual_compressed_size = None;
         if deflated {
             // `flate2::bufread::DeflateDecoder` 只 `consume` 它真正用掉的字节 —— 流结束后
             // 剩下的（数据描述符 / 下一条目的头）仍在 `source` 的缓冲里，可以接着解析。
@@ -459,6 +498,8 @@ fn copy_entry<W: Write, R: Read>(
                     &header.name,
                 )?;
             }
+            actual_compressed_size = Some(decoder.total_in());
+            drop(decoder);
         } else {
             loop {
                 let n = source.read_some(buffer)?;
@@ -479,9 +520,27 @@ fn copy_entry<W: Write, R: Read>(
         }
 
         // 带 bit 3 的条目在数据之后有一段数据描述符（可选签名 0x08074b50 + crc + csize + usize）。
-        // JDK 对 DEFLATED 会写它；不跳过去，下一条 header 的签名就对不上。
+        // 解析并核对内容，不把描述符里的值原样当成事实。
         if header.flags & 0x0008 != 0 {
-            skip_data_descriptor(source)?;
+            let descriptor = read_data_descriptor(source)?;
+            validate_descriptor(
+                &header.name,
+                descriptor,
+                crc.finish(),
+                size,
+                actual_compressed_size.expect("带描述符的条目必须已经解压"),
+            )?;
+        } else if deflated {
+            let actual_compressed = actual_compressed_size.expect("DEFLATED 必须走解码器");
+            if header.crc != crc.finish()
+                || header.uncompressed_size != size
+                || header.compressed_size != actual_compressed
+            {
+                return Err(CoreError::Io(format!(
+                    "DEFLATED 条目 {} 的头部元数据与解压结果不一致",
+                    header.name
+                )));
+            }
         }
 
         zip.begin_entry(
@@ -547,10 +606,16 @@ fn absorb<'a>(
                     limit: options.inline_limit,
                 })?;
                 // 把已经攒下的部分倒过去，再接着写这一块。
-                s.write(memory)?;
+                if let Err(err) = s.write(memory) {
+                    s.discard();
+                    return Err(err);
+                }
                 memory.clear();
                 memory.shrink_to_fit();
-                s.write(chunk)?;
+                if let Err(err) = s.write(chunk) {
+                    s.discard();
+                    return Err(err);
+                }
                 *slot = Some(s);
             } else {
                 memory.extend_from_slice(chunk);
@@ -560,23 +625,60 @@ fn absorb<'a>(
     Ok(())
 }
 
-/// 跳过数据描述符（bit 3 的条目在数据之后）。
+/// 一个 32 位数据描述符。
+#[derive(Debug, Clone, Copy)]
+struct DataDescriptor {
+    crc: u32,
+    compressed_size: u64,
+    uncompressed_size: u64,
+}
+
+/// 读取数据描述符（bit 3 的条目在数据之后）。
 ///
 /// 格式：可选签名 `0x08074b50` + crc(4) + csize(4) + usize(4)。
-/// JDK 对 DEFLATED 条目会写它；不跳过去，下一条 header 的签名就对不上。
-fn skip_data_descriptor<R: Read>(source: &mut BufReader<R>) -> Result<()> {
-    let mut sig = [0u8; 4];
-    if !source.read_exact_or_eof(&mut sig)? {
-        return Ok(());
-    }
-    if u32::from_le_bytes(sig) == 0x0807_4b50 {
+fn read_data_descriptor<R: Read>(source: &mut BufReader<R>) -> Result<DataDescriptor> {
+    let mut first = [0u8; 4];
+    source.read_exact_required(&mut first)?;
+    let (crc, compressed_size, uncompressed_size) =
+        if u32::from_le_bytes(first) == 0x0807_4b50 {
         let mut rest = [0u8; 12];
-        source.read_exact_or_eof(&mut rest)?;
+        source.read_exact_required(&mut rest)?;
+        (
+            u32::from_le_bytes(rest[0..4].try_into().unwrap()),
+            u64::from(u32::from_le_bytes(rest[4..8].try_into().unwrap())),
+            u64::from(u32::from_le_bytes(rest[8..12].try_into().unwrap())),
+        )
     } else {
-        // 无签名形态：前 4 字节就是 crc —— 塞回去，再读剩下的 8 字节。
-        source.push_back(&sig);
+        // 无签名形态：前 4 字节就是 crc，只需再读 csize + usize。
         let mut rest = [0u8; 8];
-        source.read_exact_or_eof(&mut rest)?;
+        source.read_exact_required(&mut rest)?;
+        (
+            u32::from_le_bytes(first),
+            u64::from(u32::from_le_bytes(rest[0..4].try_into().unwrap())),
+            u64::from(u32::from_le_bytes(rest[4..8].try_into().unwrap())),
+        )
+    };
+    Ok(DataDescriptor {
+        crc,
+        compressed_size,
+        uncompressed_size,
+    })
+}
+
+fn validate_descriptor(
+    name: &str,
+    descriptor: DataDescriptor,
+    crc: u32,
+    size: u64,
+    compressed_size: u64,
+) -> Result<()> {
+    if descriptor.crc != crc
+        || descriptor.uncompressed_size != size
+        || descriptor.compressed_size != compressed_size
+    {
+        return Err(CoreError::Io(format!(
+            "条目 {name} 的数据描述符与内容不一致"
+        )));
     }
     Ok(())
 }
@@ -607,15 +709,6 @@ impl<R: Read> std::io::BufRead for BufReader<R> {
 }
 
 impl<R: Read> BufReader<R> {
-    /// 把读出来的字节塞回缓冲头部（用于「看了一眼不是描述符、要还原」）。
-    fn push_back(&mut self, data: &[u8]) {
-        let mut new = Vec::with_capacity(data.len() + self.buf.len() - self.pos);
-        new.extend_from_slice(data);
-        new.extend_from_slice(&self.buf[self.pos..]);
-        self.buf = new;
-        self.pos = 0;
-    }
-
     /// 读一块数据（不保证填满）。返回 `0` 表示本条目读完。
     fn read_some(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.pos < self.buf.len() {

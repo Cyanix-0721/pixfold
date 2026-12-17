@@ -119,6 +119,77 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `writeStreaming closes every page stream it opens`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        for ((name, codec) in implementations) {
+            var opened = 0
+            var closed = 0
+            val source = streamingPageByteSource {
+                opened += 1
+                object : ByteArrayInputStream("A".toByteArray()) {
+                    override fun close() {
+                        closed += 1
+                        super.close()
+                    }
+                }
+            }
+            codec.writeStreaming(
+                "<ComicInfo />",
+                pages,
+                source,
+                ByteArrayOutputStream(),
+                1_700_000_000_000L,
+                { _, _ -> },
+            )
+            assertEquals(opened, closed, "$name 打开的页流必须全部关闭")
+        }
+    }
+
+    @Test
+    fun `writeStreaming closes page streams and preserves a read exception`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        for ((name, codec) in implementations) {
+            val original = IllegalStateException("read failed")
+            var closed = 0
+            val source = streamingPageByteSource {
+                object : ByteArrayInputStream("A".toByteArray()) {
+                    override fun read(b: ByteArray, off: Int, len: Int): Int = throw original
+
+                    override fun close() {
+                        closed += 1
+                        super.close()
+                    }
+                }
+            }
+            val thrown = assertFailsWith<IllegalStateException>("$name 应保留原始异常") {
+                codec.writeStreaming(
+                    "<ComicInfo />",
+                    pages,
+                    source,
+                    ByteArrayOutputStream(),
+                    1_700_000_000_000L,
+                    { _, _ -> },
+                )
+            }
+            assertTrue(thrown === original, "$name 不应替换页流读取异常")
+            assertEquals(1, closed, "$name 读失败时也必须关闭页流")
+        }
+    }
+
+    @Test
+    fun `writeStreaming preserves a page progress callback exception`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        val payload = mapOf("p1" to "A".toByteArray())
+        for ((name, codec) in implementations) {
+            val original = IllegalStateException("progress failed")
+            val thrown = assertFailsWith<IllegalStateException>("$name 应保留原始异常") {
+                writeVia(codec, "<ComicInfo />", pages, payload) { _, _ -> throw original }
+            }
+            assertTrue(thrown === original, "$name 不应替换回调抛出的异常")
+        }
+    }
+
+    @Test
     fun `writeStreaming rejects a non positive timestamp with the same exception type`() {
         val pages = listOf(CbzPageEntry("p1", "001.jpg"))
         val payload = mapOf("p1" to "A".toByteArray())
@@ -238,5 +309,70 @@ class CbzCodecContractTest {
         }
         assertEquals(seen[0], seen[1])
         assertEquals(listOf(1, 2, 3), seen[0])
+    }
+
+    @Test
+    fun `rewrite preserves a stop predicate exception`() {
+        val src = zipOf("001.jpg" to "A".toByteArray())
+        for ((name, codec) in implementations) {
+            val original = IllegalStateException("stop failed")
+            val thrown = assertFailsWith<IllegalStateException>("$name 应保留原始异常") {
+                codec.rewrite(
+                    ByteArrayInputStream(src),
+                    ByteArrayOutputStream(),
+                    "<ComicInfo />",
+                    1_700_000_000_000L,
+                    null,
+                    { _, _ -> },
+                    { throw original },
+                )
+            }
+            assertTrue(thrown === original, "$name 不应替换 shouldStop 抛出的异常")
+        }
+    }
+
+    @Test
+    fun `rewrite keeps a spill slot alive across GC`() {
+        val payload = ByteArray(8 * 1024 * 1024 + 1) { (it % 17).toByte() }
+        val src = zipOf("001.jpg" to payload, deflated = setOf("001.jpg"))
+        val outputs = implementations.map { (_, codec) ->
+            rewriteVia(codec, src, spill = GcSpillStore())
+        }
+        assertContentEquals(outputs[0], outputs[1])
+    }
+
+    private class GcSpillStore : SpillStore {
+        override fun create(): SpillSlot = object : SpillSlot {
+            private var data = ByteArrayOutputStream()
+            private var bytes = ByteArray(0)
+            private var readPos = 0
+
+            override fun write(bytes: ByteArray) {
+                System.gc()
+                data.write(bytes)
+            }
+
+            override fun finishWrite() {
+                System.gc()
+                this.bytes = data.toByteArray()
+                readPos = 0
+            }
+
+            override fun read(buffer: ByteArray): Int {
+                System.gc()
+                val n = minOf(buffer.size, bytes.size - readPos)
+                if (n <= 0) return 0
+                System.arraycopy(bytes, readPos, buffer, 0, n)
+                readPos += n
+                return n
+            }
+
+            override fun discard() {
+                System.gc()
+                data = ByteArrayOutputStream()
+                bytes = ByteArray(0)
+                readPos = 0
+            }
+        }
     }
 }

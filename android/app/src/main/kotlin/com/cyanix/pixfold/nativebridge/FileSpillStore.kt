@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * [discard] 会被 Rust 侧在**成功与失败两条路径**上都调用。这里额外加了一道保险：
  * 进程退出时 JVM 不会替我们删临时文件，所以 [create] 会把文件登记到 [created] 里，
- * 由 [cleanupAll] 在合适的地方统一收尾（app 启动时调一次即可）。
+ * 每个实例可用 [cleanupAll] 收尾；app 启动时则用 [cleanupStale] 直接扫描目录，
+ * 清掉上个进程被终止时留下的文件。
  *
  * @param directory 临时文件目录。生产传 `context.cacheDir`。
  */
@@ -38,7 +39,9 @@ class FileSpillStore(private val directory: File) : SpillStore {
         }
         val file = File.createTempFile(PREFIX, SUFFIX, directory)
         synchronized(created) { created += file }
-        FileSpillSlot(file) as SpillSlot
+        FileSpillSlot(file, onDiscard = {
+            synchronized(created) { created.remove(file) }
+        }) as SpillSlot
     }.getOrNull()
 
     /**
@@ -51,12 +54,30 @@ class FileSpillStore(private val directory: File) : SpillStore {
         val snapshot = synchronized(created) { created.toList() }
         snapshot.forEach { runCatching { it.delete() } }
         synchronized(created) { created.removeAll(snapshot.toSet()) }
+        cleanupStale(directory)
     }
 
-    private companion object {
+    companion object {
         /** 前缀与 Kotlin 版 `CbzMetaRewriter` 的 `cbzmeta-` 保持一致，便于排查时对照。 */
         const val PREFIX = "cbzmeta-"
         const val SUFFIX = ".bin"
+
+        /**
+         * 按前缀清理缓存目录中的历史残留。
+         *
+         * `FileSpillStore` 每次转写都可能新建实例，因此不能只依赖实例内的 `created` 列表；
+         * 应用启动时直接扫描目录，才能清掉上个进程被杀时留下的文件。
+         */
+        fun cleanupStale(directory: File): Int {
+            if (!directory.isDirectory) return 0
+            return directory.listFiles()
+                ?.count { file ->
+                    file.isFile &&
+                        file.name.startsWith(PREFIX) &&
+                        file.name.endsWith(SUFFIX) &&
+                        file.delete()
+                } ?: 0
+        }
     }
 }
 
@@ -67,7 +88,10 @@ class FileSpillStore(private val directory: File) : SpillStore {
  * 违反状态机的调用会抛 [IllegalStateException] —— 这类错误几乎总是桥接层的 bug，
  * 静默容忍只会让问题跑到更远的地方。
  */
-private class FileSpillSlot(private val file: File) : SpillSlot {
+private class FileSpillSlot(
+    private val file: File,
+    private val onDiscard: () -> Unit,
+) : SpillSlot {
 
     private val raf = RandomAccessFile(file, "rw")
     private var writable = true
@@ -98,6 +122,7 @@ private class FileSpillSlot(private val file: File) : SpillSlot {
         discarded = true
         runCatching { raf.close() }
         runCatching { file.delete() }
+        onDiscard()
     }
 }
 

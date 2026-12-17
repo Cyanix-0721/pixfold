@@ -67,14 +67,25 @@ fn zip64_local_extra(size: u64) -> Vec<u8> {
     e
 }
 
-/// 造 Zip64 扩展字段（中央目录用：uncompressed + compressed + offset 三个 u64）。
+/// 造 Zip64 扩展字段（中央目录用）。
+///
+/// APPNOTE 4.5.3 要求只按固定顺序写「对应 32 位字段为哨兵」的值：
+/// uncompressed、compressed，然后是 local header offset。只有 offset 溢出时不能
+/// 顺手塞入两个 size，否则标准读取器会把它当作 offset。
 fn zip64_central_extra(size: u64, offset: u64) -> Vec<u8> {
-    let mut e = Vec::with_capacity(4 + 24);
+    let size64 = size >= u64::from(MAX32);
+    let off64 = offset >= u64::from(MAX32);
+    let payload_len = (if size64 { 16 } else { 0 }) + (if off64 { 8 } else { 0 });
+    let mut e = Vec::with_capacity(4 + payload_len);
     e.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
-    e.extend_from_slice(&24u16.to_le_bytes());
-    e.extend_from_slice(&size.to_le_bytes());
-    e.extend_from_slice(&size.to_le_bytes());
-    e.extend_from_slice(&offset.to_le_bytes());
+    e.extend_from_slice(&(payload_len as u16).to_le_bytes());
+    if size64 {
+        e.extend_from_slice(&size.to_le_bytes());
+        e.extend_from_slice(&size.to_le_bytes());
+    }
+    if off64 {
+        e.extend_from_slice(&offset.to_le_bytes());
+    }
     e
 }
 
@@ -143,7 +154,12 @@ impl EntryTime {
         let local_seconds = self.millis.div_euclid(1000) + i64::from(self.utc_offset_seconds);
         let (year, month, day, hour, minute, second) = civil_from_unix_seconds(local_seconds);
 
-        let year = year.clamp(1980, 2107);
+        if year < 1980 {
+            return 0x0021_0000;
+        }
+        if year > 2107 {
+            return 0xFF9F_BF7D;
+        }
         let dos_time = ((hour as u32) << 11) | ((minute as u32) << 5) | ((second as u32) / 2);
         let dos_date =
             (((year - 1980) as u32) << 9) | ((month as u32) << 5) | (day as u32);
@@ -208,6 +224,7 @@ struct OpenEntry {
     dos_datetime: u32,
     offset: u64,
     written: u64,
+    crc: crate::crc32::Crc32,
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -272,6 +289,7 @@ impl<W: Write> ZipWriter<W> {
             dos_datetime,
             offset,
             written: 0,
+            crc: crate::crc32::Crc32::new(),
         });
         Ok(())
     }
@@ -283,10 +301,11 @@ impl<W: Write> ZipWriter<W> {
             .as_mut()
             .ok_or_else(|| CoreError::Io("没有正在写的条目".to_string()))?;
         open.written += bytes.len() as u64;
+        open.crc.update(bytes);
         self.write_all(bytes)
     }
 
-    /// 结束条目：校验大小，登记到中央目录。
+    /// 结束条目：校验大小与 CRC，登记到中央目录。
     pub fn end_entry(&mut self) -> Result<()> {
         let open = self
             .open
@@ -298,6 +317,15 @@ impl<W: Write> ZipWriter<W> {
                 String::from_utf8_lossy(&open.name),
                 open.entry.size,
                 open.written
+            )));
+        }
+        let actual_crc = open.crc.finish();
+        if actual_crc != open.entry.crc {
+            return Err(CoreError::Io(format!(
+                "条目 {} 的 CRC 不匹配：声明 0x{:08x}，实际 0x{:08x}",
+                String::from_utf8_lossy(&open.name),
+                open.entry.crc,
+                actual_crc
             )));
         }
         self.central.push(CentralRecord {
@@ -444,5 +472,83 @@ mod tests {
         assert_eq!(date >> 9, 0, "1980 年 ⇒ 0");
         assert_eq!((date >> 5) & 0x0F, 1, "钳到 1 月");
         assert_eq!(date & 0x1F, 1, "钳到 1 日");
+    }
+
+    #[test]
+    fn dos_datetime_clamps_the_whole_value_on_both_boundaries() {
+        let before_1980 = EntryTime {
+            millis: (315_532_800 - 2) * 1000,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(before_1980.dos_datetime(), 0x0021_0000);
+
+        let after_2107 = EntryTime {
+            millis: i64::MAX,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(after_2107.dos_datetime(), 0xFF9F_BF7D);
+    }
+
+    #[test]
+    fn zip64_central_extra_only_writes_fields_whose_32_bit_slot_is_a_sentinel() {
+        let size = 123u64;
+        let offset = 0x1_0000_0000u64;
+        let offset_only = zip64_central_extra(size, offset);
+        assert_eq!(offset_only.len(), 12);
+        assert_eq!(u16::from_le_bytes(offset_only[2..4].try_into().unwrap()), 8);
+        assert_eq!(u64::from_le_bytes(offset_only[4..12].try_into().unwrap()), offset);
+
+        let large_size = 0x1_0000_0000u64;
+        let size_only = zip64_central_extra(large_size, size);
+        assert_eq!(size_only.len(), 20);
+        assert_eq!(u16::from_le_bytes(size_only[2..4].try_into().unwrap()), 16);
+        assert_eq!(u64::from_le_bytes(size_only[4..12].try_into().unwrap()), large_size);
+        assert_eq!(u64::from_le_bytes(size_only[12..20].try_into().unwrap()), large_size);
+    }
+
+    #[test]
+    fn central_directory_uses_an_offset_only_zip64_extra_beyond_4gib() {
+        let offset = 0x1_0000_0000u64;
+        let zip = ZipWriter {
+            out: Vec::new(),
+            offset,
+            central: vec![CentralRecord {
+                name: b"001.jpg".to_vec(),
+                entry: StoredEntry { size: 3, crc: 0x1234_5678 },
+                dos_datetime: 0,
+                offset,
+            }],
+            open: None,
+            finished: false,
+        };
+        let bytes = zip.finish().unwrap();
+        assert_eq!(bytes[0..4], SIG_CENTRAL.to_le_bytes());
+        assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()), 3);
+        assert_eq!(u32::from_le_bytes(bytes[24..28].try_into().unwrap()), 3);
+        assert_eq!(
+            u32::from_le_bytes(bytes[42..46].try_into().unwrap()),
+            MAX32
+        );
+        let name_len = u16::from_le_bytes(bytes[28..30].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(bytes[30..32].try_into().unwrap()) as usize;
+        assert_eq!(extra_len, 12);
+        let extra = &bytes[46 + name_len..46 + name_len + extra_len];
+        assert_eq!(u16::from_le_bytes(extra[0..2].try_into().unwrap()), ZIP64_EXTRA_ID);
+        assert_eq!(u16::from_le_bytes(extra[2..4].try_into().unwrap()), 8);
+        assert_eq!(u64::from_le_bytes(extra[4..12].try_into().unwrap()), offset);
+    }
+
+    #[test]
+    fn zip_writer_rejects_a_wrong_declared_crc() {
+        let mut zip = ZipWriter::new(Vec::new());
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        zip.begin_entry("001.jpg", StoredEntry { size: 3, crc: 0 }, time)
+            .unwrap();
+        zip.write_data(b"abc").unwrap();
+        let err = zip.end_entry().unwrap_err();
+        assert!(err.to_string().contains("CRC"), "应报 CRC 不匹配，实际：{err}");
     }
 }

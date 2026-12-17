@@ -109,7 +109,7 @@ bash android/gate.sh
 # 只跑 Rust 的测试（不需要 Android 工具链）
 cd rust && cargo test --target x86_64-pc-windows-gnu
 
-# 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 有 InputDirectory 依赖，会自己重跑）
+# 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 只把源码与 Cargo 清单声明为输入并排除 target，会自己重跑）
 ```
 
 ## 6. 本轮**没做**的（诚实登记）

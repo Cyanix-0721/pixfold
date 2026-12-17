@@ -8,7 +8,7 @@
 //!
 //! 断言的内容与 Kotlin 侧**同源**，不是另立一套标准 —— 每一条都注明了对应哪个 Kotlin 测试。
 
-use pixfold_core::{write_cbz, CbzPage, EntryTime};
+use pixfold_core::{write_cbz, CbzPage, CoreError, EntryTime};
 use std::io::{Cursor, Read};
 
 const TIME: EntryTime = EntryTime {
@@ -106,7 +106,7 @@ fn comic_info_is_the_first_entry_and_pages_follow_in_plan_order() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
 
@@ -141,7 +141,7 @@ fn entry_order_follows_the_caller_list_rather_than_any_sorting() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
     assert_eq!(
@@ -173,7 +173,7 @@ fn pages_within_the_limit_are_opened_exactly_once() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
     assert_eq!(fx.open_count("p1"), 1, "≤ 8 MiB 的页应只开 1 次流");
@@ -201,11 +201,33 @@ fn pages_above_the_limit_fall_back_to_two_passes() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
     assert_eq!(fx.open_count("p1"), 2, "> 8 MiB 的页必须回退 2 趟读取");
     assert_eq!(read_back(&out)[1].1.len(), page.len());
+}
+
+#[test]
+fn a_two_pass_page_change_with_the_same_length_is_rejected() {
+    let page_len = 8 * 1024 * 1024 + 1;
+    let plan = vec![CbzPage::new("p1", "001.jpg")];
+    let mut opens = 0usize;
+    let err = write_cbz(
+        &mut Vec::new(),
+        "<ComicInfo />",
+        &plan,
+        &mut |_: &str| {
+            opens += 1;
+            let fill = if opens == 1 { 1u8 } else { 2u8 };
+            Some(Box::new(Cursor::new(vec![fill; page_len])) as Box<dyn Read>)
+        },
+        TIME,
+        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("CRC"), "应发现第二遍内容变化，实际：{err}");
 }
 
 // ---- 失败路径 ----
@@ -227,7 +249,7 @@ fn a_page_that_cannot_be_opened_is_reported_with_its_item_id() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "页在写入阶段读不到了：p2");
@@ -246,7 +268,7 @@ fn a_non_positive_timestamp_is_rejected() {
             utc_offset_seconds: 0,
         },
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap_err();
     assert!(err.to_string().contains("timeMillis"), "报错应点明问题所在：{err}");
@@ -262,7 +284,7 @@ fn a_directory_shaped_page_name_is_rejected() {
         &mut |_: &str| Some(Box::new(Cursor::new(b"x".to_vec())) as Box<dyn Read>),
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap_err();
     assert!(err.to_string().contains("目录项"), "报错应点明目录项：{err}");
@@ -294,10 +316,40 @@ fn page_progress_is_reported_once_per_page_after_it_is_written() {
         },
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |done, total| seen.push((done, total)),
+        |done, total| {
+            seen.push((done, total));
+            Ok(())
+        },
     )
     .unwrap();
     assert_eq!(seen, vec![(1, 3), (2, 3), (3, 3)]);
+}
+
+#[test]
+fn a_page_callback_error_stops_before_the_next_page() {
+    let plan = vec![CbzPage::new("p1", "001.jpg"), CbzPage::new("p2", "002.jpg")];
+    let mut opens = 0usize;
+    let err = write_cbz(
+        &mut Vec::new(),
+        "<ComicInfo />",
+        &plan,
+        &mut |_: &str| {
+            opens += 1;
+            Some(Box::new(Cursor::new(vec![opens as u8])) as Box<dyn Read>)
+        },
+        TIME,
+        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+        |done, _| {
+            if done == 1 {
+                Err(CoreError::Io("进度回调失败".to_string()))
+            } else {
+                Ok(())
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("进度回调失败"));
+    assert_eq!(opens, 1, "回调失败后不能再打开下一页");
 }
 
 // ---- 边界（对应 Kotlin `a zero length page is a legal stored entry`）----
@@ -312,7 +364,7 @@ fn a_volume_without_pages_yields_an_archive_holding_only_comic_info() {
         &mut |_: &str| None,
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
     let entries = read_back(&out);
@@ -333,7 +385,7 @@ fn a_zero_length_page_is_a_legal_stored_entry() {
         &mut |_: &str| Some(Box::new(Cursor::new(Vec::new())) as Box<dyn Read>),
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
     let entries = read_back(&out);
@@ -355,7 +407,7 @@ fn the_same_input_and_timestamp_produce_identical_bytes() {
             &mut |_: &str| Some(Box::new(Cursor::new(b"data".to_vec())) as Box<dyn Read>),
             TIME,
             pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-            |_, _| {},
+            |_, _| Ok(()),
         )
         .unwrap();
         out
@@ -379,7 +431,7 @@ fn a_different_timestamp_changes_the_bytes() {
                 utc_offset_seconds: 28_800,
             },
             pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-            |_, _| {},
+            |_, _| Ok(()),
         )
         .unwrap();
         out
@@ -403,7 +455,7 @@ fn more_than_65535_entries_writes_a_zip64_eocd() {
         &mut |_: &str| Some(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn std::io::Read>),
         TIME,
         pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
     .unwrap();
 
