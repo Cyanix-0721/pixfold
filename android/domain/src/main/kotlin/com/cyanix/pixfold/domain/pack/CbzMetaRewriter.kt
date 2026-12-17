@@ -3,8 +3,10 @@ package com.cyanix.pixfold.domain.pack
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.PushbackInputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -141,11 +143,12 @@ object CbzMetaRewriter {
         val buffer = ByteArray(BUFFER_BYTES)
 
         // ZipInputStream.close() 会关掉底层 input —— 所有权在调用方，故不用 use。
-        val zin = ZipInputStream(source)
+        val zin = StrictZipInputStream(source)
         while (true) {
             // 只在条目边界停：入口与每轮循环顶部检查，跳过目录 / 旧 ComicInfo 的路径也覆盖。
             if (shouldStop()) throw CancelledSignal()
-            val entry = zin.nextEntry ?: break
+            val entry = zin.nextEntryStrict() ?: break
+            require(entry.name.isNotEmpty()) { "条目名不能为空" }
             if (entry.isDirectory) {
                 zin.closeEntry()
                 continue
@@ -223,11 +226,11 @@ object CbzMetaRewriter {
                         }
                         val s = spillStore.create()
                             ?: throw IllegalStateException("spillStore.create() 返回了 null：" + source.name)
+                        spill = s
                         // 把已经攒下的部分倒过去，再接着写这一块。
                         s.write(mem.toByteArray())
                         mem.reset()
                         s.write(buffer.copyOfRange(0, n))
-                        spill = s
                     } else {
                         mem.write(buffer, 0, n)
                     }
@@ -298,5 +301,108 @@ object CbzMetaRewriter {
         entry.crc = crc
         entry.time = timeMillis
         return entry
+    }
+}
+
+private const val ZIP_LOCAL_HEADER_BYTES = 30
+private const val SIG_LOCAL_FILE_HEADER = 0x0403_4b50
+private const val SIG_CENTRAL_DIRECTORY = 0x0201_4b50
+private const val SIG_END_OF_CENTRAL_DIRECTORY = 0x0605_4b50
+
+/**
+ * JDK 的 `ZipInputStream.readLOC()` 在本地文件头不足 30 字节时会吞掉 `EOFException`
+ * 并返回 `null`，导致截断的条目被当成正常结尾。这里在 JDK 内部的 pushback 流外
+ * 再包一层记录器，区分「合法结束」与「条目头截断 / 未知签名」。
+ */
+private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
+    private val headerReads = HeaderReadRecorder()
+
+    init {
+        val inner = `in` as PushbackInputStream
+        `in` = RecordingPushbackInputStream(inner, headerReads)
+    }
+
+    fun nextEntryStrict(): ZipEntry? {
+        // 先排空上一条目，避免条目数据读取混入本地头记录。
+        closeEntry()
+        headerReads.begin()
+        val entry = try {
+            nextEntry
+        } finally {
+            headerReads.end()
+        }
+        if (entry == null) headerReads.verifyEnd()
+        return entry
+    }
+}
+
+/**
+ * 保持 `PushbackInputStream` 类型（`ZipInputStream.readEnd()` 会强转它），
+ * 同时把读过本地头的字节交给记录器。
+ */
+private class RecordingPushbackInputStream(
+    input: InputStream,
+    private val recorder: HeaderReadRecorder,
+) : PushbackInputStream(input, 512) {
+    override fun read(): Int {
+        val value = super.read()
+        recorder.recordByte(value)
+        return value
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val count = super.read(b, off, len)
+        recorder.recordBytes(b, off, count)
+        return count
+    }
+}
+
+private class HeaderReadRecorder {
+    private val prefix = ByteArray(ZIP_LOCAL_HEADER_BYTES)
+    private var prefixLen = 0
+    private var recording = false
+
+    fun begin() {
+        prefixLen = 0
+        recording = true
+    }
+
+    fun end() {
+        recording = false
+    }
+
+    fun recordByte(value: Int) {
+        if (!recording || value < 0) return
+        if (prefixLen < prefix.size) prefix[prefixLen++] = value.toByte()
+    }
+
+    fun recordBytes(b: ByteArray, off: Int, count: Int) {
+        if (!recording || count <= 0) return
+        val copy = minOf(count, prefix.size - prefixLen)
+        if (copy > 0) {
+            System.arraycopy(b, off, prefix, prefixLen, copy)
+            prefixLen += copy
+        }
+    }
+
+    fun verifyEnd() {
+        if (prefixLen == 0) return
+        if (prefixLen < 4) {
+            throw IOException("ZIP 条目头截断：只读到 $prefixLen 字节")
+        }
+        val signature =
+            (prefix[0].toInt() and 0xFF) or
+                ((prefix[1].toInt() and 0xFF) shl 8) or
+                ((prefix[2].toInt() and 0xFF) shl 16) or
+                ((prefix[3].toInt() and 0xFF) shl 24)
+        when (signature) {
+            SIG_CENTRAL_DIRECTORY, SIG_END_OF_CENTRAL_DIRECTORY -> return
+            SIG_LOCAL_FILE_HEADER -> throw IOException(
+                "ZIP 本地文件头截断：只读到 $prefixLen 字节",
+            )
+            else -> throw IOException(
+                "未知的 ZIP 条目签名：0x${signature.toUInt().toString(16).padStart(8, '0')}",
+            )
+        }
     }
 }

@@ -48,6 +48,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     out.flush()?;
 
-    eprintln!("写出 {} 个条目 -> {}", stats.written_entries, &args[3]);
+    eprintln!("写出 {} 个条目 -> {}", stats.written_entries, args[3]);
     Ok(())
 }

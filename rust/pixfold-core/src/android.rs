@@ -546,7 +546,7 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
         let signed: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
         env.set_byte_array_region(&arr, 0, &signed)
             .map_err(|e| CoreError::Io(format!("set_byte_array_region 失败：{e}")))?;
-        let call = env.call_method(&slot, "write", SIG_SLOT_WRITE, &[JValue::Object(&arr)]);
+        let call = env.call_method(slot, "write", SIG_SLOT_WRITE, &[JValue::Object(&arr)]);
         let _ = env.delete_local_ref(arr);
         call.map_err(|e| CoreError::Io(format!("SpillSlot.write 失败：{e}")))?;
         Ok(())
@@ -555,7 +555,7 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
     fn finish_write(&mut self) -> crate::Result<()> {
         let mut env = self.env();
         let slot = self.slot.as_obj();
-        env.call_method(&slot, "finishWrite", SIG_SLOT_FINISH, &[])
+        env.call_method(slot, "finishWrite", SIG_SLOT_FINISH, &[])
             .map_err(|e| CoreError::Io(format!("SpillSlot.finishWrite 失败：{e}")))?;
         Ok(())
     }
@@ -569,7 +569,7 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
         let arr = env
             .new_byte_array(buf.len() as i32)
             .map_err(|e| CoreError::Io(format!("new_byte_array 失败：{e}")))?;
-        let call = env.call_method(&slot, "read", SIG_SLOT_READ, &[JValue::Object(&arr)]);
+        let call = env.call_method(slot, "read", SIG_SLOT_READ, &[JValue::Object(&arr)]);
         let n = call
             .map_err(|e| CoreError::Io(format!("SpillSlot.read 失败：{e}")))?
             .i()

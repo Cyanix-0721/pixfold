@@ -592,6 +592,29 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite rejects truncated local headers at any entry boundary from both implementations`() {
+        val firstEntryOnly = rawZipWithEntrySizes(
+            name = "001.jpg".toByteArray(),
+            payload = "A".toByteArray(),
+            compressedSize = 1,
+            uncompressedSize = 1,
+        ).copyOfRange(0, 30 + "001.jpg".length + 1)
+        val cases = listOf(
+            "首条目的 4 字节本地头" to byteArrayOf(0x50, 0x4b, 0x03, 0x04),
+            "首条目的 20 字节本地头" to (byteArrayOf(0x50, 0x4b, 0x03, 0x04) + ByteArray(16)),
+            "首条目的 29 字节本地头" to (byteArrayOf(0x50, 0x4b, 0x03, 0x04) + ByteArray(25)),
+            "第二条目的截断本地头" to (firstEntryOnly + byteArrayOf(0x50, 0x4b, 0x03, 0x04) + ByteArray(6)),
+        )
+        for ((caseName, input) in cases) {
+            for ((name, codec) in implementations) {
+                assertFailsWith<IOException>("$name 应拒绝$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `rewrite accepts Zip64 local entry sizes from both implementations`() {
         val src = rawZip64StoredEntry("001.jpg", "ZIP64".toByteArray())
         val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src) }
@@ -720,6 +743,21 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite rejects an empty entry name from both implementations`() {
+        val src = rawZipWithEntrySizes(
+            name = ByteArray(0),
+            payload = "A".toByteArray(),
+            compressedSize = 1,
+            uncompressedSize = 1,
+        )
+        for ((label, codec) in implementations) {
+            assertFailsWith<IllegalArgumentException>("$label 应拒绝空条目名") {
+                rewriteVia(codec, src)
+            }
+        }
+    }
+
+    @Test
     fun `rewrite checks cancellation before writing ComicInfo from both implementations`() {
         val src = zipOf("001.jpg" to "A".toByteArray())
         for ((name, codec) in implementations) {
@@ -788,6 +826,36 @@ class CbzCodecContractTest {
         val src = zipOf("001.jpg" to "DEFLATED-PAYLOAD".toByteArray(), deflated = setOf("001.jpg"))
         val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src, spill = MemorySpillStore()) }
         assertContentEquals(outputs[0], outputs[1])
+    }
+
+    @Test
+    fun `rewrite discards a newly created spill slot when its first write fails from both implementations`() {
+        val payload = ByteArray(8 * 1024 * 1024 + 1)
+        val src = zipOf("001.jpg" to payload, deflated = setOf("001.jpg"))
+        for ((name, codec) in implementations) {
+            var discarded = 0
+            val spill = object : SpillStore {
+                override fun create(): SpillSlot = object : SpillSlot {
+                    override fun write(bytes: ByteArray) {
+                        throw IOException("spill write failed")
+                    }
+
+                    override fun finishWrite() {}
+                    override fun read(buffer: ByteArray): Int = 0
+                    override fun discard() {
+                        discarded += 1
+                    }
+                }
+            }
+            val thrown = assertFailsWith<IOException>("$name 应传播首次 spill 写失败") {
+                rewriteVia(codec, src, spill = spill)
+            }
+            assertTrue(
+                "spill write failed" in thrown.message.orEmpty(),
+                "$name 应保留原始异常，实际：${thrown.message}",
+            )
+            assertEquals(1, discarded, "$name 首次写失败后必须 discard 新槽位")
+        }
     }
 
     @Test
