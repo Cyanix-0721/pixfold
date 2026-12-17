@@ -47,6 +47,10 @@ const SIG_EOCD: u32 = 0x0605_4b50;
 const SIG_SPANNED: u32 = 0x0807_4b50;
 /// 加密条目的通用标志位：traditional / strong / masked header。
 const ENCRYPTED_FLAGS: u16 = 0x0001 | 0x0040 | 0x2000;
+/// Zip64 扩展字段的 id。
+const ZIP64_EXTRA_ID: u16 = 0x0001;
+/// 本地头 Zip64 extra 中 uncompressed size 与 compressed size 各占 8 字节。
+const ZIP64_LOCAL_SIZES_BYTES: usize = 16;
 
 /// 转写参数。
 #[derive(Debug, Clone)]
@@ -337,14 +341,6 @@ impl<R: Read> BufReader<R> {
             self.read_exact_required(&mut extra)?;
         }
 
-        // Zip64：大小字段为 0xFFFFFFFF 时真实值在 extra 里。转写不需要它，
-        // 但必须**认出来并拒绝**，否则会把一个 4 GiB 的条目按 4 GiB-1 截断。
-        if compressed_size == 0xFFFF_FFFF || uncompressed_size == 0xFFFF_FFFF {
-            return Err(CoreError::Io(
-                "条目用了 Zip64 扩展大小，当前转写器不支持（会截断数据）".to_string(),
-            ));
-        }
-
         // 数据描述符（bit 3）：此时头里的 size/crc 是 0，真实值在数据之后。
         // DEFLATED 的流式写入常见这种形态。转写要靠数据后的描述符补上。
         let has_descriptor = flags & 0x0008 != 0;
@@ -357,6 +353,21 @@ impl<R: Read> BufReader<R> {
                 "条目 {name} 已加密（flags=0x{flags:04x}），不支持转写"
             )));
         }
+        let (compressed_size, uncompressed_size) = if !has_descriptor
+            && (compressed_size == 0xFFFF_FFFF || uncompressed_size == 0xFFFF_FFFF)
+        {
+            let (uncompressed, compressed) =
+                read_local_zip64_sizes(&extra, compressed_size, uncompressed_size).ok_or_else(
+                    || {
+                        CoreError::Io(format!(
+                            "条目 {name} 使用了 Zip64 扩展大小，但本地 extra 缺少有效的 Zip64 字段"
+                        ))
+                    },
+                )?;
+            (compressed, uncompressed)
+        } else {
+            (compressed_size, uncompressed_size)
+        };
 
         Ok(Some(LocalHeader {
             name,
@@ -478,6 +489,65 @@ impl<R: Read> BufReader<R> {
             ))),
         }
     }
+}
+
+/// 用本地头 Zip64 extra 解析哨兵字段对应的真实大小，返回
+/// `(uncompressed_size, compressed_size)`。
+///
+/// APPNOTE 4.5.3 规定：本地头 extra 中固定按 uncompressed、compressed 顺序排列，
+/// 但只包含对应 32 位字段为 `0xFFFFFFFF` 的值。JDK 在只有一个字段溢出时仍会写出
+/// 两个 8 字节值，因此单 compressed 哨兵且 extra 为 16 字节时取第二个值。
+fn read_local_zip64_sizes(
+    extra: &[u8],
+    compressed_size: u64,
+    uncompressed_size: u64,
+) -> Option<(u64, u64)> {
+    let need_uncompressed = uncompressed_size == 0xFFFF_FFFF;
+    let need_compressed = compressed_size == 0xFFFF_FFFF;
+    if !need_uncompressed && !need_compressed {
+        return Some((uncompressed_size, compressed_size));
+    }
+
+    let mut offset = 0usize;
+    while offset + 4 <= extra.len() {
+        let id = u16::from_le_bytes([extra[offset], extra[offset + 1]]);
+        let len = usize::from(u16::from_le_bytes([extra[offset + 2], extra[offset + 3]]));
+        let data_start = offset + 4;
+        let data_end = data_start.checked_add(len)?;
+        if data_end > extra.len() {
+            return None;
+        }
+        if id == ZIP64_EXTRA_ID {
+            let data = &extra[data_start..data_end];
+            let uncompressed = if need_uncompressed {
+                if data.len() < 8 {
+                    return None;
+                }
+                u64::from_le_bytes(data[..8].try_into().ok()?)
+            } else {
+                uncompressed_size
+            };
+            let compressed = if need_compressed {
+                if need_uncompressed {
+                    if data.len() < ZIP64_LOCAL_SIZES_BYTES {
+                        return None;
+                    }
+                    u64::from_le_bytes(data[8..16].try_into().ok()?)
+                } else if data.len() == 8 {
+                    u64::from_le_bytes(data[..8].try_into().ok()?)
+                } else if data.len() >= ZIP64_LOCAL_SIZES_BYTES {
+                    u64::from_le_bytes(data[8..16].try_into().ok()?)
+                } else {
+                    return None;
+                }
+            } else {
+                compressed_size
+            };
+            return Some((uncompressed, compressed));
+        }
+        offset = data_end;
+    }
+    None
 }
 
 /// 搬运一个条目：STORED 且大小已知时直通流式透传，否则按需落 spill。
@@ -855,5 +925,82 @@ mod tests {
         assert!(uses_zip64_descriptor(0xFFFF_FFFF, 0));
         assert!(uses_zip64_descriptor(0, 0xFFFF_FFFF));
         assert!(uses_zip64_descriptor(0x1_0000_0000, 0));
+    }
+
+    #[test]
+    fn reads_local_zip64_sizes_after_another_extra_field() {
+        let mut extra = vec![0x55, 0x54, 5, 0, 1, 0, 0, 0, 0];
+        extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        extra.extend_from_slice(&16u16.to_le_bytes());
+        extra.extend_from_slice(&1234u64.to_le_bytes());
+        extra.extend_from_slice(&56u64.to_le_bytes());
+
+        assert_eq!(
+            read_local_zip64_sizes(&extra, 0xFFFF_FFFF, 0xFFFF_FFFF),
+            Some((1234, 56))
+        );
+    }
+
+    #[test]
+    fn rejects_local_zip64_extra_missing_compressed_size_when_both_are_sentinels() {
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        extra.extend_from_slice(&8u16.to_le_bytes());
+        extra.extend_from_slice(&1234u64.to_le_bytes());
+
+        assert_eq!(
+            read_local_zip64_sizes(&extra, 0xFFFF_FFFF, 0xFFFF_FFFF),
+            None
+        );
+    }
+
+    fn local_header_with_extra(
+        compressed_size: u32,
+        uncompressed_size: u32,
+        extra: &[u8],
+    ) -> Vec<u8> {
+        let name = b"001.jpg";
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&SIG_LOCAL.to_le_bytes());
+        bytes.extend_from_slice(&45u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&compressed_size.to_le_bytes());
+        bytes.extend_from_slice(&uncompressed_size.to_le_bytes());
+        bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(&(extra.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(name);
+        bytes.extend_from_slice(extra);
+        bytes
+    }
+
+    #[test]
+    fn reads_local_zip64_uncompressed_size_when_only_it_is_a_sentinel() {
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        extra.extend_from_slice(&8u16.to_le_bytes());
+        extra.extend_from_slice(&0x1_0000_0000u64.to_le_bytes());
+        let bytes = local_header_with_extra(77, 0xFFFF_FFFF, &extra);
+        let mut source = BufReader::new(Cursor::new(bytes));
+
+        let header = source.next_local_header().unwrap().unwrap();
+        assert_eq!(header.compressed_size, 77);
+        assert_eq!(header.uncompressed_size, 0x1_0000_0000);
+    }
+
+    #[test]
+    fn reads_local_zip64_compressed_size_when_only_it_is_a_sentinel() {
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        extra.extend_from_slice(&8u16.to_le_bytes());
+        extra.extend_from_slice(&0x1_0000_0005u64.to_le_bytes());
+        let bytes = local_header_with_extra(0xFFFF_FFFF, 77, &extra);
+        let mut source = BufReader::new(Cursor::new(bytes));
+
+        let header = source.next_local_header().unwrap().unwrap();
+        assert_eq!(header.compressed_size, 0x1_0000_0005);
+        assert_eq!(header.uncompressed_size, 77);
     }
 }

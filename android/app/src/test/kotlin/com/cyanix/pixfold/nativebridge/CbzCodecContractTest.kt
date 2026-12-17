@@ -108,6 +108,25 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `writeStreaming preserves supplementary unicode across the JNI boundary`() {
+        val supplementary = "\uD83D\uDE00\uD840\uDC00"
+        val xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Title>$supplementary</Title>\n"
+        val pages = listOf(
+            CbzPageEntry(
+                itemId = "p-$supplementary",
+                fileName = "001-$supplementary.jpg",
+            ),
+        )
+        val payload = mapOf(pages.single().itemId to "A".toByteArray())
+        val outputs = implementations.map { (_, codec) -> writeVia(codec, xml, pages, payload) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "Kotlin 与 Rust 必须逐字节保留 XML、itemId 与文件名里的补充平面字符",
+        )
+    }
+
+    @Test
     fun `writeStreaming matches JDK DOS time wrap after 2107`() {
         val pages = listOf(CbzPageEntry("p1", "001.jpg"))
         val payload = mapOf("p1" to "A".toByteArray())
@@ -409,6 +428,39 @@ class CbzCodecContractTest {
         return out.toByteArray()
     }
 
+    private fun rawZip64StoredEntry(name: String, payload: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        writeU32(out, 0x0403_4b50L)
+        writeU16(out, 45)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, crc)
+        writeU32(out, 0xFFFF_FFFFL)
+        writeU32(out, 0xFFFF_FFFFL)
+        writeU16(out, nameBytes.size)
+        writeU16(out, 20)
+        out.write(nameBytes)
+        writeU16(out, 0x0001)
+        writeU16(out, 16)
+        writeU32(out, payload.size.toLong())
+        writeU32(out, 0)
+        writeU32(out, payload.size.toLong())
+        writeU32(out, 0)
+        out.write(payload)
+        writeU32(out, 0x0605_4b50L)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, 0)
+        return out.toByteArray()
+    }
+
     private fun rawZipOf(
         vararg entries: Pair<String, ByteArray>,
         badCrc: Set<String> = emptySet(),
@@ -466,6 +518,19 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite preserves supplementary unicode in comic info xml and page names`() {
+        val supplementary = "\uD83D\uDE00\uD840\uDC00"
+        val xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Title>$supplementary</Title>\n"
+        val src = zipOf("001-$supplementary.jpg" to "A".toByteArray())
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src, xml = xml) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "rewrite 必须逐字节保留 ComicInfo.xml 与页名里的补充平面字符",
+        )
+    }
+
+    @Test
     fun `rewrite of a non zip throws NotAZipException from both implementations`() {
         val garbage = "not a zip at all".toByteArray()
         for ((name, codec) in implementations) {
@@ -473,6 +538,17 @@ class CbzCodecContractTest {
                 rewriteVia(codec, garbage)
             }
         }
+    }
+
+    @Test
+    fun `rewrite accepts Zip64 local entry sizes from both implementations`() {
+        val src = rawZip64StoredEntry("001.jpg", "ZIP64".toByteArray())
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "Rust 必须像 Kotlin/ZipInputStream 一样解析本地 Zip64 extra 后转写",
+        )
     }
 
     @Test

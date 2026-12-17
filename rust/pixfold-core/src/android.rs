@@ -223,10 +223,11 @@ impl Drop for JavaReader {
 
 // ============================ 工具函数 ============================
 
+/// JNI 返回的是 Modified UTF-8 / CESU-8；`JavaStr` 的 `String` 转换会先把代理对还原成
+/// 标准 UTF-8，不能用 `to_string_lossy()` 按普通 UTF-8 直接解，否则 emoji 等补充平面字
+/// 符会被替换成 `U+FFFD`。
 fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
-    env.get_string(s)
-        .ok()
-        .map(|js| js.to_string_lossy().into_owned())
+    env.get_string(s).ok().map(String::from)
 }
 
 /// 把 `CoreError` 映射成 Java 异常。
