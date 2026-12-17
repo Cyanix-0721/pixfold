@@ -111,7 +111,15 @@ object CbzMetaRewriter {
         val source = BufferedInputStream(input, BUFFER_BYTES)
         val head = ByteArray(ZIP_MAGIC_BYTES)
         source.mark(ZIP_MAGIC_BYTES)
-        val headLen = source.read(head)
+        // BufferedInputStream.read 不保证一次填满：底层流分片返回且 available() == 0
+        // 时可能只读到 1 字节。循环读到 4 字节或 EOF；读取量不超过 mark 上限，
+        // 因此 reset() 仍有效。
+        var headLen = 0
+        while (headLen < ZIP_MAGIC_BYTES) {
+            val n = source.read(head, headLen, ZIP_MAGIC_BYTES - headLen)
+            if (n <= 0) break
+            headLen += n
+        }
         source.reset()
         if (!looksLikeZip(head, headLen)) {
             throw NotAZipException("文件头不是 ZIP：" + hexOf(head, headLen))

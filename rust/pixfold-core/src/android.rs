@@ -180,6 +180,12 @@ impl Read for JavaReader {
             .map_err(|e| std::io::Error::other(format!("InputStream.read 失败：{e}")))?
             .i()
             .map_err(|e| std::io::Error::other(format!("InputStream.read 返回值不是 int：{e}")))?;
+        if n > i32::try_from(want).unwrap_or(i32::MAX) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("InputStream.read 返回值 {n} 超过缓冲区长度 {want}"),
+            ));
+        }
         if n <= 0 {
             return Ok(0);
         }
@@ -270,8 +276,28 @@ fn collect_pages(
     item_ids: &JObjectArray,
     file_names: &JObjectArray,
 ) -> Option<Vec<CbzPage>> {
-    let ids = env.get_array_length(item_ids).ok()?;
-    let names = env.get_array_length(file_names).ok()?;
+    let ids = match env.get_array_length(item_ids) {
+        Ok(n) => n,
+        Err(e) => {
+            throw_new(
+                env,
+                "java/lang/IllegalArgumentException",
+                format!("无法读取 itemIds：{e}"),
+            );
+            return None;
+        }
+    };
+    let names = match env.get_array_length(file_names) {
+        Ok(n) => n,
+        Err(e) => {
+            throw_new(
+                env,
+                "java/lang/IllegalArgumentException",
+                format!("无法读取 fileNames：{e}"),
+            );
+            return None;
+        }
+    };
     if ids != names {
         let _ = env.throw_new(
             "java/lang/IllegalArgumentException",
@@ -281,16 +307,63 @@ fn collect_pages(
     }
     let mut out = Vec::with_capacity(ids as usize);
     for i in 0..ids {
-        let id_obj = env.get_object_array_element(item_ids, i).ok()?;
-        let name_obj = env.get_object_array_element(file_names, i).ok()?;
+        let id_obj = match env.get_object_array_element(item_ids, i) {
+            Ok(obj) => obj,
+            Err(e) => {
+                throw_new(
+                    env,
+                    "java/lang/IllegalArgumentException",
+                    format!("无法读取 itemIds[{i}]：{e}"),
+                );
+                return None;
+            }
+        };
+        let name_obj = match env.get_object_array_element(file_names, i) {
+            Ok(obj) => obj,
+            Err(e) => {
+                let _ = env.delete_local_ref(id_obj);
+                throw_new(
+                    env,
+                    "java/lang/IllegalArgumentException",
+                    format!("无法读取 fileNames[{i}]：{e}"),
+                );
+                return None;
+            }
+        };
         let id: JString = id_obj.into();
         let name: JString = name_obj.into();
+        let id_is_null = id.is_null();
+        let name_is_null = name.is_null();
+        if id_is_null || name_is_null {
+            let _ = env.delete_local_ref(id);
+            let _ = env.delete_local_ref(name);
+            let array = if id_is_null { "itemIds" } else { "fileNames" };
+            throw_new(
+                env,
+                "java/lang/IllegalArgumentException",
+                format!("{array}[{i}] 不能为 null"),
+            );
+            return None;
+        }
         let id_s = jstring_to_string(env, &id);
         let name_s = jstring_to_string(env, &name);
         // get_object_array_element 每次给一个局部引用，同样不能留到 native 帧结束
         // （每页 2 个，千页就是几千个）。
         let _ = env.delete_local_ref(id);
         let _ = env.delete_local_ref(name);
+        if id_s.is_none() || name_s.is_none() {
+            let array = if id_s.is_none() {
+                "itemIds"
+            } else {
+                "fileNames"
+            };
+            throw_new(
+                env,
+                "java/lang/IllegalArgumentException",
+                format!("{array}[{i}] 不是合法的 Java 字符串"),
+            );
+            return None;
+        }
         out.push(CbzPage::new(id_s?, name_s?));
     }
     Some(out)
@@ -322,7 +395,11 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
         throw_new(
             &mut env,
             "java/lang/IllegalArgumentException",
-            "comicInfoXml 不能为 null",
+            if comic_info_xml.is_null() {
+                "comicInfoXml 不能为 null"
+            } else {
+                "comicInfoXml 不是合法的 Java 字符串"
+            },
         );
         return -1;
     };
@@ -497,6 +574,13 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
             .map_err(|e| CoreError::Io(format!("SpillSlot.read 失败：{e}")))?
             .i()
             .map_err(|e| CoreError::Io(format!("SpillSlot.read 返回值不是 int：{e}")))?;
+        if n > i32::try_from(buf.len()).unwrap_or(i32::MAX) {
+            let _ = env.delete_local_ref(arr);
+            return Err(CoreError::Io(format!(
+                "SpillSlot.read 返回值 {n} 超过缓冲区长度 {}",
+                buf.len()
+            )));
+        }
         if n <= 0 {
             let _ = env.delete_local_ref(arr);
             return Ok(0);
@@ -588,7 +672,11 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
         throw_new(
             &mut env,
             "java/lang/IllegalArgumentException",
-            "comicInfoXml 不能为 null",
+            if comic_info_xml.is_null() {
+                "comicInfoXml 不能为 null"
+            } else {
+                "comicInfoXml 不是合法的 Java 字符串"
+            },
         );
         return -1;
     };

@@ -440,7 +440,9 @@ impl<R: Read> BufReader<R> {
         match header.method {
             0 => {
                 let mut crc = Crc32::new();
-                let mut remaining = header.compressed_size;
+                // JDK ZipInputStream 对 STORED 条目按未压缩大小读取并校验 CRC；
+                // 合法 ZIP 中两个大小相等，畸形头不一致时也按 JDK 的语义处理。
+                let mut remaining = header.uncompressed_size;
                 while remaining > 0 {
                     let want = (remaining as usize).min(buffer.len());
                     if !self.read_exact_or_eof(&mut buffer[..want])? {
@@ -572,12 +574,13 @@ fn copy_entry<W: Write, R: Read>(
         zip.begin_entry(
             &header.name,
             StoredEntry {
-                size: header.compressed_size,
+                size: header.uncompressed_size,
                 crc: header.crc,
             },
             options.time,
         )?;
-        let mut remaining = header.compressed_size;
+        // 与 JDK ZipInputStream 对齐：STORED 的长度以未压缩大小为准。
+        let mut remaining = header.uncompressed_size;
         while remaining > 0 {
             let want = (remaining as usize).min(buffer.len());
             if !source.read_exact_or_eof(&mut buffer[..want])? {

@@ -14,6 +14,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -342,6 +343,47 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `native writeStreaming rejects an InputStream read that exceeds the buffer`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        val source = streamingPageByteSource {
+            object : InputStream() {
+                override fun read(): Int = 'A'.code
+                override fun read(b: ByteArray, off: Int, len: Int): Int = len + 1
+            }
+        }
+        val ex = assertFailsWith<IOException>("回调返回超出缓冲区的字节数时必须报 IOException") {
+            NativeCbzCodec.writeStreaming(
+                "<ComicInfo />",
+                pages,
+                source,
+                ByteArrayOutputStream(),
+                1_700_000_000_000L,
+                { _, _ -> },
+            )
+        }
+        assertTrue("超过" in ex.message.orEmpty(), "应点明读取长度越界，实际：${ex.message}")
+    }
+
+    @Test
+    fun `native writeCbz throws IllegalArgumentException for a null item id`() {
+        @Suppress("UNCHECKED_CAST")
+        val itemIds = arrayOfNulls<String>(1) as Array<String>
+        val ex = assertFailsWith<IllegalArgumentException>("null itemId 必须显式抛 Java 异常") {
+            PixFoldNative.writeCbz(
+                out = ByteArrayOutputStream(),
+                comicInfoXml = "<ComicInfo />",
+                itemIds = itemIds,
+                fileNames = arrayOf("001.jpg"),
+                source = PixFoldNative.PageSource { null },
+                timeMillis = 1_700_000_000_000L,
+                utcOffsetSeconds = 28_800,
+                progress = PixFoldNative.PageProgress { _, _ -> },
+            )
+        }
+        assertTrue("itemIds[0]" in ex.message.orEmpty(), "应点明出错的数组下标，实际：${ex.message}")
+    }
+
+    @Test
     fun `writeStreaming rejects a non positive timestamp with the same exception type`() {
         val pages = listOf(CbzPageEntry("p1", "001.jpg"))
         val payload = mapOf("p1" to "A".toByteArray())
@@ -403,6 +445,15 @@ class CbzCodecContractTest {
     }
 
     private fun rawZipWithEntryName(name: ByteArray, payload: ByteArray): ByteArray {
+        return rawZipWithEntrySizes(name, payload, payload.size, payload.size)
+    }
+
+    private fun rawZipWithEntrySizes(
+        name: ByteArray,
+        payload: ByteArray,
+        compressedSize: Int,
+        uncompressedSize: Int,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         val crc = java.util.zip.CRC32().apply { update(payload) }.value
         writeU32(out, 0x0403_4b50L)
@@ -411,8 +462,8 @@ class CbzCodecContractTest {
         writeU16(out, 0)
         writeU32(out, 0)
         writeU32(out, crc)
-        writeU32(out, payload.size.toLong())
-        writeU32(out, payload.size.toLong())
+        writeU32(out, compressedSize.toLong())
+        writeU32(out, uncompressedSize.toLong())
         writeU16(out, name.size)
         writeU16(out, 0)
         out.write(name)
@@ -549,6 +600,73 @@ class CbzCodecContractTest {
             outputs[1],
             "Rust 必须像 Kotlin/ZipInputStream 一样解析本地 Zip64 extra 后转写",
         )
+    }
+
+    @Test
+    fun `rewrite uses uncompressed size for stored entries when header sizes disagree`() {
+        val payload = "ABC".toByteArray()
+        val src = rawZipWithEntrySizes(
+            name = "001.jpg".toByteArray(),
+            payload = payload,
+            compressedSize = payload.size + 2,
+            uncompressedSize = payload.size,
+        )
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "STORED 条目应与 JDK ZipInputStream 一样按未压缩大小读取并校验 CRC",
+        )
+    }
+
+    @Test
+    fun `rewrite accepts a zip whose input stream returns one byte per read`() {
+        val src = zipOf("001.jpg" to "A".toByteArray())
+        val outputs = implementations.map { (_, codec) ->
+            val out = ByteArrayOutputStream()
+            codec.rewrite(
+                OneByteAtATimeInputStream(src),
+                out,
+                "<ComicInfo />",
+                1_700_000_000_000L,
+                null,
+                { _, _ -> },
+                { false },
+            )
+            out.toByteArray()
+        }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "底层 InputStream 每次只返回 1 字节时，两边仍应识别 ZIP 并正常转写",
+        )
+    }
+
+    @Test
+    fun `native rewrite rejects a spill read that exceeds the buffer`() {
+        val src = zipOf("001.jpg" to "HELLO".toByteArray(), deflated = setOf("001.jpg"))
+        val spill = object : SpillStore {
+            override fun create(): SpillSlot = object : SpillSlot {
+                override fun write(bytes: ByteArray) {}
+                override fun finishWrite() {}
+                override fun read(buffer: ByteArray): Int = buffer.size + 1
+                override fun discard() {}
+            }
+        }
+        val ex = assertFailsWith<IOException>("SpillSlot.read 返回超出缓冲区的字节数时必须报 IOException") {
+            PixFoldNative.rewriteCbz(
+                input = ByteArrayInputStream(src),
+                out = ByteArrayOutputStream(),
+                comicInfoXml = "<ComicInfo />",
+                timeMillis = 1_700_000_000_000L,
+                utcOffsetSeconds = 28_800,
+                inlineLimit = 1L,
+                spillStore = spill,
+                onEntryWritten = PixFoldNative.EntryProgress { _, _ -> },
+                shouldStop = PixFoldNative.StopSignal { false },
+            )
+        }
+        assertTrue("超过" in ex.message.orEmpty(), "应点明读取长度越界，实际：${ex.message}")
     }
 
     @Test
@@ -749,5 +867,20 @@ class CbzCodecContractTest {
                 readPos = 0
             }
         }
+    }
+
+    private class OneByteAtATimeInputStream(private val bytes: ByteArray) : InputStream() {
+        private var pos = 0
+
+        override fun read(): Int = if (pos < bytes.size) bytes[pos++].toInt() and 0xFF else -1
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (pos >= bytes.size) return -1
+            b[off] = bytes[pos++]
+            return 1
+        }
+
+        override fun available(): Int = 0
     }
 }
