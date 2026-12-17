@@ -33,3 +33,46 @@
 -keepclassmembers class com.cyanix.pixfold.PixFoldSessionViewModel {
     public <init>(android.app.Application);
 }
+
+# 4. Rust JNI 桥接边界（rust/pixfold-core/src/android.rs）
+#
+# JNI 按硬编码类名、方法名与签名查找，R8 看不到这些跨语言引用。只保留实际跨边界的
+# 入口、回调和异常，避免扩大成整包 keep。
+-keep class com.cyanix.pixfold.nativebridge.PixFoldNative {
+    *;
+}
+-keep interface com.cyanix.pixfold.nativebridge.PixFoldNative$PageSource {
+    *;
+}
+-keep interface com.cyanix.pixfold.nativebridge.PixFoldNative$PageProgress {
+    *;
+}
+-keep interface com.cyanix.pixfold.nativebridge.PixFoldNative$EntryProgress {
+    *;
+}
+-keep interface com.cyanix.pixfold.nativebridge.PixFoldNative$StopSignal {
+    *;
+}
+
+# SpillStore / SpillSlot 由 Rust 通过 call_method 调用；FileSpillSlot 是私有实现类，
+# 其方法名与 SpillSlot 签名必须一起保留。
+-keep interface com.cyanix.pixfold.domain.pack.SpillStore {
+    *;
+}
+-keep interface com.cyanix.pixfold.domain.pack.SpillSlot {
+    *;
+}
+-keep class com.cyanix.pixfold.nativebridge.FileSpillStore {
+    *;
+}
+-keep class com.cyanix.pixfold.nativebridge.FileSpillSlot {
+    *;
+}
+
+# Rust 侧通过 ThrowNew 按全限定名构造这些异常，Kotlin 调用方按原类名 catch。
+-keep class com.cyanix.pixfold.domain.pack.NotAZipException {
+    *;
+}
+-keep class com.cyanix.pixfold.domain.pack.CancelledSignal {
+    *;
+}
