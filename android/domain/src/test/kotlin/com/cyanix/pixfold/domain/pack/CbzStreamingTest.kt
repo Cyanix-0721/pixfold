@@ -109,6 +109,35 @@ class CbzStreamingTest {
     }
 
     @Test
+    fun `writeStreaming rejects empty and directory shaped page names before opening or writing`() {
+        for (name in listOf("", "pages/")) {
+            var opened = 0
+            val out = ByteArrayOutputStream()
+            val source = streamingPageByteSource {
+                opened += 1
+                ByteArray(0).inputStream()
+            }
+            val ex = assertFailsWith<IllegalArgumentException>("应拒绝非法条目名 '$name'") {
+                CbzWriter.writeStreaming(
+                    "<ComicInfo />",
+                    listOf(CbzPageEntry("p1", name)),
+                    source,
+                    out,
+                    time,
+                )
+            }
+            assertTrue("条目名" in ex.message.orEmpty(), "报错应点明条目名，实际 ${ex.message}")
+            if (name.isEmpty()) {
+                assertTrue("不能为空" in ex.message.orEmpty(), "报错应点明空名，实际 ${ex.message}")
+            } else {
+                assertTrue("目录项" in ex.message.orEmpty(), "报错应点明目录项，实际 ${ex.message}")
+            }
+            assertEquals(0, out.size(), "非法条目名 '$name' 不得先写 ComicInfo")
+            assertEquals(0, opened, "非法条目名 '$name' 不得先打开页流")
+        }
+    }
+
+    @Test
     fun `streaming source reports a page it cannot open without throwing`() {
         val plan = buildCbzWritePlan(volumeWith(3))
         val source = streamingPageByteSource { id -> if (id == "p2") null else "x".toByteArray().inputStream() }

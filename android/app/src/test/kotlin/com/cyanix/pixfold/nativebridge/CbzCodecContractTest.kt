@@ -160,6 +160,39 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `writeStreaming rejects empty and directory shaped page names in both implementations`() {
+        for (pageName in listOf("", "pages/")) {
+            val pages = listOf(CbzPageEntry("p1", pageName))
+            for ((name, codec) in implementations) {
+                var opened = 0
+                val out = ByteArrayOutputStream()
+                val source = streamingPageByteSource {
+                    opened += 1
+                    ByteArray(0).inputStream()
+                }
+                val ex = assertFailsWith<IllegalArgumentException>(
+                    "$name 应拒绝非法条目名 '$pageName'",
+                ) {
+                    codec.writeStreaming(
+                        "<ComicInfo />",
+                        pages,
+                        source,
+                        out,
+                        1_700_000_000_000L,
+                        { _, _ -> },
+                    )
+                }
+                assertTrue(
+                    "条目名" in ex.message.orEmpty(),
+                    "$name 的报错应点明条目名，实际 ${ex.message}",
+                )
+                assertEquals(0, out.size(), "$name 拒绝非法名称时不得写任何字节")
+                assertEquals(0, opened, "$name 拒绝非法名称时不得打开页流")
+            }
+        }
+    }
+
+    @Test
     fun `writeStreaming uses Zip64 EOCD at exactly 65535 entries in both implementations`() {
         val pages = List(65534) { CbzPageEntry("p$it", "$it.jpg") }
         val source = streamingPageByteSource { ByteArray(0).inputStream() }
