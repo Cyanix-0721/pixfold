@@ -29,9 +29,13 @@ use crate::error::CoreError;
 use crate::writer::{CbzPage, SINGLE_PASS_LIMIT_BYTES, write_cbz};
 use crate::zip::EntryTime;
 use jni::JNIEnv;
-use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{
+    GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JThrowable, JValue,
+};
 use jni::sys::{JNIEnv as RawEnv, jint, jlong};
+use std::cell::RefCell;
 use std::io::{Read, Write};
+use std::rc::Rc;
 
 /// 读缓冲大小，与 Kotlin 侧 `CbzWriter.STREAM_BUFFER_BYTES` 一致。
 const IO_BUFFER_BYTES: usize = 64 * 1024;
@@ -129,11 +133,21 @@ impl Drop for JavaWriter {
 ///
 /// 症状之所以难查：它不崩溃，只是「方法找不到」，看起来像签名写错。
 /// 持有 `GlobalRef` 本身就没有这个问题 —— 生命周期由类型系统管。
+enum PageCloseFailure {
+    Thrown(GlobalRef),
+    Jni(String),
+}
+
+type PageCloseFailureSlot = Rc<RefCell<Option<PageCloseFailure>>>;
+
 struct JavaReader {
     env: *mut RawEnv,
     input: GlobalRef,
     /// 页面流由本层打开，必须在 Drop 时关闭；转写输入流归调用方，不能关闭。
     close_on_drop: bool,
+    /// Drop 无法返回 `Result`，先把页面流 close 失败记下来，等 `write_cbz`
+    /// 返回后由 JNI 入口恢复成调用方可见的 Java 异常。
+    close_failure: Option<PageCloseFailureSlot>,
     /// 复用的 Java 数组：每页新建一块会让 GC 压力随页数线性增长。
     buffer: Option<GlobalRef>,
     /// 上面那块数组的长度。**必须跟着每次 `read` 的 `buf.len()` 走** ——
@@ -218,8 +232,40 @@ impl Drop for JavaReader {
             _ => None,
         };
         let close_result = env.call_method(self.input.as_obj(), "close", "()V", &[]);
-        if close_result.is_err() || matches!(env.exception_check(), Ok(true)) {
+        let close_threw = matches!(env.exception_check(), Ok(true));
+        let close_jni_error = close_result.err().map(|e| e.to_string());
+        let close_exception = if close_threw {
+            env.exception_occurred().ok().filter(|ex| !ex.is_null())
+        } else {
+            None
+        };
+        if close_threw {
             let _ = env.exception_clear();
+        }
+        if pending.is_none() && (close_threw || close_jni_error.is_some()) {
+            if let Some(slot) = &self.close_failure {
+                let failure = match close_exception.as_ref() {
+                    Some(ex) => match env.new_global_ref(ex) {
+                        Ok(global) => Some(PageCloseFailure::Thrown(global)),
+                        Err(e) => Some(PageCloseFailure::Jni(format!(
+                            "页面流 close 引发异常，但无法持有全局引用：{e}"
+                        ))),
+                    },
+                    None => Some(PageCloseFailure::Jni(format!(
+                        "页面流 close 失败：{}",
+                        close_jni_error.as_deref().unwrap_or("未知 JNI 错误")
+                    ))),
+                };
+                if let Some(failure) = failure {
+                    let mut slot = slot.borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(failure);
+                    }
+                }
+            }
+        }
+        if let Some(ex) = close_exception {
+            let _ = env.delete_local_ref(ex);
         }
         if let Some(pending) = pending {
             let _ = env.throw(pending);
@@ -249,7 +295,9 @@ fn raise(env: &mut JNIEnv, err: &CoreError) {
             err.to_string(),
         ),
         // 与 JDK `ZipOutputStream.putNextEntry` / Android `ZipPathValidator` 的异常类保持一致。
-        CoreError::DuplicateEntryName(_) | CoreError::UnsafeEntryPath(_) => {
+        CoreError::DuplicateEntryName(_)
+        | CoreError::UnsafeEntryPath(_)
+        | CoreError::UnsupportedCompression { .. } => {
             ("java/util/zip/ZipException", err.to_string())
         }
         // Kotlin 侧底层 ZIP / IO 失败是 `IOException` 家族（ZipException 也是其子类）。
@@ -443,6 +491,8 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
         env: env_ptr,
         out: out_raw,
     };
+    let page_close_failure: PageCloseFailureSlot = Rc::new(RefCell::new(None));
+    let opener_close_failure = Rc::clone(&page_close_failure);
 
     let mut opener = |item_id: &str| -> Option<Box<dyn Read + '_>> {
         let mut env = unsafe { JNIEnv::from_raw(env_ptr) }.ok()?;
@@ -469,6 +519,7 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
             env: env_ptr,
             input: global,
             close_on_drop: true,
+            close_failure: Some(Rc::clone(&opener_close_failure)),
             buffer: None,
             buffer_len: 0,
         }) as Box<dyn Read + '_>)
@@ -504,6 +555,25 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
     // 先把借用结束掉再判结果 —— 否则 drop 会撞上借用检查器。
     let outcome = result.map(|_| ());
     drop(writer);
+    let close_failure = page_close_failure.borrow_mut().take();
+
+    if let Some(failure) = close_failure {
+        let has_pending = matches!(env.exception_check(), Ok(true));
+        if outcome.is_ok() || !has_pending {
+            match failure {
+                PageCloseFailure::Thrown(global) => {
+                    let throwable: &JThrowable = global.as_obj().into();
+                    if env.throw(throwable).is_err() {
+                        throw_new(&mut env, "java/io/IOException", "页面流 close 异常无法恢复");
+                    }
+                }
+                PageCloseFailure::Jni(message) => {
+                    throw_new(&mut env, "java/io/IOException", message);
+                }
+            }
+            return -1;
+        }
+    }
 
     match outcome {
         Ok(()) => page_count as jint,
@@ -670,6 +740,15 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
     on_entry_written: JObject,
     should_stop: JObject,
 ) -> jint {
+    if inline_limit < 0 {
+        throw_new(
+            &mut env,
+            "java/lang/IllegalArgumentException",
+            format!("inlineLimit 不能为负数：{inline_limit}"),
+        );
+        return -1;
+    }
+
     let Some(xml) = jstring_to_string(&mut env, &comic_info_xml) else {
         throw_new(
             &mut env,
@@ -726,6 +805,7 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
         // 直接把 `GlobalRef` 交给它 —— 见 `JavaReader` 文档里那个悬空指针的教训。
         input: input_ref,
         close_on_drop: false,
+        close_failure: None,
         buffer: None,
         buffer_len: 0,
     };

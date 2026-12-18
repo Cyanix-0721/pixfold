@@ -29,7 +29,12 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * @param directory 临时文件目录。生产传 `context.cacheDir`。
  */
-class FileSpillStore(private val directory: File) : SpillStore {
+class FileSpillStore internal constructor(
+    private val directory: File,
+    private val deleteFile: (File) -> Boolean,
+) : SpillStore {
+
+    constructor(directory: File) : this(directory, { file -> file.delete() })
 
     private val created = mutableListOf<File>()
 
@@ -39,8 +44,10 @@ class FileSpillStore(private val directory: File) : SpillStore {
         }
         val file = File.createTempFile(PREFIX, SUFFIX, directory)
         synchronized(created) { created += file }
-        FileSpillSlot(file, onDiscard = {
-            synchronized(created) { created.remove(file) }
+        FileSpillSlot(file, deleteFile = deleteFile, onDiscard = { removed ->
+            if (removed) {
+                synchronized(created) { created.remove(file) }
+            }
         }) as SpillSlot
     }.getOrNull()
 
@@ -53,7 +60,7 @@ class FileSpillStore(private val directory: File) : SpillStore {
     fun cleanupAll() {
         val snapshot = synchronized(created) { created.toList() }
         val remaining = snapshot.filterNot { file ->
-            runCatching { file.delete() }.getOrDefault(false) || !file.exists()
+            runCatching { deleteFile(file) }.getOrDefault(false) || !file.exists()
         }
         synchronized(created) {
             created.removeAll(snapshot.toSet())
@@ -94,7 +101,8 @@ class FileSpillStore(private val directory: File) : SpillStore {
  */
 private class FileSpillSlot(
     private val file: File,
-    private val onDiscard: () -> Unit,
+    private val deleteFile: (File) -> Boolean,
+    private val onDiscard: (Boolean) -> Unit,
 ) : SpillSlot {
 
     private val raf = RandomAccessFile(file, "rw")
@@ -125,8 +133,8 @@ private class FileSpillSlot(
         if (discarded) return
         discarded = true
         runCatching { raf.close() }
-        runCatching { file.delete() }
-        onDiscard()
+        val removed = runCatching { deleteFile(file) }.getOrDefault(false) || !file.exists()
+        onDiscard(removed)
     }
 }
 

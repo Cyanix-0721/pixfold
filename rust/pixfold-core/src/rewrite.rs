@@ -475,10 +475,10 @@ impl<R: Read> BufReader<R> {
                     )));
                 }
                 _ => {
-                    return Err(CoreError::Io(format!(
-                        "不支持的压缩方式 {}：{}",
-                        header.method, header.name
-                    )));
+                    return Err(CoreError::UnsupportedCompression {
+                        method: header.method,
+                        name: header.name.clone(),
+                    });
                 }
             }
         }
@@ -531,10 +531,10 @@ impl<R: Read> BufReader<R> {
                 }
                 Ok(())
             }
-            _ => Err(CoreError::Io(format!(
-                "不支持的压缩方式 {}：{}",
-                header.method, header.name
-            ))),
+            _ => Err(CoreError::UnsupportedCompression {
+                method: header.method,
+                name: header.name.clone(),
+            }),
         }
     }
 }
@@ -653,10 +653,10 @@ fn copy_entry<W: Write, R: Read>(
     // 它等价 —— 不解压就会把压缩流当内容原样写进 STORED 条目。
     let deflated = header.method == 8;
     if !deflated && header.method != 0 {
-        return Err(CoreError::Io(format!(
-            "不支持的压缩方式 {}：{}",
-            header.method, header.name
-        )));
+        return Err(CoreError::UnsupportedCompression {
+            method: header.method,
+            name: header.name.clone(),
+        });
     }
 
     let mut memory: Vec<u8> = Vec::new();
@@ -833,6 +833,10 @@ fn uses_zip64_descriptor(compressed_size: u64, uncompressed_size: u64) -> bool {
 ///
 /// 格式：可选签名 `0x08074b50` + crc(4) + csize + usize；
 /// 非 Zip64 时两个大小各 4 字节，Zip64 时各 8 字节。
+///
+/// 无签名描述符的 CRC 恰好等于 `0x08074b50` 时，单凭字节流无法判断首字段是签名还是 CRC；
+/// JDK `ZipInputStream.readEnd` 也按签名解释，Kotlin 回退路径无法规避。这里保持同一边界，
+/// 不为该极端输入制造 Rust 与 Kotlin 的行为分叉。
 fn read_data_descriptor<R: Read>(source: &mut BufReader<R>, zip64: bool) -> Result<DataDescriptor> {
     let first = source.read_u32()?;
     let signed = first == 0x0807_4b50;

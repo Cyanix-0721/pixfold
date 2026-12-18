@@ -42,6 +42,26 @@ class FileSpillStoreTest {
     }
 
     @Test
+    fun `failed discard keeps the spill file registered for cleanupAll`() {
+        val directory = tempFolder.newFolder()
+        var deleteAllowed = false
+        val store = FileSpillStore(directory) { file ->
+            deleteAllowed && file.delete()
+        }
+        val slot = store.create()!!
+        val spillFile = directory.listFiles()!!.single()
+
+        slot.write(byteArrayOf(1, 2, 3))
+        slot.finishWrite()
+        slot.discard()
+
+        assertTrue(spillFile.exists(), "删除失败时文件仍在磁盘上")
+        deleteAllowed = true
+        store.cleanupAll()
+        assertFalse(spillFile.exists(), "cleanupAll 应重试删除此前删除失败的槽位文件")
+    }
+
+    @Test
     fun `read returns zero at end of file`() {
         val directory = tempFolder.newFolder()
         val store = FileSpillStore(directory)

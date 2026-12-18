@@ -56,6 +56,7 @@ object PixFoldNative {
      * @return 写出的图片条目数（不含 ComicInfo.xml）
      * @throws IllegalArgumentException 时间戳非正 / 条目名为空 / 条目名以 `/` 结尾
      * @throws IllegalStateException    某一页在写入阶段读不到
+     * @throws java.io.IOException     页面流读取或关闭失败
      */
     external fun writeCbz(
         out: OutputStream,
@@ -85,9 +86,12 @@ object PixFoldNative {
      * @param out    临时包输出流。**不关闭**
      * @param spillStore 大条目的落盘方式；`null` = 「确认不会有需要落盘的条目」，
      *        遇到 DEFLATED 或超限条目会报错而不是爆内存
+     * @param inlineLimit 单个条目内存内联上限（字节），不能为负
      * @param shouldStop **只在条目边界**询问
      * @return 写出的条目总数（含新的 ComicInfo.xml）
      * @throws NotAZipException 输入不是 ZIP。**抛出时 [out] 一个字节都没写。**
+     * @throws IllegalArgumentException [inlineLimit] 为负
+     * @throws java.util.zip.ZipException 不支持的压缩方式等 ZIP 结构错误
      */
     external fun rewriteCbz(
         input: InputStream,

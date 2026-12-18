@@ -26,6 +26,9 @@ pub enum CoreError {
     /// 条目名不是合法 UTF-8。
     InvalidUtf8EntryName(Vec<u8>),
 
+    /// 输入条目使用了不支持的压缩方式。
+    UnsupportedCompression { method: u16, name: String },
+
     /// 条目名的 UTF-8 编码超过 ZIP 的 16 位长度字段。
     EntryNameTooLong { bytes: usize },
 
@@ -81,6 +84,9 @@ impl fmt::Display for CoreError {
             }
             Self::InvalidUtf8EntryName(bytes) => {
                 write!(f, "条目名不是合法 UTF-8（{} 字节）", bytes.len())
+            }
+            Self::UnsupportedCompression { method, name } => {
+                write!(f, "不支持的压缩方式 {method}：{name}")
             }
             Self::EntryNameTooLong { bytes } => {
                 write!(f, "条目名 UTF-8 编码后不能超过 65535 字节（实际 {bytes}）")

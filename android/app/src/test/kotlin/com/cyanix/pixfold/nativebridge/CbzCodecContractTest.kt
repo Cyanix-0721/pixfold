@@ -330,6 +330,32 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `writeStreaming preserves a page stream close exception`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"))
+        for ((name, codec) in implementations) {
+            val original = IOException("close failed")
+            val source = streamingPageByteSource {
+                object : ByteArrayInputStream("A".toByteArray()) {
+                    override fun close() {
+                        throw original
+                    }
+                }
+            }
+            val thrown = assertFailsWith<IOException>("$name 应传播页流关闭失败") {
+                codec.writeStreaming(
+                    "<ComicInfo />",
+                    pages,
+                    source,
+                    ByteArrayOutputStream(),
+                    1_700_000_000_000L,
+                    { _, _ -> },
+                )
+            }
+            assertTrue(thrown === original, "$name 应保留原始 close 异常")
+        }
+    }
+
+    @Test
     fun `writeStreaming preserves a page progress callback exception`() {
         val pages = listOf(CbzPageEntry("p1", "001.jpg"))
         val payload = mapOf("p1" to "A".toByteArray())
@@ -787,6 +813,37 @@ class CbzCodecContractTest {
                 rewriteVia(codec, src)
             }
         }
+    }
+
+    @Test
+    fun `rewrite rejects an unsupported compression method with ZipException from both implementations`() {
+        val src = rawZipEntry("001.jpg", "A".toByteArray(), method = 99)
+        for ((label, codec) in implementations) {
+            assertFailsWith<ZipException>("$label 应拒绝不支持的压缩方式") {
+                rewriteVia(codec, src)
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects a negative inline limit at the jni boundary`() {
+        val src = rawZipEntry("001.jpg", "A".toByteArray())
+        val out = ByteArrayOutputStream()
+
+        assertFailsWith<IllegalArgumentException> {
+            PixFoldNative.rewriteCbz(
+                input = ByteArrayInputStream(src),
+                out = out,
+                comicInfoXml = "<ComicInfo />",
+                timeMillis = 1_700_000_000_000L,
+                utcOffsetSeconds = 0,
+                inlineLimit = -1L,
+                spillStore = null,
+                onEntryWritten = PixFoldNative.EntryProgress { _, _ -> },
+                shouldStop = PixFoldNative.StopSignal { false },
+            )
+        }
+        assertEquals(0, out.size(), "非法 inlineLimit 必须在写任何字节前拒绝")
     }
 
     @Test
