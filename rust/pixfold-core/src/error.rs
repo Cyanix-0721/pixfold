@@ -29,6 +29,12 @@ pub enum CoreError {
     /// 条目名的 UTF-8 编码超过 ZIP 的 16 位长度字段。
     EntryNameTooLong { bytes: usize },
 
+    /// 条目名是绝对路径或含 `..` 路径分量。
+    ///
+    /// Android 34+ 的 `ZipPathValidator`（targetSdk 36 启用）会拒绝这类条目；
+    /// 这里在解析输入时提前拒绝，保持 Rust 与 Kotlin 回退实现一致。
+    UnsafeEntryPath(String),
+
     /// 条目名重复。
     ///
     /// 与 JDK `ZipOutputStream.putNextEntry` 的 `ZipException: duplicate entry` 对齐。
@@ -79,6 +85,7 @@ impl fmt::Display for CoreError {
             Self::EntryNameTooLong { bytes } => {
                 write!(f, "条目名 UTF-8 编码后不能超过 65535 字节（实际 {bytes}）")
             }
+            Self::UnsafeEntryPath(name) => write!(f, "Invalid zip entry path: {name}"),
             Self::DuplicateEntryName(name) => write!(f, "duplicate entry: {name}"),
             Self::NotAZip { head } => {
                 let hex: Vec<String> = head.iter().map(|b| format!("{b:02X}")).collect();

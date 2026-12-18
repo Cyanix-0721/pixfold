@@ -3,10 +3,12 @@ package com.cyanix.pixfold.domain.pack
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
@@ -360,6 +362,44 @@ class CbzMetaRewriterTest {
             assertEquals(largeSize.toLong(), pageEntry.size)
             assertEquals(CRC32().apply { update(payload) }.value, pageEntry.crc)
             assertContentEquals(payload, zip.getInputStream(pageEntry).use { it.readBytes() })
+        }
+    }
+
+    @Test
+    fun `entry header validation rejects stored entries with data descriptors`() {
+        val ex = assertFailsWith<IOException> {
+            validateEntryHeader(flags = 0x0008, method = ZipEntry.STORED, name = "001.jpg")
+        }
+        assertTrue(
+            "数据描述符" in ex.message.orEmpty(),
+            "应点明 STORED 数据描述符，实际：${ex.message}",
+        )
+    }
+
+    @Test
+    fun `entry header validation allows deflated entries with data descriptors`() {
+        validateEntryHeader(flags = 0x0008, method = ZipEntry.DEFLATED, name = "001.jpg")
+    }
+
+    @Test
+    fun `entry header validation rejects encrypted flags`() {
+        for (flags in listOf(0x0001, 0x0040, 0x2000)) {
+            assertFailsWith<IOException> {
+                validateEntryHeader(flags = flags, method = ZipEntry.STORED, name = "001.jpg")
+            }
+        }
+    }
+
+    @Test
+    fun `entry header validation rejects unsafe paths and keeps lookalikes`() {
+        for (name in listOf("/abs.jpg", "../x.jpg", "a/../b.jpg", "a/..")) {
+            val ex = assertFailsWith<ZipException> {
+                validateEntryHeader(flags = 0, method = ZipEntry.STORED, name = name)
+            }
+            assertTrue("Invalid zip entry path" in ex.message.orEmpty())
+        }
+        for (name in listOf("foo..bar.jpg", "a/..b.jpg", "a/.../b.jpg")) {
+            validateEntryHeader(flags = 0, method = ZipEntry.STORED, name = name)
         }
     }
 

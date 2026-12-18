@@ -117,6 +117,7 @@ fn raw_local_header_bytes(
 
 fn raw_zip(mut parts: Vec<u8>) -> Vec<u8> {
     parts.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    parts.extend_from_slice(&[0u8; 18]);
     parts
 }
 
@@ -301,6 +302,142 @@ fn an_empty_file_is_rejected_as_not_a_zip() {
     .unwrap_err();
     assert!(err.to_string().contains("不是 ZIP"));
     assert!(out.is_empty());
+}
+
+#[test]
+fn an_empty_zip_end_record_shorter_than_22_bytes_is_rejected() {
+    for len in [4usize, 21] {
+        let mut input = vec![0x50, 0x4B, 0x05, 0x06];
+        input.resize(len, 0);
+        let mut out = Vec::new();
+        let err = rewrite_cbz(
+            Cursor::new(input),
+            &mut out,
+            &RewriteOptions::new("<ComicInfo />", TIME),
+            None,
+            |_, _| Ok(()),
+            || Ok(false),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, pixfold_core::CoreError::NotAZip { .. }),
+            "长度 {len} 的 EOCD 不是合法空 ZIP，实际：{err}"
+        );
+        assert!(out.is_empty(), "拒绝截断 EOCD 时不能先写 ComicInfo");
+    }
+}
+
+#[test]
+fn a_valid_22_byte_empty_zip_is_accepted() {
+    let mut input = vec![0x50, 0x4B, 0x05, 0x06];
+    input.extend_from_slice(&[0u8; 18]);
+    assert_eq!(
+        names(&rewrite(&input, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml"]
+    );
+}
+
+#[test]
+fn truncated_end_records_after_entries_are_rejected() {
+    let payload = b"A";
+    let mut entry = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+    entry.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    let err = rewrite_cbz(
+        Cursor::new(entry),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("EOCD") || err.to_string().contains("结束"),
+        "条目后的 4 字节 EOCD 必须拒绝，实际：{err}"
+    );
+
+    let mut entry = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+    entry.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    let err = rewrite_cbz(
+        Cursor::new(entry),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("中央目录") || err.to_string().contains("结束"),
+        "条目后的 4 字节中央目录头必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn unsafe_entry_paths_are_rejected() {
+    for name in [
+        "/absolute.jpg",
+        "../escape.jpg",
+        "pages/../escape.jpg",
+        "../ComicInfo.xml",
+    ] {
+        let src = raw_zip(raw_local_header(
+            name,
+            0,
+            0,
+            pixfold_core::crc32::crc32(b"A"),
+            1,
+            1,
+            b"A",
+        ));
+        let err = rewrite_cbz(
+            Cursor::new(src),
+            &mut Vec::new(),
+            &RewriteOptions::new("<ComicInfo />", TIME),
+            None,
+            |_, _| Ok(()),
+            || Ok(false),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("Invalid zip entry path"),
+            "路径 {name} 必须按 Android ZipPathValidator 拒绝，实际：{err}"
+        );
+    }
+}
+
+#[test]
+fn dot_dot_lookalike_names_are_preserved() {
+    let src = zipped(&[
+        ("foo..bar.jpg", b"A"),
+        ("pages/..hidden.jpg", b"B"),
+        ("pages/.../001.jpg", b"C"),
+    ]);
+    assert_eq!(
+        names(&rewrite(&src, "<ComicInfo />", None)),
+        vec![
+            "ComicInfo.xml",
+            "foo..bar.jpg",
+            "pages/..hidden.jpg",
+            "pages/.../001.jpg"
+        ]
+    );
 }
 
 // T8d（对应 `a file with a zip-like but broken header is rejected too`）

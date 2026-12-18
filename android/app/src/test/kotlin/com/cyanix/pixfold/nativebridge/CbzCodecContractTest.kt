@@ -444,6 +444,56 @@ class CbzCodecContractTest {
         out.write(((value ushr 24) and 0xFF).toInt())
     }
 
+    private fun validEocd(): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeU32(out, 0x0605_4b50L)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, 0)
+        return out.toByteArray()
+    }
+
+    private fun dataDescriptor(crc: Long, size: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeU32(out, 0x0807_4b50L)
+        writeU32(out, crc)
+        writeU32(out, size.toLong())
+        writeU32(out, size.toLong())
+        return out.toByteArray()
+    }
+
+    private fun rawZipEntry(
+        name: String,
+        payload: ByteArray,
+        flags: Int = 0,
+        method: Int = 0,
+        crc: Long = java.util.zip.CRC32().apply { update(payload) }.value,
+        compressedSize: Int = payload.size,
+        uncompressedSize: Int = payload.size,
+        trailing: ByteArray = validEocd(),
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        writeU32(out, 0x0403_4b50L)
+        writeU16(out, 20)
+        writeU16(out, flags)
+        writeU16(out, method)
+        writeU32(out, 0)
+        writeU32(out, crc)
+        writeU32(out, compressedSize.toLong())
+        writeU32(out, uncompressedSize.toLong())
+        writeU16(out, nameBytes.size)
+        writeU16(out, 0)
+        out.write(nameBytes)
+        out.write(payload)
+        out.write(trailing)
+        return out.toByteArray()
+    }
+
     private fun rawZipWithEntryName(name: ByteArray, payload: ByteArray): ByteArray {
         return rawZipWithEntrySizes(name, payload, payload.size, payload.size)
     }
@@ -587,6 +637,154 @@ class CbzCodecContractTest {
         for ((name, codec) in implementations) {
             assertFailsWith<NotAZipException>("$name 应抛 NotAZipException") {
                 rewriteVia(codec, garbage)
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects an empty zip end record shorter than 22 bytes from both implementations`() {
+        val cases = listOf(
+            "4 字节 EOCD" to byteArrayOf(0x50, 0x4B, 0x05, 0x06),
+            "21 字节 EOCD" to (byteArrayOf(0x50, 0x4B, 0x05, 0x06) + ByteArray(17)),
+        )
+        for ((caseName, input) in cases) {
+            for ((name, codec) in implementations) {
+                val out = ByteArrayOutputStream()
+                assertFailsWith<NotAZipException>("$name 应拒绝$caseName") {
+                    codec.rewrite(
+                        ByteArrayInputStream(input),
+                        out,
+                        "<ComicInfo />",
+                        1_700_000_000_000L,
+                        null,
+                        { _, _ -> },
+                        { false },
+                    )
+                }
+                assertEquals(0, out.size(), "$name 拒绝$caseName 时不得写出任何字节")
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite accepts a valid 22 byte empty zip from both implementations`() {
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, validEocd()) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "22 字节的合法空 ZIP 在 Kotlin 与 Rust 侧都应可更新元数据",
+        )
+        val names = mutableListOf<String>()
+        ZipInputStream(ByteArrayInputStream(outputs[0])).use { zin ->
+            while (true) {
+                val entry = zin.nextEntry ?: break
+                names += entry.name
+                zin.closeEntry()
+            }
+        }
+        assertEquals(listOf("ComicInfo.xml"), names)
+    }
+
+    @Test
+    fun `rewrite rejects truncated end records after entries from both implementations`() {
+        val payload = "A".toByteArray()
+        val cases = listOf(
+            "4 字节 EOCD" to rawZipEntry(
+                "001.jpg",
+                payload,
+                trailing = byteArrayOf(0x50, 0x4B, 0x05, 0x06),
+            ),
+            "4 字节中央目录头" to rawZipEntry(
+                "001.jpg",
+                payload,
+                trailing = byteArrayOf(0x50, 0x4B, 0x01, 0x02),
+            ),
+            "30 字节中央目录头" to rawZipEntry(
+                "001.jpg",
+                payload,
+                trailing = byteArrayOf(0x50, 0x4B, 0x01, 0x02) + ByteArray(26),
+            ),
+            "45 字节中央目录头" to rawZipEntry(
+                "001.jpg",
+                payload,
+                trailing = byteArrayOf(0x50, 0x4B, 0x01, 0x02) + ByteArray(41),
+            ),
+        )
+        for ((caseName, input) in cases) {
+            for ((name, codec) in implementations) {
+                assertFailsWith<IOException>("$name 应拒绝条目后的$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects unsafe entry paths from both implementations`() {
+        val unsafeNames = listOf(
+            "/absolute.jpg",
+            "../escape.jpg",
+            "pages/../escape.jpg",
+            "../ComicInfo.xml",
+        )
+        for (entryName in unsafeNames) {
+            val src = rawZipEntry(entryName, "A".toByteArray())
+            for ((label, codec) in implementations) {
+                val ex = assertFailsWith<ZipException>("$label 应拒绝不安全路径 $entryName") {
+                    rewriteVia(codec, src)
+                }
+                assertTrue(
+                    "Invalid zip entry path" in ex.message.orEmpty(),
+                    "$label 的报错应点明路径，实际：${ex.message}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite accepts dot dot lookalike names from both implementations`() {
+        val src = zipOf(
+            "foo..bar.jpg" to "A".toByteArray(),
+            "pages/..hidden.jpg" to "B".toByteArray(),
+            "pages/.../001.jpg" to "C".toByteArray(),
+        )
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, src) }
+        assertContentEquals(
+            outputs[0],
+            outputs[1],
+            "只有独立的 .. 路径分量应被拒绝，文件名里包含 .. 不能被误伤",
+        )
+    }
+
+    @Test
+    fun `rewrite rejects encrypted flags from both implementations`() {
+        for (flags in listOf(0x0001, 0x0040, 0x2000)) {
+            val src = rawZipEntry("001.jpg", "A".toByteArray(), flags = flags)
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>("$label 应拒绝加密标志 0x${flags.toString(16)}") {
+                    rewriteVia(codec, src)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects a stored entry with a data descriptor from both implementations`() {
+        val payload = "A".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val src = rawZipEntry(
+            "001.jpg",
+            payload,
+            flags = 0x0008,
+            method = ZipEntry.STORED,
+            crc = 0,
+            compressedSize = 0,
+            uncompressedSize = 0,
+            trailing = dataDescriptor(crc, payload.size) + validEocd(),
+        )
+        for ((label, codec) in implementations) {
+            assertFailsWith<IOException>("$label 应拒绝 STORED + bit 3") {
+                rewriteVia(codec, src)
             }
         }
     }

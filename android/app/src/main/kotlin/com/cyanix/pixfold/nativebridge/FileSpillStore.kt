@@ -47,14 +47,18 @@ class FileSpillStore(private val directory: File) : SpillStore {
     /**
      * 删掉所有登记过的槽位文件。
      *
-     * 单次转写正常结束时 Rust 侧已经调过 `discard()`，这里删到的是**上一次进程被杀**
-     * 留下的残留。放在 app 启动时调一次，避免 cacheDir 长期积累。
+     * 只处理本实例登记过的文件，不扫描目录，避免误删同目录其他实例仍在使用的
+     * 槽位。历史进程被杀留下的文件由应用启动时的 [cleanupStale] 清理。
      */
     fun cleanupAll() {
         val snapshot = synchronized(created) { created.toList() }
-        snapshot.forEach { runCatching { it.delete() } }
-        synchronized(created) { created.removeAll(snapshot.toSet()) }
-        cleanupStale(directory)
+        val remaining = snapshot.filterNot { file ->
+            runCatching { file.delete() }.getOrDefault(false) || !file.exists()
+        }
+        synchronized(created) {
+            created.removeAll(snapshot.toSet())
+            created.addAll(remaining)
+        }
     }
 
     companion object {
@@ -114,7 +118,7 @@ private class FileSpillSlot(
     override fun read(buffer: ByteArray): Int {
         check(!discarded) { "槽位已丢弃" }
         check(!writable) { "槽位还没 finishWrite 就被读" }
-        return raf.read(buffer)
+        return raf.read(buffer).coerceAtLeast(0)
     }
 
     override fun discard() {

@@ -9,6 +9,7 @@ import java.io.OutputStream
 import java.io.PushbackInputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -31,7 +32,8 @@ import java.util.zip.ZipOutputStream
  *  2. 所有条目 **STORED**（`CbzReaderCompatTest.kt:150`）—— 图片本身已压缩，
  *     再 deflate 既慢又无收益；
  *  3. 页条目名**原样保留**，不重新编号（裁决 D3）。转写器根本不解析文件名，
- *     所以这条是结构性保证，不是"记得别改"。
+ *     所以这条是结构性保证，不是"记得别改"；绝对路径与 `..` 路径分量与
+ *     Android `ZipPathValidator` 一致拒绝。
  *
  * ## 流的所有权
  *
@@ -74,9 +76,6 @@ object CbzMetaRewriter {
 
     private const val BUFFER_BYTES = 64 * 1024
 
-    /** ZIP 本地文件头魔数 `PK\003\004` 的长度。空 ZIP（只有中央目录）是 `PK\005\006`。 */
-    private const val ZIP_MAGIC_BYTES = 4
-
     /**
      * 把 [input] 里的 CBZ 转写成 [out]，只把 `ComicInfo.xml` 换成 [comicInfoXml]。
      *
@@ -111,20 +110,22 @@ object CbzMetaRewriter {
         // 探测必须在建 ZipOutputStream 之前：一旦开始写，非 ZIP 输入就会
         // 静默产出一个只含 ComicInfo 的包（真机缺陷，见 NotAZipException）。
         val source = BufferedInputStream(input, BUFFER_BYTES)
-        val head = ByteArray(ZIP_MAGIC_BYTES)
-        source.mark(ZIP_MAGIC_BYTES)
+        val head = ByteArray(ZIP_EOCD_MIN_BYTES)
+        source.mark(ZIP_EOCD_MIN_BYTES)
         // BufferedInputStream.read 不保证一次填满：底层流分片返回且 available() == 0
-        // 时可能只读到 1 字节。循环读到 4 字节或 EOF；读取量不超过 mark 上限，
-        // 因此 reset() 仍有效。
+        // 时可能只读到 1 字节。循环读到 22 字节或 EOF；读取量不超过 mark 上限，
+        // 因此 reset() 仍有效。空 ZIP 至少要有 22 字节的 EOCD 固定头。
         var headLen = 0
-        while (headLen < ZIP_MAGIC_BYTES) {
-            val n = source.read(head, headLen, ZIP_MAGIC_BYTES - headLen)
+        while (headLen < ZIP_EOCD_MIN_BYTES) {
+            val n = source.read(head, headLen, ZIP_EOCD_MIN_BYTES - headLen)
             if (n <= 0) break
             headLen += n
         }
         source.reset()
         if (!looksLikeZip(head, headLen)) {
-            throw NotAZipException("文件头不是 ZIP：" + hexOf(head, headLen))
+            throw NotAZipException(
+                "文件头不是 ZIP：" + hexOf(head, minOf(headLen, ZIP_LOCAL_MAGIC_BYTES)),
+            )
         }
         if (shouldStop()) throw CancelledSignal()
 
@@ -148,7 +149,6 @@ object CbzMetaRewriter {
             // 只在条目边界停：入口与每轮循环顶部检查，跳过目录 / 旧 ComicInfo 的路径也覆盖。
             if (shouldStop()) throw CancelledSignal()
             val entry = zin.nextEntryStrict() ?: break
-            require(entry.name.isNotEmpty()) { "条目名不能为空" }
             if (entry.isDirectory) {
                 zin.closeEntry()
                 continue
@@ -265,16 +265,22 @@ object CbzMetaRewriter {
      *
      * 认两种魔数：`PK\003\004`（有本地文件头，正常包）与 `PK\005\006`（空包，只有中央目录）。
      * 空包也要认 —— 用户可能有一个刚建好还没放图的 CBZ，那种包更新元数据是合法的。
+     * 但空包的 EOCD 固定头至少 22 字节；只有 4 字节签名或 21 字节以内的截断输入
+     * 不是合法空包，必须拒绝。
      *
      * **不认** `PK\007\008`（跨卷分片标记）：那说明这只是一个多卷包的一片，
      * 单独转写它产出的是残缺包。
      */
     private fun looksLikeZip(head: ByteArray, len: Int): Boolean {
-        if (len < ZIP_MAGIC_BYTES) return false
+        if (len < ZIP_LOCAL_MAGIC_BYTES) return false
         if (head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte()) return false
         val third = head[2].toInt() and 0xFF
         val fourth = head[3].toInt() and 0xFF
-        return (third == 0x03 && fourth == 0x04) || (third == 0x05 && fourth == 0x06)
+        return when {
+            third == 0x03 && fourth == 0x04 -> true
+            third == 0x05 && fourth == 0x06 -> len >= ZIP_EOCD_MIN_BYTES
+            else -> false
+        }
     }
 
     /** 报错时把前几个字节打成十六进制，用户报障时能直接看出"这不是包"。 */
@@ -304,10 +310,36 @@ object CbzMetaRewriter {
     }
 }
 
+private const val ZIP_LOCAL_MAGIC_BYTES = 4
+private const val ZIP_EOCD_MIN_BYTES = 22
 private const val ZIP_LOCAL_HEADER_BYTES = 30
+private const val ZIP_CENTRAL_DIRECTORY_HEADER_BYTES = 46
 private const val SIG_LOCAL_FILE_HEADER = 0x0403_4b50
 private const val SIG_CENTRAL_DIRECTORY = 0x0201_4b50
 private const val SIG_END_OF_CENTRAL_DIRECTORY = 0x0605_4b50
+private const val FLAG_DATA_DESCRIPTOR = 0x0008
+private const val ENCRYPTED_FLAGS = 0x0001 or 0x0040 or 0x2000
+
+/**
+ * 校验一条输入条目的本地头标志与名字。
+ *
+ * 这些检查必须显式做，不能只依赖宿主 JDK 的 `ZipInputStream`：
+ * Android 36 的 `readLOC()` 已接受 STORED + bit 3 的数据描述符，此时
+ * `entry.size` / `entry.crc` 保持 `-1`，继续读取会把条目当成空内容；
+ * Android 的 `ZipPathValidator` 也会按 targetSdk 校验路径，而桌面 JVM 没有。
+ */
+internal fun validateEntryHeader(flags: Int, method: Int, name: String) {
+    require(name.isNotEmpty()) { "条目名不能为空" }
+    if (name.startsWith("/") || name.split('/').any { it == ".." }) {
+        throw ZipException("Invalid zip entry path: $name")
+    }
+    if ((flags and ENCRYPTED_FLAGS) != 0) {
+        throw IOException("条目 $name 已加密（flags=0x%04x），不支持转写".format(flags))
+    }
+    if (method == ZipEntry.STORED && (flags and FLAG_DATA_DESCRIPTOR) != 0) {
+        throw IOException("STORED 条目 $name 带数据描述符，无法确定安全的数据边界")
+    }
+}
 
 /**
  * JDK 的 `ZipInputStream.readLOC()` 在本地文件头不足 30 字节时会吞掉 `EOFException`
@@ -331,7 +363,11 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
         } finally {
             headerReads.end()
         }
-        if (entry == null) headerReads.verifyEnd()
+        if (entry == null) {
+            headerReads.verifyEnd(`in`)
+        } else {
+            validateEntryHeader(headerReads.localHeaderFlags(), entry.method, entry.name)
+        }
         return entry
     }
 }
@@ -385,7 +421,14 @@ private class HeaderReadRecorder {
         }
     }
 
-    fun verifyEnd() {
+    fun localHeaderFlags(): Int {
+        if (prefixLen < ZIP_LOCAL_HEADER_BYTES) {
+            throw IOException("ZIP 本地文件头截断：只读到 $prefixLen 字节")
+        }
+        return (prefix[6].toInt() and 0xFF) or ((prefix[7].toInt() and 0xFF) shl 8)
+    }
+
+    fun verifyEnd(input: InputStream) {
         if (prefixLen == 0) return
         if (prefixLen < 4) {
             throw IOException("ZIP 条目头截断：只读到 $prefixLen 字节")
@@ -396,13 +439,39 @@ private class HeaderReadRecorder {
                 ((prefix[2].toInt() and 0xFF) shl 16) or
                 ((prefix[3].toInt() and 0xFF) shl 24)
         when (signature) {
-            SIG_CENTRAL_DIRECTORY, SIG_END_OF_CENTRAL_DIRECTORY -> return
+            SIG_CENTRAL_DIRECTORY -> {
+                if (prefixLen < ZIP_LOCAL_HEADER_BYTES) {
+                    throw IOException("ZIP 中央目录头截断：只读到 $prefixLen 字节")
+                }
+                readRequiredBytes(
+                    input,
+                    ZIP_CENTRAL_DIRECTORY_HEADER_BYTES - prefixLen,
+                    "ZIP 中央目录头截断：固定头不足 $ZIP_CENTRAL_DIRECTORY_HEADER_BYTES 字节",
+                )
+                return
+            }
+            SIG_END_OF_CENTRAL_DIRECTORY -> {
+                if (prefixLen < ZIP_EOCD_MIN_BYTES) {
+                    throw IOException("ZIP EOCD 截断：只读到 $prefixLen 字节")
+                }
+                return
+            }
             SIG_LOCAL_FILE_HEADER -> throw IOException(
                 "ZIP 本地文件头截断：只读到 $prefixLen 字节",
             )
             else -> throw IOException(
                 "未知的 ZIP 条目签名：0x${signature.toUInt().toString(16).padStart(8, '0')}",
             )
+        }
+    }
+
+    private fun readRequiredBytes(input: InputStream, count: Int, message: String) {
+        var remaining = count
+        val buffer = ByteArray(count)
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, remaining)
+            if (read < 0) throw IOException(message)
+            remaining -= read
         }
     }
 }

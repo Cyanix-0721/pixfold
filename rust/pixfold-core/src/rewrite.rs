@@ -12,7 +12,8 @@
 //!
 //! 1. `ComicInfo.xml` **恒为第 0 条**；
 //! 2. 所有条目 **STORED**；
-//! 3. 合法 UTF-8 页条目名**逐字节保留**，不重新编号；非法 UTF-8 与 JDK `ZipInputStream` 一致地拒绝。
+//! 3. 合法 UTF-8 页条目名**逐字节保留**，不重新编号；非法 UTF-8 与 JDK `ZipInputStream` 一致地拒绝；
+//!    绝对路径与含 `..` 路径分量的条目名与 Android `ZipPathValidator` 一致地拒绝。
 //!
 //! # 输入解析：为什么自己解而不是用 crate
 //!
@@ -36,6 +37,10 @@ const IO_BUFFER_BYTES: usize = 64 * 1024;
 
 /// ZIP 魔数的字节数。
 const ZIP_MAGIC_BYTES: usize = 4;
+/// 空 ZIP 的 EOCD 固定部分最小字节数（不含注释）。
+const ZIP_EOCD_MIN_BYTES: usize = 22;
+/// 中央目录项的固定头字节数。
+const ZIP_CENTRAL_DIRECTORY_MIN_BYTES: usize = 46;
 
 /// 本地文件头签名。
 const SIG_LOCAL: u32 = 0x0403_4b50;
@@ -121,7 +126,7 @@ where
     let head = source.peek_magic()?;
     if !looks_like_zip(&head) {
         return Err(CoreError::NotAZip {
-            head: head.to_vec(),
+            head: head[..head.len().min(ZIP_MAGIC_BYTES)].to_vec(),
         });
     }
     if should_stop()? {
@@ -192,6 +197,9 @@ pub fn is_comic_info_entry(name: &str) -> bool {
 
 /// 认两种魔数：`PK\003\004`（有本地头，正常包）与 `PK\005\006`（空包）。
 ///
+/// 空包至少要有 22 字节的 EOCD 固定头；只有 4 字节签名（或 21 字节以内的截断
+/// EOCD）不能当成合法空 ZIP，否则截断输入会被静默重写成只剩 ComicInfo 的包。
+///
 /// **不认** `PK\007\008`（跨卷分片）：那说明这只是一个多卷包的一片。
 fn looks_like_zip(head: &[u8]) -> bool {
     if head.len() < ZIP_MAGIC_BYTES {
@@ -200,7 +208,23 @@ fn looks_like_zip(head: &[u8]) -> bool {
     if head[0] != b'P' || head[1] != b'K' {
         return false;
     }
-    matches!((head[2], head[3]), (0x03, 0x04) | (0x05, 0x06))
+    match (head[2], head[3]) {
+        (0x03, 0x04) => true,
+        (0x05, 0x06) => head.len() >= ZIP_EOCD_MIN_BYTES,
+        _ => false,
+    }
+}
+
+/// 校验输入条目的名字：空名拒绝；绝对路径与 `..` 路径分量按 Android
+/// `ZipPathValidator` 的规则拒绝，避免 Rust 实现接受 Kotlin 回退实现会拒绝的包。
+fn validate_input_entry_name(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(CoreError::EmptyEntryName);
+    }
+    if name.starts_with('/') || name.split('/').any(|part| part == "..") {
+        return Err(CoreError::UnsafeEntryPath(name.to_string()));
+    }
+    Ok(())
 }
 
 /// 一个解析出来的本地文件头。
@@ -234,21 +258,22 @@ impl<R: Read> BufReader<R> {
         }
     }
 
-    /// 取前 4 个字节，**不**消费。
-    fn peek_magic(&mut self) -> Result<[u8; ZIP_MAGIC_BYTES]> {
-        while self.buf.len() < ZIP_MAGIC_BYTES {
-            let mut chunk = [0u8; ZIP_MAGIC_BYTES];
-            let want = ZIP_MAGIC_BYTES - self.buf.len();
+    /// 取前 22 个字节（不足则取到 EOF），**不**消费。
+    ///
+    /// 普通 ZIP 只需要前 4 字节魔数；但空 ZIP 以 EOCD 开头，必须看到完整的
+    /// 22 字节固定头才能区分合法空包与只有 4 字节签名的截断文件。
+    fn peek_magic(&mut self) -> Result<Vec<u8>> {
+        while self.buf.len() < ZIP_EOCD_MIN_BYTES {
+            let mut chunk = [0u8; ZIP_EOCD_MIN_BYTES];
+            let want = ZIP_EOCD_MIN_BYTES - self.buf.len();
             let n = self.inner.read(&mut chunk[..want])?;
             if n == 0 {
                 break;
             }
             self.buf.extend_from_slice(&chunk[..n]);
         }
-        let mut head = [0u8; ZIP_MAGIC_BYTES];
-        let n = self.buf.len().min(ZIP_MAGIC_BYTES);
-        head[..n].copy_from_slice(&self.buf[..n]);
-        Ok(head)
+        let n = self.buf.len().min(ZIP_EOCD_MIN_BYTES);
+        Ok(self.buf[..n].to_vec())
     }
 
     fn read_exact_or_eof(&mut self, buf: &mut [u8]) -> Result<bool> {
@@ -276,13 +301,26 @@ impl<R: Read> BufReader<R> {
     }
 
     fn read_exact_required(&mut self, buf: &mut [u8]) -> Result<()> {
-        if self.read_exact_or_eof(buf)? {
-            Ok(())
-        } else {
-            Err(CoreError::Io(
-                "输入在条目头或数据描述符中提前结束".to_string(),
-            ))
+        self.read_exact_required_named(buf, "条目头或数据描述符")
+    }
+
+    fn read_exact_required_named(&mut self, buf: &mut [u8], what: &str) -> Result<()> {
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            if self.pos < self.buf.len() {
+                let n = (self.buf.len() - self.pos).min(buf.len() - filled);
+                buf[filled..filled + n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+                self.pos += n;
+                filled += n;
+                continue;
+            }
+            let n = self.inner.read(&mut buf[filled..])?;
+            if n == 0 {
+                return Err(CoreError::Io(format!("输入在{what}中提前结束")));
+            }
+            filled += n;
         }
+        Ok(())
     }
 
     fn read_u32(&mut self) -> Result<u32> {
@@ -310,7 +348,14 @@ impl<R: Read> BufReader<R> {
             return Ok(None);
         }
         let sig = u32::from_le_bytes(sig_bytes);
-        if sig == SIG_CENTRAL || sig == SIG_EOCD {
+        if sig == SIG_CENTRAL {
+            let mut rest = [0u8; ZIP_CENTRAL_DIRECTORY_MIN_BYTES - 4];
+            self.read_exact_required_named(&mut rest, "中央目录项")?;
+            return Ok(None);
+        }
+        if sig == SIG_EOCD {
+            let mut rest = [0u8; ZIP_EOCD_MIN_BYTES - 4];
+            self.read_exact_required_named(&mut rest, "EOCD")?;
             return Ok(None);
         }
         if sig == SIG_SPANNED {
@@ -347,6 +392,7 @@ impl<R: Read> BufReader<R> {
 
         let name = String::from_utf8(name_bytes)
             .map_err(|err| CoreError::InvalidUtf8EntryName(err.into_bytes()))?;
+        validate_input_entry_name(&name)?;
         let is_directory = name.ends_with('/');
         if flags & ENCRYPTED_FLAGS != 0 {
             return Err(CoreError::Io(format!(
