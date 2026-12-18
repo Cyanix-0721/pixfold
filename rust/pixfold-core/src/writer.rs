@@ -26,6 +26,7 @@
 use crate::crc32::Crc32;
 use crate::error::{CoreError, Result};
 use crate::zip::{EntryTime, StoredEntry, ZipWriter, validate_entry_name};
+use std::collections::HashSet;
 use std::io::{Read, Write};
 
 /// 元数据条目的固定名（ComicInfo 标准约定，大小写敏感）。
@@ -97,8 +98,13 @@ where
     if time.millis <= 0 {
         return Err(CoreError::NonPositiveTime(time.millis));
     }
+    let mut names = HashSet::new();
+    names.insert(COMIC_INFO_ENTRY);
     for page in pages {
         validate_entry_name(&page.file_name)?;
+        if !names.insert(page.file_name.as_str()) {
+            return Err(CoreError::DuplicateEntryName(page.file_name.clone()));
+        }
     }
 
     let mut zip = ZipWriter::new(out);

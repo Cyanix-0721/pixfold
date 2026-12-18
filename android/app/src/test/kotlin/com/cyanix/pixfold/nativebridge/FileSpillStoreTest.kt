@@ -28,13 +28,24 @@ class FileSpillStoreTest {
     @Test
     fun `cleanupAll removes only files created by this store`() {
         val directory = tempFolder.newFolder()
-        val store = FileSpillStore(directory)
+        var deleteAllowed = false
+        val store = FileSpillStore(directory) { file ->
+            deleteAllowed && file.delete()
+        }
         val otherStoreActiveFile = File(directory, "cbzmeta-active.bin").apply {
             writeText("active")
         }
+        val slot = store.create()!!
+        val ownFile = directory.listFiles()!!.single { it != otherStoreActiveFile }
+        slot.write(byteArrayOf(1))
+        slot.finishWrite()
+        slot.discard()
 
+        assertTrue(ownFile.exists(), "删除失败后本 store 的残留文件应保留")
+        deleteAllowed = true
         store.cleanupAll()
 
+        assertFalse(ownFile.exists(), "cleanupAll 必须清理本 store 的残留文件")
         assertTrue(
             otherStoreActiveFile.exists(),
             "cleanupAll 不能清理其他 FileSpillStore 实例仍在使用的文件",
@@ -45,7 +56,9 @@ class FileSpillStoreTest {
     fun `failed discard keeps the spill file registered for cleanupAll`() {
         val directory = tempFolder.newFolder()
         var deleteAllowed = false
+        var deleteCalls = 0
         val store = FileSpillStore(directory) { file ->
+            deleteCalls += 1
             deleteAllowed && file.delete()
         }
         val slot = store.create()!!
@@ -56,9 +69,14 @@ class FileSpillStoreTest {
         slot.discard()
 
         assertTrue(spillFile.exists(), "删除失败时文件仍在磁盘上")
+        assertEquals(1, deleteCalls)
         deleteAllowed = true
         store.cleanupAll()
         assertFalse(spillFile.exists(), "cleanupAll 应重试删除此前删除失败的槽位文件")
+        assertEquals(2, deleteCalls)
+
+        store.cleanupAll()
+        assertEquals(2, deleteCalls, "登记列表清空后再次 cleanupAll 不应重复尝试删除")
     }
 
     @Test

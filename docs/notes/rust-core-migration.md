@@ -157,3 +157,26 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   Zip64 EOCD total 1600 / cd_offset 5,078,882,531。
 - 单条目 ≥4GiB 的 Zip64 扩展字段分支：**未验、不再验**（用户 2026-12-16：现实不存在单图 4GB 以上）——已知空白。
 - **结论：Rust 核心迁移完成。**
+
+## 10. Rust 核心 review 既有 P2 登记（2026-12-18，未在本分支修）
+
+以下问题在 `d4/rust-core-review-fixes` 的 review 中确认，按交接约定只登记、不夹带修改：
+
+1. **空间预检低估**：`PackPreflight.kt` 仍按「页字节和 + 512」估算，不含 ZIP 条目头、中央目录和
+   `ComicInfo.xml`；`SafMetaUpdater.kt` 对原包只加 32 MiB 余量，DEFLATED 输入转成 STORED 后可能
+   膨胀远超该余量。预检通过仍可能在写入中途耗尽空间。
+2. **打包覆盖写非原子**：`SafPackPlatform.kt` 仍是原地截断写，失败后删除目标文件，旧 CBZ 与
+   新包可能一起丢失；应改为临时包完成后替换原包。另 `lastOpenedUri` 是无同步单槽状态，
+   并发或跨卷操作时 `discard` 可能删错临时产物。
+3. **中央目录整段内存**：`zip.rs` 的 `ZipWriter::finish` 仍先拼整段 `Vec<u8>`；加入重名预检的
+   `HashSet` 后，每条目名字同时保存在记录与集合中，65536 条目时会有数 MB 级额外内存。
+4. **spill 清理残留**：`JavaSpillSlot` 没有 `Drop`，panic 或进程被杀时只能等下次启动
+   `cleanupStale`；构造或删除失败也会留下文件。生产路径不调用 `cleanupAll`，而
+   `cleanupStale` 在应用启动时同步扫描 `cacheDir`，条目多时需关注启动耗时。
+5. **错误类型仍有丢失**：加密、CRC 不匹配、截断等多数分支仍映射为 `CoreError::Io(String)`；
+   页流 close 失败可能覆盖主错误，且发生时机晚于 Kotlin 回退实现。后续可按 `UpdateFailure`
+   的六类做结构化映射，至少区分空间不足与格式不支持。
+6. **小项清单**：JNI 部分错误路径的局部引用/FD；`StrictZipInputStream` 依赖 libcore 内部读法
+   且缺少真机钉；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
+   校验输入；`lib.rs` 的 Zip64/年份越界边界说明；STORED 条目 `csize != usize` 未显式拒绝；
+   `inline_limit` 负数 cast 与单次写 `as i32` 溢出。

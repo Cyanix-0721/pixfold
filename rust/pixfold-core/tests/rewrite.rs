@@ -5,7 +5,7 @@
 use pixfold_core::{EntryTime, MemorySpill, RewriteOptions, rewrite_cbz};
 use std::io::Cursor;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const TIME: EntryTime = EntryTime {
     millis: 1_700_000_000_000,
@@ -115,10 +115,127 @@ fn raw_local_header_bytes(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
+fn raw_local_header_with_extra(
+    name: &str,
+    version: u16,
+    flags: u16,
+    method: u16,
+    crc: u32,
+    compressed_size: u32,
+    uncompressed_size: u32,
+    extra: &[u8],
+    payload: &[u8],
+) -> Vec<u8> {
+    let name = name.as_bytes();
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    out.extend_from_slice(&version.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&method.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&compressed_size.to_le_bytes());
+    out.extend_from_slice(&uncompressed_size.to_le_bytes());
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(extra.len() as u16).to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(extra);
+    out.extend_from_slice(payload);
+    out
+}
+
 fn raw_zip(mut parts: Vec<u8>) -> Vec<u8> {
     parts.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
     parts.extend_from_slice(&[0u8; 18]);
     parts
+}
+
+fn raw_central_entry(name: &[u8], extra: &[u8], comment: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(extra.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(comment.len() as u16).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(extra);
+    out.extend_from_slice(comment);
+    out
+}
+
+fn raw_eocd(count: u16, cd_size: u32, cd_offset: u32, comment: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&(comment.len() as u16).to_le_bytes());
+    out.extend_from_slice(comment);
+    out
+}
+
+fn raw_zip_with_central(mut local: Vec<u8>, names: &[&str], comment: &[u8]) -> Vec<u8> {
+    let cd_offset = local.len() as u32;
+    let mut central = Vec::new();
+    for name in names {
+        central.extend_from_slice(&raw_central_entry(name.as_bytes(), &[], &[]));
+    }
+    local.extend_from_slice(&central);
+    local.extend_from_slice(&raw_eocd(
+        names.len() as u16,
+        central.len() as u32,
+        cd_offset,
+        comment,
+    ));
+    local
+}
+
+fn raw_zip_with_zip64_tail(mut local: Vec<u8>, names: &[&str]) -> Vec<u8> {
+    let cd_offset = local.len() as u64;
+    let mut central = Vec::new();
+    for name in names {
+        central.extend_from_slice(&raw_central_entry(name.as_bytes(), &[], &[]));
+    }
+    local.extend_from_slice(&central);
+    let zip64_offset = local.len() as u64;
+    local.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+    local.extend_from_slice(&44u64.to_le_bytes());
+    local.extend_from_slice(&45u16.to_le_bytes());
+    local.extend_from_slice(&45u16.to_le_bytes());
+    local.extend_from_slice(&0u32.to_le_bytes());
+    local.extend_from_slice(&0u32.to_le_bytes());
+    local.extend_from_slice(&(names.len() as u64).to_le_bytes());
+    local.extend_from_slice(&(names.len() as u64).to_le_bytes());
+    local.extend_from_slice(&(central.len() as u64).to_le_bytes());
+    local.extend_from_slice(&cd_offset.to_le_bytes());
+    local.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+    local.extend_from_slice(&0u32.to_le_bytes());
+    local.extend_from_slice(&zip64_offset.to_le_bytes());
+    local.extend_from_slice(&1u32.to_le_bytes());
+    local.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    local.extend_from_slice(&0u16.to_le_bytes());
+    local.extend_from_slice(&0u16.to_le_bytes());
+    local.extend_from_slice(&0xFFFFu16.to_le_bytes());
+    local.extend_from_slice(&0xFFFFu16.to_le_bytes());
+    local.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    local.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    local.extend_from_slice(&0u16.to_le_bytes());
+    local
 }
 
 fn deflated_entry(name: &str, payload: &[u8], signed_descriptor: bool) -> Vec<u8> {
@@ -390,6 +507,209 @@ fn truncated_end_records_after_entries_are_rejected() {
 }
 
 #[test]
+fn a_complete_entry_followed_by_eof_is_rejected() {
+    let payload = b"A";
+    let input = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+    let err = rewrite_cbz(
+        Cursor::new(input),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("中央目录") || err.to_string().contains("EOCD"),
+        "完整条目后直接 EOF 必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn a_central_directory_header_without_its_variable_fields_is_rejected() {
+    let payload = b"A";
+    let mut input = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+    let mut central = raw_central_entry(b"001.jpg", &[], &[]);
+    central.truncate(46);
+    input.extend_from_slice(&central);
+    let err = rewrite_cbz(
+        Cursor::new(input),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("中央目录"),
+        "中央目录固定头后的名字截断必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn a_central_directory_comment_declared_but_missing_is_rejected() {
+    let payload = b"A";
+    let mut input = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+    let mut central = raw_central_entry(b"001.jpg", &[], &[]);
+    central[32..34].copy_from_slice(&4u16.to_le_bytes());
+    input.extend_from_slice(&central);
+    let err = rewrite_cbz(
+        Cursor::new(input),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("中央目录"),
+        "中央目录声明了 comment 但实际缺失时必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn an_eocd_comment_shorter_than_declared_is_rejected() {
+    let mut input = raw_eocd(0, 0, 0, b"");
+    let comment_len_offset = input.len() - 2;
+    input[comment_len_offset..].copy_from_slice(&4u16.to_le_bytes());
+    input.extend_from_slice(b"ok");
+    let err = rewrite_cbz(
+        Cursor::new(input),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("EOCD") || err.to_string().contains("注释"),
+        "EOCD comment 截断必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn central_directory_counts_must_match_local_and_eocd_entries() {
+    let payload = b"A";
+    let local = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        1,
+        1,
+        payload,
+    );
+
+    let mut eocd_mismatch = raw_zip_with_central(local.clone(), &["001.jpg"], &[]);
+    let eocd_start = eocd_mismatch.len() - 22;
+    eocd_mismatch[eocd_start + 10..eocd_start + 12].copy_from_slice(&2u16.to_le_bytes());
+    let err = rewrite_cbz(
+        Cursor::new(eocd_mismatch),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("条目数"),
+        "EOCD 条目数与中央目录不一致必须拒绝，实际：{err}"
+    );
+
+    let mut two_local = local.clone();
+    two_local.extend_from_slice(&raw_local_header(
+        "002.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"B"),
+        1,
+        1,
+        b"B",
+    ));
+    let central = raw_central_entry(b"001.jpg", &[], &[]);
+    let cd_offset = two_local.len() as u32;
+    two_local.extend_from_slice(&central);
+    two_local.extend_from_slice(&raw_eocd(1, central.len() as u32, cd_offset, &[]));
+    let err = rewrite_cbz(
+        Cursor::new(two_local),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("条目数"),
+        "本地条目数与中央目录不一致必须拒绝，实际：{err}"
+    );
+}
+
+#[test]
+fn a_complete_archive_comment_is_accepted() {
+    let local = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"A"),
+        1,
+        1,
+        b"A",
+    );
+    let input = raw_zip_with_central(local, &["001.jpg"], b"comment");
+    assert_eq!(
+        names(&rewrite(&input, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml", "001.jpg"]
+    );
+}
+
+#[test]
+fn zip64_end_records_with_matching_counts_are_accepted() {
+    let local = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"A"),
+        1,
+        1,
+        b"A",
+    );
+    let input = raw_zip_with_zip64_tail(local, &["001.jpg"]);
+    assert_eq!(
+        names(&rewrite(&input, "<ComicInfo />", None)),
+        vec!["ComicInfo.xml", "001.jpg"]
+    );
+}
+
+#[test]
 fn unsafe_entry_paths_are_rejected() {
     for name in [
         "/absolute.jpg",
@@ -513,6 +833,66 @@ fn a_large_stored_entry_streams_directly_without_a_spill_store() {
 // T14（对应 `large deflated entry still spills to disk and rewrites as stored`）
 #[test]
 fn a_large_entry_beyond_the_inline_limit_spills_and_round_trips() {
+    struct CountingSlot {
+        data: Vec<u8>,
+        read_pos: usize,
+        writable: bool,
+        reads: Arc<AtomicUsize>,
+        discards: Arc<AtomicUsize>,
+    }
+
+    impl pixfold_core::spill::SpillSlot for CountingSlot {
+        fn write(&mut self, bytes: &[u8]) -> pixfold_core::Result<()> {
+            assert!(self.writable, "槽位在 finish_write 之后又被写入");
+            self.data.extend_from_slice(bytes);
+            Ok(())
+        }
+
+        fn finish_write(&mut self) -> pixfold_core::Result<()> {
+            self.writable = false;
+            self.read_pos = 0;
+            Ok(())
+        }
+
+        fn read(&mut self, buf: &mut [u8]) -> pixfold_core::Result<usize> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let mut n = 0;
+            while n < buf.len() {
+                let Some(byte) = self.data.get(self.read_pos) else {
+                    break;
+                };
+                buf[n] = *byte;
+                self.read_pos += 1;
+                n += 1;
+            }
+            Ok(n)
+        }
+
+        fn discard(&mut self) {
+            self.discards.fetch_add(1, Ordering::SeqCst);
+            self.data.clear();
+        }
+    }
+
+    struct CountingStore {
+        creates: Arc<AtomicUsize>,
+        reads: Arc<AtomicUsize>,
+        discards: Arc<AtomicUsize>,
+    }
+
+    impl pixfold_core::SpillStore for CountingStore {
+        fn create(&self) -> Option<Box<dyn pixfold_core::spill::SpillSlot + '_>> {
+            self.creates.fetch_add(1, Ordering::SeqCst);
+            Some(Box::new(CountingSlot {
+                data: Vec::new(),
+                read_pos: 0,
+                writable: true,
+                reads: Arc::clone(&self.reads),
+                discards: Arc::clone(&self.discards),
+            }))
+        }
+    }
+
     // 真的做一份 DEFLATED 的条目（带数据描述符 ⇒ 头里 size 未知），压缩后仍 > 8 MiB。
     // 之前这里塞的是原样字节（只为模拟「大小未知」）—— 加了 inflate 之后那样就不合法了。
     use std::io::Write as _;
@@ -541,10 +921,28 @@ fn a_large_entry_beyond_the_inline_limit_spills_and_round_trips() {
     src.extend_from_slice(&pixfold_core::crc32::crc32(&payload).to_le_bytes());
     src.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
     src.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    let src = raw_zip_with_central(src, &["001.jpg"], &[]);
 
-    let spill = MemorySpill;
+    let creates = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let discards = Arc::new(AtomicUsize::new(0));
+    let spill = CountingStore {
+        creates: Arc::clone(&creates),
+        reads: Arc::clone(&reads),
+        discards: Arc::clone(&discards),
+    };
     let out = rewrite(&src, "<ComicInfo />", Some(&spill));
     assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
+    assert_eq!(
+        creates.load(Ordering::SeqCst),
+        1,
+        "大条目必须创建 spill 槽位"
+    );
+    assert!(
+        reads.load(Ordering::SeqCst) > 0,
+        "写完大条目后必须从 spill 槽位回读"
+    );
+    assert_eq!(discards.load(Ordering::SeqCst), 1, "槽位最终必须被丢弃");
 }
 
 #[test]
@@ -559,11 +957,54 @@ fn an_unsigned_data_descriptor_does_not_leave_its_last_field_in_the_stream() {
         1,
         b"B",
     ));
-    let src = raw_zip(src);
+    let src = raw_zip_with_central(src, &["001.jpg", "002.jpg"], &[]);
     assert_eq!(
         names(&rewrite(&src, "<ComicInfo />", Some(&MemorySpill))),
         vec!["ComicInfo.xml", "001.jpg", "002.jpg"]
     );
+}
+
+#[test]
+fn forced_zip64_small_entries_with_8_byte_descriptors_are_rewritten() {
+    use std::io::Write as _;
+
+    let payload = b"hello";
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload).unwrap();
+    let compressed = enc.finish().unwrap();
+    let mut extra = Vec::new();
+    extra.extend_from_slice(&1u16.to_le_bytes());
+    extra.extend_from_slice(&16u16.to_le_bytes());
+    extra.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    extra.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+
+    for signed in [true, false] {
+        let mut input = raw_local_header_with_extra(
+            "001.jpg",
+            45,
+            0x0008,
+            8,
+            0,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF,
+            &extra,
+            &compressed,
+        );
+        if signed {
+            input.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+        }
+        input.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
+        input.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+        input.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        let input = raw_zip_with_central(input, &["001.jpg"], &[]);
+
+        let out = rewrite(&input, "<ComicInfo />", Some(&MemorySpill));
+        assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
+        assert!(
+            out.windows(payload.len()).any(|window| window == payload),
+            "signed={signed} 的输出必须保留解压后的页内容"
+        );
+    }
 }
 
 #[test]
@@ -942,6 +1383,7 @@ fn a_dropped_comic_info_with_a_data_descriptor_is_skipped() {
     src.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
     src.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
     src.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    let src = raw_zip_with_central(src, &["ComicInfo.xml"], &[]);
 
     let out = rewrite(&src, "<ComicInfo />", None);
     assert_eq!(names(&out), vec!["ComicInfo.xml"]);

@@ -310,6 +310,37 @@ fn a_directory_shaped_page_name_is_rejected() {
 }
 
 #[test]
+fn unsafe_page_names_are_rejected_before_writing_anything() {
+    for name in ["/absolute.jpg", "../escape.jpg", "pages/../../escape.jpg"] {
+        let plan = vec![CbzPage::new("p1", "001.jpg"), CbzPage::new("p2", name)];
+        let mut out = Vec::new();
+        let mut opened = 0usize;
+        let err = write_cbz(
+            &mut out,
+            "<ComicInfo />",
+            &plan,
+            &mut |_: &str| {
+                opened += 1;
+                Some(Box::new(Cursor::new(b"A".to_vec())) as Box<dyn Read>)
+            },
+            TIME,
+            pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+            |_, _| Ok(()),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, CoreError::UnsafeEntryPath(path) if path == name),
+            "应报不安全路径 '{name}'，实际：{err}"
+        );
+        assert!(
+            out.is_empty(),
+            "非法路径 '{name}' 不得先写 ComicInfo 或前面的页"
+        );
+        assert_eq!(opened, 0, "非法路径 '{name}' 不得先打开页流");
+    }
+}
+
+#[test]
 fn a_page_name_longer_than_16_bits_is_rejected_before_writing_anything() {
     let plan = vec![CbzPage::new("p1", "a".repeat(usize::from(u16::MAX) + 1))];
     let mut out = Vec::new();
@@ -436,23 +467,37 @@ fn a_zero_length_page_is_a_legal_stored_entry() {
 }
 
 #[test]
-fn duplicate_page_names_are_rejected() {
-    let plan = vec![CbzPage::new("p1", "001.jpg"), CbzPage::new("p2", "001.jpg")];
-    let mut out = Vec::new();
-    let err = write_cbz(
-        &mut out,
-        "<ComicInfo />",
-        &plan,
-        &mut |_: &str| Some(Box::new(Cursor::new(b"A".to_vec())) as Box<dyn Read>),
-        TIME,
-        pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
-        |_, _| Ok(()),
-    )
-    .unwrap_err();
-    assert!(
-        err.to_string().contains("duplicate entry: 001.jpg"),
-        "应报重名条目，实际：{err}"
-    );
+fn duplicate_page_names_and_comic_info_collisions_are_rejected_before_writing() {
+    let cases = [
+        (
+            vec![CbzPage::new("p1", "001.jpg"), CbzPage::new("p2", "001.jpg")],
+            "001.jpg",
+        ),
+        (vec![CbzPage::new("p1", "ComicInfo.xml")], "ComicInfo.xml"),
+    ];
+    for (plan, duplicate) in cases {
+        let mut out = Vec::new();
+        let mut opened = 0usize;
+        let err = write_cbz(
+            &mut out,
+            "<ComicInfo />",
+            &plan,
+            &mut |_: &str| {
+                opened += 1;
+                Some(Box::new(Cursor::new(b"A".to_vec())) as Box<dyn Read>)
+            },
+            TIME,
+            pixfold_core::writer::SINGLE_PASS_LIMIT_BYTES,
+            |_, _| Ok(()),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, CoreError::DuplicateEntryName(name) if name == duplicate),
+            "应报重名条目 {duplicate}，实际：{err}"
+        );
+        assert!(out.is_empty(), "重名 {duplicate} 必须在写第一字节前拒绝");
+        assert_eq!(opened, 0, "重名 {duplicate} 必须在打开页流前拒绝");
+    }
 }
 
 // ---- 确定性（对应 Kotlin `the same input and timestamp produce byte identical archives`）----

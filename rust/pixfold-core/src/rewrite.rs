@@ -25,7 +25,7 @@ use crate::crc32::Crc32;
 use crate::error::{CoreError, Result};
 use crate::spill::{SpillSlot, SpillStore};
 use crate::writer::COMIC_INFO_ENTRY;
-use crate::zip::{EntryTime, StoredEntry, ZipWriter};
+use crate::zip::{EntryTime, StoredEntry, ZipWriter, validate_entry_path};
 use std::io::{Read, Write};
 
 /// 小于这个大小的条目留在内存里，超过就落 spill 槽位。
@@ -41,6 +41,8 @@ const ZIP_MAGIC_BYTES: usize = 4;
 const ZIP_EOCD_MIN_BYTES: usize = 22;
 /// 中央目录项的固定头字节数。
 const ZIP_CENTRAL_DIRECTORY_MIN_BYTES: usize = 46;
+/// Zip64 EOCD 记录在固定大小字段之后至少还有 44 字节。
+const ZIP64_EOCD_MIN_BYTES: u64 = 44;
 
 /// 本地文件头签名。
 const SIG_LOCAL: u32 = 0x0403_4b50;
@@ -48,6 +50,10 @@ const SIG_LOCAL: u32 = 0x0403_4b50;
 const SIG_CENTRAL: u32 = 0x0201_4b50;
 /// EOCD 签名。
 const SIG_EOCD: u32 = 0x0605_4b50;
+/// Zip64 EOCD 记录签名。
+const SIG_ZIP64_EOCD: u32 = 0x0606_4b50;
+/// Zip64 EOCD locator 签名。
+const SIG_ZIP64_LOCATOR: u32 = 0x0706_4b50;
 /// 跨卷分片标记。**不认**它 —— 那说明这只是多卷包的一片，单独转写产出的是残缺包。
 const SIG_SPANNED: u32 = 0x0807_4b50;
 /// 加密条目的通用标志位：traditional / strong / masked header。
@@ -144,14 +150,16 @@ where
     on_entry_written(written, 0)?;
 
     let mut io_buffer = vec![0u8; IO_BUFFER_BYTES];
+    let mut local_entries = 0usize;
 
     loop {
         if should_stop()? {
             return Err(CoreError::Cancelled);
         }
-        let Some(header) = source.next_local_header()? else {
+        let Some(header) = source.next_local_header(local_entries)? else {
             break;
         };
+        local_entries += 1;
 
         // 目录项（以 / 结尾）整条丢弃：阅读器会把它们当目录，且重写后没有意义。
         if header.is_directory {
@@ -218,19 +226,15 @@ fn looks_like_zip(head: &[u8]) -> bool {
 /// 校验输入条目的名字：空名拒绝；绝对路径与 `..` 路径分量按 Android
 /// `ZipPathValidator` 的规则拒绝，避免 Rust 实现接受 Kotlin 回退实现会拒绝的包。
 fn validate_input_entry_name(name: &str) -> Result<()> {
-    if name.is_empty() {
-        return Err(CoreError::EmptyEntryName);
-    }
-    if name.starts_with('/') || name.split('/').any(|part| part == "..") {
-        return Err(CoreError::UnsafeEntryPath(name.to_string()));
-    }
-    Ok(())
+    validate_entry_path(name)
 }
 
 /// 一个解析出来的本地文件头。
 #[derive(Debug, Clone)]
 struct LocalHeader {
     name: String,
+    version: u16,
+    has_zip64_extra: bool,
     method: u16,
     flags: u16,
     crc: u32,
@@ -341,21 +345,33 @@ impl<R: Read> BufReader<R> {
         Ok(u16::from_le_bytes(b))
     }
 
+    fn read_u32_named(&mut self, what: &str) -> Result<u32> {
+        let mut b = [0u8; 4];
+        self.read_exact_required_named(&mut b, what)?;
+        Ok(u32::from_le_bytes(b))
+    }
+
+    fn skip_exact(&mut self, mut remaining: u64, what: &str) -> Result<()> {
+        let mut buffer = [0u8; 4096];
+        while remaining > 0 {
+            let want = remaining.min(buffer.len() as u64) as usize;
+            self.read_exact_required_named(&mut buffer[..want], what)?;
+            remaining -= want as u64;
+        }
+        Ok(())
+    }
+
     /// 读下一个本地文件头；到中央目录 / EOCD 时返回 `None`。
-    fn next_local_header(&mut self) -> Result<Option<LocalHeader>> {
+    fn next_local_header(&mut self, local_entries: usize) -> Result<Option<LocalHeader>> {
         let mut sig_bytes = [0u8; 4];
         if !self.read_exact_or_eof(&mut sig_bytes)? {
-            return Ok(None);
+            return Err(CoreError::Io(
+                "输入在条目后直接结束，缺少中央目录与 EOCD".to_string(),
+            ));
         }
         let sig = u32::from_le_bytes(sig_bytes);
-        if sig == SIG_CENTRAL {
-            let mut rest = [0u8; ZIP_CENTRAL_DIRECTORY_MIN_BYTES - 4];
-            self.read_exact_required_named(&mut rest, "中央目录项")?;
-            return Ok(None);
-        }
-        if sig == SIG_EOCD {
-            let mut rest = [0u8; ZIP_EOCD_MIN_BYTES - 4];
-            self.read_exact_required_named(&mut rest, "EOCD")?;
+        if sig == SIG_CENTRAL || sig == SIG_EOCD || sig == SIG_ZIP64_EOCD {
+            self.finish_archive(sig, local_entries as u64)?;
             return Ok(None);
         }
         if sig == SIG_SPANNED {
@@ -367,7 +383,7 @@ impl<R: Read> BufReader<R> {
             return Err(CoreError::Io(format!("未知的条目签名 0x{sig:08x}")));
         }
 
-        let _version = self.read_u16()?;
+        let version = self.read_u16()?;
         let flags = self.read_u16()?;
         let method = self.read_u16()?;
         let _time = self.read_u32()?;
@@ -417,6 +433,8 @@ impl<R: Read> BufReader<R> {
 
         Ok(Some(LocalHeader {
             name,
+            version,
+            has_zip64_extra: has_zip64_extra(&extra),
             method,
             flags: if has_descriptor {
                 flags
@@ -428,6 +446,122 @@ impl<R: Read> BufReader<R> {
             uncompressed_size,
             is_directory,
         }))
+    }
+
+    /// 严格读完中央目录与 EOCD，并与已读到的本地条目数对账。
+    fn finish_archive(&mut self, first_sig: u32, local_entries: u64) -> Result<()> {
+        let mut central_entries = 0u64;
+        let mut sig = first_sig;
+        loop {
+            match sig {
+                SIG_CENTRAL => {
+                    let mut rest = [0u8; ZIP_CENTRAL_DIRECTORY_MIN_BYTES - 4];
+                    self.read_exact_required_named(&mut rest, "中央目录项")?;
+                    let name_len = u64::from(u16::from_le_bytes([rest[24], rest[25]]));
+                    let extra_len = u64::from(u16::from_le_bytes([rest[26], rest[27]]));
+                    let comment_len = u64::from(u16::from_le_bytes([rest[28], rest[29]]));
+                    self.skip_exact(name_len + extra_len + comment_len, "中央目录项")?;
+                    central_entries += 1;
+                    sig = self.read_u32_named("中央目录结束记录或 EOCD")?;
+                }
+                SIG_ZIP64_EOCD => {
+                    let zip64_total_entries = self.read_zip64_eocd_after_signature()?;
+                    let locator_sig = self.read_u32_named("Zip64 EOCD locator")?;
+                    if locator_sig != SIG_ZIP64_LOCATOR {
+                        return Err(CoreError::Io(format!(
+                            "Zip64 EOCD 后缺少 locator：0x{locator_sig:08x}"
+                        )));
+                    }
+                    let mut locator = [0u8; 16];
+                    self.read_exact_required_named(&mut locator, "Zip64 EOCD locator")?;
+                    let eocd_sig = self.read_u32_named("EOCD")?;
+                    if eocd_sig != SIG_EOCD {
+                        return Err(CoreError::Io(format!(
+                            "Zip64 locator 后缺少 EOCD：0x{eocd_sig:08x}"
+                        )));
+                    }
+                    let eocd_total_entries = self.read_eocd_after_signature()?;
+                    if eocd_total_entries != u16::MAX
+                        && u64::from(eocd_total_entries) != zip64_total_entries
+                    {
+                        return Err(CoreError::Io(format!(
+                            "EOCD 条目数（{eocd_total_entries}）与 Zip64 EOCD 条目数（{zip64_total_entries}）不一致"
+                        )));
+                    }
+                    self.validate_archive_counts(
+                        local_entries,
+                        central_entries,
+                        zip64_total_entries,
+                    )?;
+                    return Ok(());
+                }
+                SIG_EOCD => {
+                    let total_entries = self.read_eocd_after_signature()?;
+                    self.validate_archive_counts(
+                        local_entries,
+                        central_entries,
+                        u64::from(total_entries),
+                    )?;
+                    return Ok(());
+                }
+                SIG_SPANNED => {
+                    return Err(CoreError::Io(
+                        "这是多卷 ZIP 的一片（PK\\007\\008），单独转写会产出残缺包".to_string(),
+                    ));
+                }
+                other => {
+                    return Err(CoreError::Io(format!(
+                        "中央目录后遇到未知的结束签名 0x{other:08x}"
+                    )));
+                }
+            }
+        }
+    }
+
+    fn read_eocd_after_signature(&mut self) -> Result<u16> {
+        let mut rest = [0u8; ZIP_EOCD_MIN_BYTES - 4];
+        self.read_exact_required_named(&mut rest, "EOCD")?;
+        let total_entries = u16::from_le_bytes([rest[6], rest[7]]);
+        let comment_len = u64::from(u16::from_le_bytes([rest[16], rest[17]]));
+        self.skip_exact(comment_len, "EOCD 注释")?;
+        Ok(total_entries)
+    }
+
+    fn read_zip64_eocd_after_signature(&mut self) -> Result<u64> {
+        let record_size = self.read_u64()?;
+        if record_size < ZIP64_EOCD_MIN_BYTES {
+            return Err(CoreError::Io(format!(
+                "Zip64 EOCD 记录过短：声明 {record_size} 字节，至少需要 {ZIP64_EOCD_MIN_BYTES} 字节"
+            )));
+        }
+        let mut core = [0u8; ZIP64_EOCD_MIN_BYTES as usize];
+        self.read_exact_required_named(&mut core, "Zip64 EOCD")?;
+        let total_entries = u64::from_le_bytes(
+            core[20..28]
+                .try_into()
+                .map_err(|_| CoreError::Io("Zip64 EOCD 固定字段长度异常".to_string()))?,
+        );
+        self.skip_exact(record_size - ZIP64_EOCD_MIN_BYTES, "Zip64 EOCD 扩展字段")?;
+        Ok(total_entries)
+    }
+
+    fn validate_archive_counts(
+        &self,
+        local_entries: u64,
+        central_entries: u64,
+        total_entries: u64,
+    ) -> Result<()> {
+        if central_entries != local_entries {
+            return Err(CoreError::Io(format!(
+                "中央目录条目数（{central_entries}）与本地条目数（{local_entries}）不一致"
+            )));
+        }
+        if total_entries != central_entries {
+            return Err(CoreError::Io(format!(
+                "EOCD 条目数（{total_entries}）与中央目录条目数（{central_entries}）不一致"
+            )));
+        }
+        Ok(())
     }
 
     /// 跳过条目数据。仅用于「要丢弃的条目」（目录项、旧 ComicInfo）。
@@ -456,8 +590,15 @@ impl<R: Read> BufReader<R> {
                     }
                     let compressed_size = decoder.total_in();
                     drop(decoder);
-                    let descriptor =
-                        read_data_descriptor(self, uses_zip64_descriptor(compressed_size, size))?;
+                    let descriptor = read_data_descriptor(
+                        self,
+                        uses_zip64_descriptor_for_header(
+                            header.version,
+                            header.has_zip64_extra,
+                            compressed_size,
+                            size,
+                        ),
+                    )?;
                     validate_descriptor(
                         &header.name,
                         descriptor,
@@ -598,6 +739,26 @@ fn read_local_zip64_sizes(
     None
 }
 
+fn has_zip64_extra(extra: &[u8]) -> bool {
+    let mut offset = 0usize;
+    while offset + 4 <= extra.len() {
+        let id = u16::from_le_bytes([extra[offset], extra[offset + 1]]);
+        let len = usize::from(u16::from_le_bytes([extra[offset + 2], extra[offset + 3]]));
+        let data_start = offset + 4;
+        let Some(data_end) = data_start.checked_add(len) else {
+            return false;
+        };
+        if data_end > extra.len() {
+            return false;
+        }
+        if id == ZIP64_EXTRA_ID {
+            return true;
+        }
+        offset = data_end;
+    }
+    false
+}
+
 /// 搬运一个条目：STORED 且大小已知时直通流式透传，否则按需落 spill。
 fn copy_entry<W: Write, R: Read>(
     source: &mut BufReader<R>,
@@ -710,9 +871,21 @@ fn copy_entry<W: Write, R: Read>(
         // 带 bit 3 的条目在数据之后有一段数据描述符（可选签名 0x08074b50 + crc + csize + usize）。
         // 解析并核对内容，不把描述符里的值原样当成事实。
         if header.flags & 0x0008 != 0 {
-            let compressed_size = actual_compressed_size.expect("带描述符的条目必须已经解压");
-            let descriptor =
-                read_data_descriptor(source, uses_zip64_descriptor(compressed_size, size))?;
+            let compressed_size = actual_compressed_size.ok_or_else(|| {
+                CoreError::Io(format!(
+                    "条目 {} 带数据描述符但没有经过解压路径",
+                    header.name
+                ))
+            })?;
+            let descriptor = read_data_descriptor(
+                source,
+                uses_zip64_descriptor_for_header(
+                    header.version,
+                    header.has_zip64_extra,
+                    compressed_size,
+                    size,
+                ),
+            )?;
             validate_descriptor(
                 &header.name,
                 descriptor,
@@ -721,7 +894,12 @@ fn copy_entry<W: Write, R: Read>(
                 compressed_size,
             )?;
         } else if deflated {
-            let actual_compressed = actual_compressed_size.expect("DEFLATED 必须走解码器");
+            let actual_compressed = actual_compressed_size.ok_or_else(|| {
+                CoreError::Io(format!(
+                    "条目 {} 的 DEFLATED 路径缺少解码器结果",
+                    header.name
+                ))
+            })?;
             if header.crc != crc.finish()
                 || header.uncompressed_size != size
                 || header.compressed_size != actual_compressed
@@ -827,6 +1005,16 @@ struct DataDescriptor {
 /// 任一大小达到 `0xFFFFFFFF` 时，csize / usize 都用 8 字节。
 fn uses_zip64_descriptor(compressed_size: u64, uncompressed_size: u64) -> bool {
     compressed_size >= u64::from(u32::MAX) || uncompressed_size >= u64::from(u32::MAX)
+}
+
+/// 强制 Zip64 的小条目也会写出 8 字节宽的数据描述符；不能只按实际大小判断。
+fn uses_zip64_descriptor_for_header(
+    version: u16,
+    has_zip64_extra: bool,
+    compressed_size: u64,
+    uncompressed_size: u64,
+) -> bool {
+    version >= 45 || has_zip64_extra || uses_zip64_descriptor(compressed_size, uncompressed_size)
 }
 
 /// 读取数据描述符（bit 3 的条目在数据之后）。
@@ -981,6 +1169,14 @@ mod tests {
     }
 
     #[test]
+    fn selects_zip64_descriptors_for_forced_small_entries() {
+        assert!(uses_zip64_descriptor_for_header(45, false, 7, 5));
+        assert!(uses_zip64_descriptor_for_header(20, true, 7, 5));
+        assert!(!uses_zip64_descriptor_for_header(20, false, 7, 5));
+        assert!(uses_zip64_descriptor_for_header(20, false, 0xFFFF_FFFF, 5));
+    }
+
+    #[test]
     fn reads_local_zip64_sizes_after_another_extra_field() {
         let mut extra = vec![0x55, 0x54, 5, 0, 1, 0, 0, 0, 0];
         extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
@@ -1038,7 +1234,7 @@ mod tests {
         let bytes = local_header_with_extra(77, 0xFFFF_FFFF, &extra);
         let mut source = BufReader::new(Cursor::new(bytes));
 
-        let header = source.next_local_header().unwrap().unwrap();
+        let header = source.next_local_header(0).unwrap().unwrap();
         assert_eq!(header.compressed_size, 77);
         assert_eq!(header.uncompressed_size, 0x1_0000_0000);
     }
@@ -1052,7 +1248,7 @@ mod tests {
         let bytes = local_header_with_extra(0xFFFF_FFFF, 77, &extra);
         let mut source = BufReader::new(Cursor::new(bytes));
 
-        let header = source.next_local_header().unwrap().unwrap();
+        let header = source.next_local_header(0).unwrap().unwrap();
         assert_eq!(header.compressed_size, 0x1_0000_0005);
         assert_eq!(header.uncompressed_size, 77);
     }

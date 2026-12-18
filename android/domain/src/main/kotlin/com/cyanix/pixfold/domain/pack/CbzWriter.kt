@@ -4,6 +4,7 @@ import java.io.BufferedOutputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipOutputStream
 
 /**
@@ -65,7 +66,7 @@ object CbzWriter {
         // 静默产出 1970 之前的怪时间(甚至 2097 的环绕结果)。与其让一个"看起来能跑"
         // 的坏值流进成品,不如在入口挡住 —— 时间戳本来就是调用方给的确定性输入。
         require(timeMillis > 0) { "timeMillis 必须为正：$timeMillis（时间戳需由调用方显式给定以保证可复现）" }
-        pages.forEach { requireValidEntryName(it.name) }
+        validateEntryNames(pages.asSequence().map { it.name })
 
         val zip = ZipOutputStream(BufferedOutputStream(out, STREAM_BUFFER_BYTES))
         // 全部 STORED:与参考脚本一致(见文件头)。STORED 不允许流式写入,
@@ -139,7 +140,7 @@ object CbzWriter {
     ) {
         require(timeMillis > 0) { "timeMillis 必须为正：$timeMillis（时间戳需由调用方显式给定以保证可复现）" }
         require(singlePassLimitBytes >= 0) { "singlePassLimitBytes 不能为负：$singlePassLimitBytes" }
-        pages.forEach { requireValidEntryName(it.fileName) }
+        validateEntryNames(pages.asSequence().map { it.fileName })
 
         val zip = ZipOutputStream(BufferedOutputStream(out, STREAM_BUFFER_BYTES))
         zip.setLevel(0)
@@ -241,9 +242,23 @@ object CbzWriter {
     /** ZIP 本地头 / 中央目录的条目名长度字段是 16 位。 */
     private const val MAX_ENTRY_NAME_BYTES = 0xFFFF
 
+    private fun validateEntryNames(names: Sequence<String>) {
+        val seen = HashSet<String>()
+        seen += COMIC_INFO_ENTRY
+        for (name in names) {
+            requireValidEntryName(name)
+            if (!seen.add(name)) {
+                throw ZipException("duplicate entry: $name")
+            }
+        }
+    }
+
     private fun requireValidEntryName(name: String) {
         require(name.isNotEmpty()) { "条目名不能为空" }
         require(!name.endsWith("/")) { "条目名不能以 / 结尾（会被当成目录项）：$name" }
+        if (name.startsWith("/") || name.split('/').any { it == ".." }) {
+            throw ZipException("Invalid zip entry path: $name")
+        }
         val bytes = name.toByteArray(Charsets.UTF_8).size
         require(bytes <= MAX_ENTRY_NAME_BYTES) {
             "条目名 UTF-8 编码后不能超过 $MAX_ENTRY_NAME_BYTES 字节（实际 $bytes）"

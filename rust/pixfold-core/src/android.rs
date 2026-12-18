@@ -64,15 +64,16 @@ struct JavaWriter {
 }
 
 impl JavaWriter {
-    fn env(&self) -> JNIEnv<'static> {
+    fn env(&self) -> std::io::Result<JNIEnv<'static>> {
         // SAFETY: 见模块文档「为什么需要 raw JNIEnv 指针」—— 同一线程、同步执行。
-        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+        unsafe { JNIEnv::from_raw(self.env) }
+            .map_err(|err| std::io::Error::other(format!("JNIEnv 指针无效：{err}")))
     }
 }
 
 impl Write for JavaWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let mut env = self.env();
+        let mut env = self.env()?;
         // 先取出局部 JObject：`self.out` 与 `env` 同时借用 self 会冲突。
         let out = unsafe { JObject::from_raw(self.out.as_raw()) };
         let arr = env
@@ -102,7 +103,7 @@ impl Write for JavaWriter {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        let mut env = self.env();
+        let mut env = self.env()?;
         let out = unsafe { JObject::from_raw(self.out.as_raw()) };
         env.call_method(&out, "flush", "()V", &[])
             .map_err(|e| std::io::Error::other(format!("OutputStream.flush 失败：{e}")))?;
@@ -157,9 +158,10 @@ struct JavaReader {
 }
 
 impl JavaReader {
-    fn env(&self) -> JNIEnv<'static> {
+    fn env(&self) -> std::io::Result<JNIEnv<'static>> {
         // SAFETY: 同模块文档。
-        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+        unsafe { JNIEnv::from_raw(self.env) }
+            .map_err(|err| std::io::Error::other(format!("JNIEnv 指针无效：{err}")))
     }
 }
 
@@ -169,7 +171,7 @@ impl Read for JavaReader {
         if want == 0 {
             return Ok(0);
         }
-        let mut env = self.env();
+        let mut env = self.env()?;
         let input = self.input.as_obj();
 
         // 数组长度必须正好 `want`：不同调用方给的 buf 大小不同。
@@ -177,16 +179,26 @@ impl Read for JavaReader {
             let fresh = env
                 .new_byte_array(want as i32)
                 .map_err(|e| std::io::Error::other(format!("new_byte_array 失败：{e}")))?;
-            let global = env
-                .new_global_ref(&fresh)
-                .map_err(|e| std::io::Error::other(format!("new_global_ref 失败：{e}")))?;
+            let global = match acquire_global_ref(&mut env, &fresh) {
+                Ok(global) => global,
+                Err(err) => {
+                    let _ = env.delete_local_ref(fresh);
+                    return Err(std::io::Error::other(format!(
+                        "持有读缓冲区全局引用失败：{}",
+                        err.detail()
+                    )));
+                }
+            };
             // 转成 GlobalRef 之后，new_byte_array 的那个局部引用要删掉（同 write 的教训）：
             // 头部读取的 buf 尺寸在 4/2/30/64KiB 之间来回变，每次都要新建一块。
             let _ = env.delete_local_ref(fresh);
             self.buffer = Some(global);
             self.buffer_len = want;
         }
-        let arr_raw = self.buffer.as_ref().expect("刚赋值过").as_raw();
+        let Some(buffer) = self.buffer.as_ref() else {
+            return Err(std::io::Error::other("读缓冲区全局引用缺失"));
+        };
+        let arr_raw = buffer.as_raw();
         let arr = unsafe { JByteArray::from_raw(arr_raw) };
 
         let n = env
@@ -245,10 +257,12 @@ impl Drop for JavaReader {
         if pending.is_none() && (close_threw || close_jni_error.is_some()) {
             if let Some(slot) = &self.close_failure {
                 let failure = match close_exception.as_ref() {
-                    Some(ex) => match env.new_global_ref(ex) {
+                    Some(ex) => match acquire_global_ref(&mut env, ex) {
                         Ok(global) => Some(PageCloseFailure::Thrown(global)),
-                        Err(e) => Some(PageCloseFailure::Jni(format!(
-                            "页面流 close 引发异常，但无法持有全局引用：{e}"
+                        Err(GlobalRefError::Pending) => None,
+                        Err(err) => Some(PageCloseFailure::Jni(format!(
+                            "页面流 close 引发异常，但无法持有全局引用：{}",
+                            err.detail()
                         ))),
                     },
                     None => Some(PageCloseFailure::Jni(format!(
@@ -268,7 +282,10 @@ impl Drop for JavaReader {
             let _ = env.delete_local_ref(ex);
         }
         if let Some(pending) = pending {
-            let _ = env.throw(pending);
+            if matches!(env.exception_check(), Ok(false)) {
+                let _ = env.throw(&pending);
+            }
+            let _ = env.delete_local_ref(pending);
         }
     }
 }
@@ -317,6 +334,95 @@ fn raise(env: &mut JNIEnv, err: &CoreError) {
 fn throw_new(env: &mut JNIEnv, class: &str, msg: impl AsRef<str>) {
     if matches!(env.exception_check(), Ok(false)) {
         let _ = env.throw_new(class, msg.as_ref());
+    }
+}
+
+fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_string()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "非字符串 panic payload".to_string()
+    }
+}
+
+fn throw_panic(env: &mut JNIEnv, payload: Box<dyn std::any::Any + Send>) {
+    if matches!(env.exception_check(), Ok(false)) {
+        let message = format!("Rust panic: {}", panic_payload_message(payload.as_ref()));
+        let _ = env.throw_new("java/lang/IllegalStateException", message);
+    }
+}
+
+enum GlobalRefError {
+    Pending,
+    Null,
+    Jni(String),
+}
+
+impl GlobalRefError {
+    fn detail(&self) -> String {
+        match self {
+            Self::Pending => "JVM 上已有 pending exception".to_string(),
+            Self::Null => "JNI 返回了空全局引用".to_string(),
+            Self::Jni(message) => message.clone(),
+        }
+    }
+}
+
+/// `jni 0.21` 的 `new_global_ref` 是 unchecked JNI：OOM 时可能返回包装 null 的
+/// `Ok(GlobalRef)`，同时 JVM 上留着 pending exception。这里把三种失败形态统一收口，
+/// 调用方不得在失败后继续做 JNI 调用。
+fn acquire_global_ref<'local, 'other, O>(
+    env: &mut JNIEnv<'local>,
+    obj: O,
+) -> std::result::Result<GlobalRef, GlobalRefError>
+where
+    O: AsRef<JObject<'other>>,
+{
+    let global = match env.new_global_ref(obj) {
+        Ok(global) => global,
+        Err(err) => {
+            if matches!(env.exception_check(), Ok(true)) {
+                return Err(GlobalRefError::Pending);
+            }
+            return Err(GlobalRefError::Jni(err.to_string()));
+        }
+    };
+    let is_null = global.as_obj().is_null();
+    let has_pending = matches!(env.exception_check(), Ok(true));
+    if is_null || has_pending {
+        drop(global);
+        return Err(if has_pending {
+            GlobalRefError::Pending
+        } else {
+            GlobalRefError::Null
+        });
+    }
+    Ok(global)
+}
+
+/// 入口级全局引用：失败时保留已有 Java 异常；没有 pending exception 时补抛
+/// `IllegalStateException`，返回 `None` 让 JNI 入口直接返回 `-1`。
+fn require_global_ref<'local, 'other, O>(
+    env: &mut JNIEnv<'local>,
+    obj: O,
+    what: &str,
+) -> Option<GlobalRef>
+where
+    O: AsRef<JObject<'other>>,
+{
+    match acquire_global_ref(env, obj) {
+        Ok(global) => Some(global),
+        Err(GlobalRefError::Pending) => None,
+        Err(err) => {
+            throw_new(
+                env,
+                "java/lang/IllegalStateException",
+                format!("{what}：{}", err.detail()),
+            );
+            None
+        }
     }
 }
 
@@ -430,6 +536,43 @@ fn collect_pages(
 /// JNI 不做类型检查 —— 错位不会报错，只会读到垃圾然后崩溃。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeCbz(
+    env: JNIEnv,
+    _class: JClass,
+    out: JObject,
+    comic_info_xml: JString,
+    item_ids: JObjectArray,
+    file_names: JObjectArray,
+    source: JObject,
+    time_millis: jlong,
+    utc_offset_seconds: jint,
+    progress: JObject,
+) -> jint {
+    let raw_env = env.get_native_interface();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        write_cbz_impl(
+            env,
+            _class,
+            out,
+            comic_info_xml,
+            item_ids,
+            file_names,
+            source,
+            time_millis,
+            utc_offset_seconds,
+            progress,
+        )
+    })) {
+        Ok(result) => result,
+        Err(payload) => {
+            if let Ok(mut env) = unsafe { JNIEnv::from_raw(raw_env) } {
+                throw_panic(&mut env, payload);
+            }
+            -1
+        }
+    }
+}
+
+fn write_cbz_impl(
     mut env: JNIEnv,
     _class: JClass,
     out: JObject,
@@ -460,28 +603,15 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
 
     let env_ptr = env.get_native_interface();
 
-    let Ok(out_ref) = env.new_global_ref(&out) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有输出流引用",
-        );
+    let Some(out_ref) = require_global_ref(&mut env, &out, "无法持有输出流引用") else {
         return -1;
     };
-    let Ok(source_ref) = env.new_global_ref(&source) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有页来源引用",
-        );
+    let Some(source_ref) = require_global_ref(&mut env, &source, "无法持有页来源引用")
+    else {
         return -1;
     };
-    let Ok(progress_ref) = env.new_global_ref(&progress) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有进度回调引用",
-        );
+    let Some(progress_ref) = require_global_ref(&mut env, &progress, "无法持有进度回调引用")
+    else {
         return -1;
     };
 
@@ -496,23 +626,48 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_writeC
 
     let mut opener = |item_id: &str| -> Option<Box<dyn Read + '_>> {
         let mut env = unsafe { JNIEnv::from_raw(env_ptr) }.ok()?;
-        let key = env.new_string(item_id).ok()?;
-        let stream = env
+        let key = match env.new_string(item_id) {
+            Ok(key) => key,
+            Err(_) => return None,
+        };
+        let stream = match env
             .call_method(
                 source_ref.as_obj(),
                 "openFor",
                 SIG_OPEN_FOR,
                 &[JValue::Object(&key)],
             )
-            .ok()?
-            .l()
-            .ok()?;
+            .and_then(|value| value.l())
+        {
+            Ok(stream) => stream,
+            Err(_) => {
+                let _ = env.delete_local_ref(key);
+                return None;
+            }
+        };
         if stream.is_null() {
             let _ = env.delete_local_ref(key);
             return None;
         }
         // 这里必须**把 `GlobalRef` 存进 `JavaReader`**，不能只存裸指针 —— 见该结构体的文档。
-        let global = env.new_global_ref(&stream).ok()?;
+        let global = match acquire_global_ref(&mut env, &stream) {
+            Ok(global) => global,
+            Err(GlobalRefError::Pending) => {
+                let _ = env.delete_local_ref(stream);
+                let _ = env.delete_local_ref(key);
+                return None;
+            }
+            Err(err) => {
+                let _ = env.delete_local_ref(stream);
+                let _ = env.delete_local_ref(key);
+                throw_new(
+                    &mut env,
+                    "java/lang/IllegalStateException",
+                    format!("无法持有页流引用：{}", err.detail()),
+                );
+                return None;
+            }
+        };
         let _ = env.delete_local_ref(stream);
         let _ = env.delete_local_ref(key);
         Some(Box::new(JavaReader {
@@ -599,18 +754,20 @@ const SIG_SLOT_DISCARD: &str = "()V";
 struct JavaSpillSlot {
     env: *mut RawEnv,
     slot: GlobalRef,
+    discarded: bool,
 }
 
 impl JavaSpillSlot {
-    fn env(&self) -> JNIEnv<'static> {
+    fn env(&self) -> crate::Result<JNIEnv<'static>> {
         // SAFETY: 同模块文档 —— 同一线程、同步执行。
-        unsafe { JNIEnv::from_raw(self.env) }.expect("JNIEnv 指针必须有效")
+        unsafe { JNIEnv::from_raw(self.env) }
+            .map_err(|err| CoreError::Io(format!("JNIEnv 指针无效：{err}")))
     }
 }
 
 impl crate::spill::SpillSlot for JavaSpillSlot {
     fn write(&mut self, bytes: &[u8]) -> crate::Result<()> {
-        let mut env = self.env();
+        let mut env = self.env()?;
         let slot = self.slot.as_obj();
         let arr = env
             .new_byte_array(bytes.len() as i32)
@@ -625,7 +782,7 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
     }
 
     fn finish_write(&mut self) -> crate::Result<()> {
-        let mut env = self.env();
+        let mut env = self.env()?;
         let slot = self.slot.as_obj();
         env.call_method(slot, "finishWrite", SIG_SLOT_FINISH, &[])
             .map_err(|e| CoreError::Io(format!("SpillSlot.finishWrite 失败：{e}")))?;
@@ -636,7 +793,7 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
         if buf.is_empty() {
             return Ok(0);
         }
-        let mut env = self.env();
+        let mut env = self.env()?;
         let slot = self.slot.as_obj();
         let arr = env
             .new_byte_array(buf.len() as i32)
@@ -668,6 +825,10 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
     }
 
     fn discard(&mut self) {
+        if self.discarded {
+            return;
+        }
+        self.discarded = true;
         // 失败路径上被调用：先暂存原始异常，清理后原样恢复，既不能漏删临时文件，
         // 也不能让清理抛出的新异常盖掉原始错误。
         if let Ok(mut env) = unsafe { JNIEnv::from_raw(self.env) } {
@@ -686,6 +847,13 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
                 let _ = env.throw(pending);
             }
         }
+    }
+}
+
+impl Drop for JavaSpillSlot {
+    fn drop(&mut self) {
+        // 正常路径已经显式 discard；panic/unwind 或异常提前返回时由这里兜底。
+        crate::spill::SpillSlot::discard(self);
     }
 }
 
@@ -711,12 +879,24 @@ impl crate::spill::SpillStore for JavaSpillStore {
         if created.is_null() {
             return None;
         }
-        let global = env.new_global_ref(&created).ok()?;
+        let global = acquire_global_ref(&mut env, &created);
         let _ = env.delete_local_ref(created);
-        Some(Box::new(JavaSpillSlot {
-            env: self.env,
-            slot: global,
-        }))
+        match global {
+            Ok(global) => Some(Box::new(JavaSpillSlot {
+                env: self.env,
+                slot: global,
+                discarded: false,
+            })),
+            Err(GlobalRefError::Pending) => None,
+            Err(err) => {
+                throw_new(
+                    &mut env,
+                    "java/lang/IllegalStateException",
+                    format!("无法持有 spill 槽位引用：{}", err.detail()),
+                );
+                None
+            }
+        }
     }
 }
 
@@ -728,6 +908,45 @@ impl crate::spill::SpillStore for JavaSpillStore {
 /// 超限条目会**报错**而不是退化成爆内存。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewriteCbz(
+    env: JNIEnv,
+    _class: JClass,
+    input: JObject,
+    out: JObject,
+    comic_info_xml: JString,
+    time_millis: jlong,
+    utc_offset_seconds: jint,
+    inline_limit: jlong,
+    spill_store: JObject,
+    on_entry_written: JObject,
+    should_stop: JObject,
+) -> jint {
+    let raw_env = env.get_native_interface();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        rewrite_cbz_impl(
+            env,
+            _class,
+            input,
+            out,
+            comic_info_xml,
+            time_millis,
+            utc_offset_seconds,
+            inline_limit,
+            spill_store,
+            on_entry_written,
+            should_stop,
+        )
+    })) {
+        Ok(result) => result,
+        Err(payload) => {
+            if let Ok(mut env) = unsafe { JNIEnv::from_raw(raw_env) } {
+                throw_panic(&mut env, payload);
+            }
+            -1
+        }
+    }
+}
+
+fn rewrite_cbz_impl(
     mut env: JNIEnv,
     _class: JClass,
     input: JObject,
@@ -764,34 +983,30 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
 
     let env_ptr = env.get_native_interface();
 
-    let Ok(input_ref) = env.new_global_ref(&input) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有输入流引用",
-        );
+    let Some(input_ref) = require_global_ref(&mut env, &input, "无法持有输入流引用")
+    else {
         return -1;
     };
-    let Ok(out_ref) = env.new_global_ref(&out) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有输出流引用",
-        );
+    let Some(out_ref) = require_global_ref(&mut env, &out, "无法持有输出流引用") else {
         return -1;
     };
-    let Ok(progress_ref) = env.new_global_ref(&on_entry_written) else {
-        throw_new(
-            &mut env,
-            "java/lang/IllegalStateException",
-            "无法持有进度回调引用",
-        );
+    let Some(progress_ref) =
+        require_global_ref(&mut env, &on_entry_written, "无法持有进度回调引用")
+    else {
         return -1;
     };
-    let stop_ref = env.new_global_ref(&should_stop).ok();
-    let spill_ref = match env.new_global_ref(&spill_store) {
-        Ok(r) if !spill_store.is_null() => Some(r),
-        _ => None,
+    let Some(stop_ref) = require_global_ref(&mut env, &should_stop, "无法持有停止回调引用")
+    else {
+        return -1;
+    };
+    let spill_ref = if spill_store.is_null() {
+        None
+    } else {
+        let Some(spill_ref) = require_global_ref(&mut env, &spill_store, "无法持有 spill 仓库引用")
+        else {
+            return -1;
+        };
+        Some(spill_ref)
     };
 
     let out_raw = unsafe { JObject::from_raw(out_ref.as_obj().as_raw()) };
@@ -842,12 +1057,9 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
             .map_err(|e| CoreError::Io(format!("onEntryWritten 失败：{e}")))
         },
         || {
-            let Some(stop) = stop_ref.as_ref() else {
-                return Ok(false);
-            };
             let mut env = unsafe { JNIEnv::from_raw(env_ptr) }
                 .map_err(|e| CoreError::Io(format!("停止信号 JNIEnv 无效：{e}")))?;
-            env.call_method(stop.as_obj(), "shouldStop", "()Z", &[])
+            env.call_method(stop_ref.as_obj(), "shouldStop", "()Z", &[])
                 .and_then(|v| v.z())
                 .map_err(|e| CoreError::Io(format!("shouldStop 失败：{e}")))
         },
@@ -862,5 +1074,38 @@ pub extern "system" fn Java_com_cyanix_pixfold_nativebridge_PixFoldNative_rewrit
             raise(&mut env, &e);
             -1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panic_payload_message_handles_str_and_string_payloads() {
+        let static_payload: Box<dyn std::any::Any + Send> = Box::new("boom");
+        assert_eq!(
+            panic_payload_message(static_payload.as_ref()),
+            "boom".to_string()
+        );
+
+        let owned_payload: Box<dyn std::any::Any + Send> = Box::new("boom".to_string());
+        assert_eq!(
+            panic_payload_message(owned_payload.as_ref()),
+            "boom".to_string()
+        );
+
+        let other_payload: Box<dyn std::any::Any + Send> = Box::new(7u32);
+        assert_eq!(
+            panic_payload_message(other_payload.as_ref()),
+            "非字符串 panic payload".to_string()
+        );
+    }
+
+    #[test]
+    fn catch_unwind_captures_a_panic_payload_for_java_conversion() {
+        let payload = std::panic::catch_unwind(|| panic!("injected panic"))
+            .expect_err("panic 应被 catch_unwind 捕获");
+        assert_eq!(panic_payload_message(payload.as_ref()), "injected panic");
     }
 }

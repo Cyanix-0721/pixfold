@@ -264,6 +264,7 @@ pub struct ZipWriter<W: Write> {
     central: Vec<CentralRecord>,
     names: HashSet<String>,
     open: Option<OpenEntry>,
+    poisoned: bool,
 }
 
 /// 正在写的那个条目。
@@ -279,14 +280,25 @@ struct OpenEntry {
 
 /// 校验条目名并返回其 UTF-8 字节长度（供 16 位长度字段使用）。
 pub(crate) fn validate_entry_name(name: &str) -> Result<u16> {
-    if name.is_empty() {
-        return Err(CoreError::EmptyEntryName);
-    }
+    validate_entry_path(name)?;
     if name.ends_with('/') {
         return Err(CoreError::DirectoryEntryName(name.to_string()));
     }
     let bytes = name.len();
     u16::try_from(bytes).map_err(|_| CoreError::EntryNameTooLong { bytes })
+}
+
+/// 校验条目路径：拒绝空名、绝对路径与 `..` 分量。
+///
+/// 转写器与写入器共用这一份规则，避免写出的包被自己的转写器拒绝。
+pub(crate) fn validate_entry_path(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(CoreError::EmptyEntryName);
+    }
+    if name.starts_with('/') || name.split('/').any(|part| part == "..") {
+        return Err(CoreError::UnsafeEntryPath(name.to_string()));
+    }
+    Ok(())
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -300,6 +312,7 @@ impl<W: Write> ZipWriter<W> {
             central: Vec::new(),
             names: HashSet::new(),
             open: None,
+            poisoned: false,
         }
     }
 
@@ -310,6 +323,7 @@ impl<W: Write> ZipWriter<W> {
 
     /// 开始一个条目：写出本地文件头。重复的条目名会被拒绝（与 JDK `ZipOutputStream` 一致）。
     pub fn begin_entry(&mut self, name: &str, entry: StoredEntry, time: EntryTime) -> Result<()> {
+        self.ensure_usable()?;
         if self.open.is_some() {
             return Err(CoreError::Io(
                 "上一个条目还没结束就开始了新条目".to_string(),
@@ -364,6 +378,7 @@ impl<W: Write> ZipWriter<W> {
 
     /// 写条目数据。
     pub fn write_data(&mut self, bytes: &[u8]) -> Result<()> {
+        self.ensure_usable()?;
         let open = self
             .open
             .as_mut()
@@ -375,11 +390,13 @@ impl<W: Write> ZipWriter<W> {
 
     /// 结束条目：校验大小与 CRC，登记到中央目录。
     pub fn end_entry(&mut self) -> Result<()> {
+        self.ensure_usable()?;
         let open = self
             .open
             .take()
             .ok_or_else(|| CoreError::Io("没有正在写的条目".to_string()))?;
         if open.written != open.entry.size {
+            self.poisoned = true;
             return Err(CoreError::Io(format!(
                 "条目 {} 声明 {} 字节但实际写了 {} 字节",
                 String::from_utf8_lossy(&open.name),
@@ -389,6 +406,7 @@ impl<W: Write> ZipWriter<W> {
         }
         let actual_crc = open.crc.finish();
         if actual_crc != open.entry.crc {
+            self.poisoned = true;
             return Err(CoreError::Io(format!(
                 "条目 {} 的 CRC 不匹配：声明 0x{:08x}，实际 0x{:08x}",
                 String::from_utf8_lossy(&open.name),
@@ -410,6 +428,7 @@ impl<W: Write> ZipWriter<W> {
     ///
     /// 与 JDK 的 `finish() + flush()` 对应：写出结构、刷空缓冲，**不**关闭调用方的流。
     pub fn finish(mut self) -> Result<W> {
+        self.ensure_usable()?;
         if self.open.is_some() {
             return Err(CoreError::Io("还有条目没结束就调用了 finish".to_string()));
         }
@@ -519,8 +538,20 @@ impl<W: Write> ZipWriter<W> {
     }
 
     fn write_all(&mut self, bytes: &[u8]) -> Result<()> {
-        self.out.write_all(bytes)?;
+        if let Err(error) = self.out.write_all(bytes) {
+            self.poisoned = true;
+            return Err(error.into());
+        }
         self.offset += bytes.len() as u64;
+        Ok(())
+    }
+
+    fn ensure_usable(&self) -> Result<()> {
+        if self.poisoned {
+            return Err(CoreError::Io(
+                "ZipWriter 已失效：此前写入或条目校验失败，拒绝继续写出".to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -528,6 +559,14 @@ impl<W: Write> ZipWriter<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TempDirGuard(std::path::PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn dos_datetime_matches_jdk_for_a_known_instant() {
@@ -673,6 +712,7 @@ mod tests {
             }],
             names: HashSet::new(),
             open: None,
+            poisoned: false,
         }
         .finish()
         .unwrap();
@@ -734,6 +774,7 @@ mod tests {
             }],
             names: HashSet::new(),
             open: None,
+            poisoned: false,
         };
         let bytes = zip.finish().unwrap();
         assert_eq!(bytes[0..4], SIG_CENTRAL.to_le_bytes());
@@ -770,6 +811,7 @@ mod tests {
             }],
             names: HashSet::new(),
             open: None,
+            poisoned: false,
         };
         let bytes = zip.finish().unwrap();
         let eocd = bytes.len() - 22;
@@ -829,5 +871,191 @@ mod tests {
             "应报条目名超长，实际：{err}"
         );
         assert_eq!(zip.offset(), 0, "校验失败时不能写出本地头");
+    }
+
+    #[test]
+    fn zip_writer_poisoned_by_a_failed_end_entry_refuses_to_finish() {
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        let mut zip = ZipWriter::new(Vec::new());
+        zip.begin_entry(
+            "001.jpg",
+            StoredEntry {
+                size: 2,
+                crc: crc32(b"A"),
+            },
+            time,
+        )
+        .unwrap();
+        zip.write_data(b"A").unwrap();
+        assert!(zip.end_entry().is_err());
+
+        let err = zip.finish().unwrap_err();
+        assert!(
+            err.to_string().contains("失效"),
+            "end_entry 失败后必须毒化写入器，实际：{err}"
+        );
+    }
+
+    #[test]
+    fn zip_writer_poisoned_by_a_failed_write_data_refuses_to_finish() {
+        use std::io::{self, Write};
+
+        #[derive(Debug, Default)]
+        struct FailOnSecondWrite {
+            calls: usize,
+            bytes: Vec<u8>,
+        }
+
+        impl Write for FailOnSecondWrite {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.calls += 1;
+                if self.calls == 1 {
+                    self.bytes.extend_from_slice(buf);
+                    Ok(buf.len())
+                } else {
+                    Err(io::Error::other("写失败"))
+                }
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        let mut sink = FailOnSecondWrite::default();
+        let mut zip = ZipWriter::new(&mut sink);
+        zip.begin_entry("001.jpg", StoredEntry::of(b"A"), time)
+            .unwrap();
+        assert!(zip.write_data(b"A").is_err());
+        let err = zip.finish().unwrap_err();
+        assert!(
+            err.to_string().contains("失效"),
+            "write_data 失败后必须毒化写入器，实际：{err}"
+        );
+        assert!(
+            !sink
+                .bytes
+                .windows(4)
+                .any(|w| w == SIG_CENTRAL.to_le_bytes()),
+            "写数据失败后不能继续写出中央目录"
+        );
+    }
+
+    #[test]
+    fn an_offset_only_zip64_archive_can_be_read_by_jdk_and_python() {
+        use std::fs::{self, OpenOptions};
+        use std::io::{Seek, SeekFrom};
+        use std::process::Command;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/tmp")
+            .join(format!(
+                "pixfold-zip64-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir_all(&dir).unwrap();
+        let _cleanup = TempDirGuard(dir.clone());
+        let zip_path = dir.join("offset-only.zip");
+        let java_path = dir.join("ReadZip64.java");
+
+        OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&zip_path)
+            .unwrap();
+        #[cfg(windows)]
+        {
+            let status = Command::new("fsutil")
+                .args(["sparse", "setflag"])
+                .arg(&zip_path)
+                .status()
+                .expect("fsutil 应可执行");
+            assert!(status.success(), "fsutil sparse setflag 失败");
+        }
+
+        let offset = 0x1_0000_0000u64;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&zip_path)
+            .unwrap();
+        file.set_len(offset).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+
+        let mut zip = ZipWriter::new(file);
+        zip.offset = offset;
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 28_800,
+        };
+        zip.begin_entry("001.jpg", StoredEntry::of(b"A"), time)
+            .unwrap();
+        zip.write_data(b"A").unwrap();
+        zip.end_entry().unwrap();
+        drop(zip.finish().unwrap());
+
+        fs::write(
+            &java_path,
+            r#"
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+public class ReadZip64 {
+    public static void main(String[] args) throws Exception {
+        try (ZipFile zip = new ZipFile(args[0])) {
+            ZipEntry entry = zip.getEntry("001.jpg");
+            if (entry == null) throw new AssertionError("missing entry");
+            byte[] data = zip.getInputStream(entry).readAllBytes();
+            if (data.length != 1 || data[0] != 'A') {
+                throw new AssertionError("bad payload");
+            }
+        }
+    }
+}
+"#,
+        )
+        .unwrap();
+        let java = Command::new("java")
+            .arg(&java_path)
+            .arg(&zip_path)
+            .output()
+            .expect("java 应可执行");
+        assert!(
+            java.status.success(),
+            "JDK ZipFile 回读失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&java.stdout),
+            String::from_utf8_lossy(&java.stderr)
+        );
+
+        let uv_cache = dir.join("uv-cache");
+        let python = Command::new("uv")
+            .args([
+                "run",
+                "--no-project",
+                "python",
+                "-c",
+                "import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    assert z.read('001.jpg') == b'A'\n",
+            ])
+            .env("UV_CACHE_DIR", &uv_cache)
+            .arg(&zip_path)
+            .output()
+            .expect("uv 应可执行");
+        assert!(
+            python.status.success(),
+            "Python zipfile 回读失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&python.stdout),
+            String::from_utf8_lossy(&python.stderr)
+        );
     }
 }
