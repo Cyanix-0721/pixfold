@@ -150,37 +150,49 @@ where
     on_entry_written(written, 0)?;
 
     let mut io_buffer = vec![0u8; IO_BUFFER_BYTES];
-    let mut local_entries = 0usize;
+    let mut local_records: Vec<LocalEntryRecord> = Vec::new();
 
     loop {
         if should_stop()? {
             return Err(CoreError::Cancelled);
         }
-        let Some(header) = source.next_local_header(local_entries)? else {
+        let Some(header) = source.next_local_header(&local_records)? else {
             break;
         };
-        local_entries += 1;
 
-        // 目录项（以 / 结尾）整条丢弃：阅读器会把它们当目录，且重写后没有意义。
-        if header.is_directory {
-            source.skip_data(&header, &mut io_buffer)?;
+        // 目录项（以 / 结尾）与旧 ComicInfo 整条丢弃：
+        // 前者阅读器会当目录，后者会让产出包出现两个同名元数据条目。
+        let dropped = header.is_directory || is_comic_info_entry(&header.name);
+        let facts = if dropped {
+            source.skip_data(&header, &mut io_buffer)?
+        } else {
+            copy_entry(
+                &mut source,
+                &header,
+                &mut zip,
+                options,
+                spill,
+                &mut io_buffer,
+            )?
+        };
+
+        let (crc, compressed_size, uncompressed_size) = if header.flags & 0x0008 != 0 {
+            // bit 3：本地头里的 crc/size 是占位值，中央目录记录的是数据描述符里的真实值。
+            (facts.crc, facts.compressed_size, facts.uncompressed_size)
+        } else {
+            (header.crc, header.compressed_size, header.uncompressed_size)
+        };
+        local_records.push(LocalEntryRecord {
+            offset: header.offset,
+            name: header.name,
+            crc,
+            compressed_size,
+            uncompressed_size,
+        });
+
+        if dropped {
             continue;
         }
-        // 旧的元数据条目整条丢弃：产出包里只能有一个 ComicInfo，
-        // 否则阅读器取哪个不确定（ZIP 对重名无定义行为）。
-        if is_comic_info_entry(&header.name) {
-            source.skip_data(&header, &mut io_buffer)?;
-            continue;
-        }
-
-        copy_entry(
-            &mut source,
-            &header,
-            &mut zip,
-            options,
-            spill,
-            &mut io_buffer,
-        )?;
         written += 1;
         on_entry_written(written, 0)?;
     }
@@ -232,6 +244,7 @@ fn validate_input_entry_name(name: &str) -> Result<()> {
 /// 一个解析出来的本地文件头。
 #[derive(Debug, Clone)]
 struct LocalHeader {
+    offset: u64,
     name: String,
     method: u16,
     flags: u16,
@@ -239,6 +252,58 @@ struct LocalHeader {
     compressed_size: u64,
     uncompressed_size: u64,
     is_directory: bool,
+}
+
+/// 一个条目的真实数据事实（用于带数据描述符时与中央目录对账）。
+#[derive(Debug, Clone, Copy)]
+struct EntryFacts {
+    crc: u32,
+    compressed_size: u64,
+    uncompressed_size: u64,
+}
+
+/// 已顺序读过的本地条目摘要。
+///
+/// 中央目录在文件末尾，只有保留这些字段才能逐项对账；只留元数据，不缓存条目内容。
+#[derive(Debug, Clone)]
+struct LocalEntryRecord {
+    offset: u64,
+    name: String,
+    crc: u32,
+    compressed_size: u64,
+    uncompressed_size: u64,
+}
+
+/// 中央目录项中需要与本地头对账的字段。
+#[derive(Debug, Clone, Copy)]
+struct CentralEntryFields {
+    crc: u32,
+    compressed_size: u64,
+    uncompressed_size: u64,
+    local_offset: u64,
+    disk_start: u32,
+}
+
+/// EOCD 中需要校验分卷与中央目录边界的字段。
+#[derive(Debug, Clone, Copy)]
+struct EocdFields {
+    disk: u16,
+    cd_start_disk: u16,
+    entries_on_disk: u16,
+    total_entries: u16,
+    cd_size: u32,
+    cd_offset: u32,
+}
+
+/// Zip64 EOCD 记录中的实际计数字段。
+#[derive(Debug, Clone, Copy)]
+struct Zip64EocdFields {
+    disk: u32,
+    cd_start_disk: u32,
+    entries_on_disk: u64,
+    total_entries: u64,
+    cd_size: u64,
+    cd_offset: u64,
 }
 
 /// 带 4 字节回看的读取器。
@@ -249,6 +314,7 @@ struct BufReader<R: Read> {
     inner: R,
     buf: Vec<u8>,
     pos: usize,
+    offset: u64,
 }
 
 impl<R: Read> BufReader<R> {
@@ -257,7 +323,12 @@ impl<R: Read> BufReader<R> {
             inner,
             buf: Vec::new(),
             pos: 0,
+            offset: 0,
         }
+    }
+
+    fn position(&self) -> u64 {
+        self.offset
     }
 
     /// 取前 22 个字节（不足则取到 EOF），**不**消费。
@@ -286,6 +357,7 @@ impl<R: Read> BufReader<R> {
                 let n = (self.buf.len() - self.pos).min(buf.len() - filled);
                 buf[filled..filled + n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
                 self.pos += n;
+                self.offset += n as u64;
                 filled += n;
                 continue;
             }
@@ -297,6 +369,7 @@ impl<R: Read> BufReader<R> {
                     Err(CoreError::Io("输入在条目头中间结束".to_string()))
                 };
             }
+            self.offset += n as u64;
             filled += n;
         }
         Ok(true)
@@ -313,6 +386,7 @@ impl<R: Read> BufReader<R> {
                 let n = (self.buf.len() - self.pos).min(buf.len() - filled);
                 buf[filled..filled + n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
                 self.pos += n;
+                self.offset += n as u64;
                 filled += n;
                 continue;
             }
@@ -320,6 +394,7 @@ impl<R: Read> BufReader<R> {
             if n == 0 {
                 return Err(CoreError::Io(format!("输入在{what}中提前结束")));
             }
+            self.offset += n as u64;
             filled += n;
         }
         Ok(())
@@ -360,7 +435,11 @@ impl<R: Read> BufReader<R> {
     }
 
     /// 读下一个本地文件头；到中央目录 / EOCD 时返回 `None`。
-    fn next_local_header(&mut self, local_entries: usize) -> Result<Option<LocalHeader>> {
+    fn next_local_header(
+        &mut self,
+        local_records: &[LocalEntryRecord],
+    ) -> Result<Option<LocalHeader>> {
+        let offset = self.position();
         let mut sig_bytes = [0u8; 4];
         if !self.read_exact_or_eof(&mut sig_bytes)? {
             return Err(CoreError::Io(
@@ -369,7 +448,7 @@ impl<R: Read> BufReader<R> {
         }
         let sig = u32::from_le_bytes(sig_bytes);
         if sig == SIG_CENTRAL || sig == SIG_EOCD || sig == SIG_ZIP64_EOCD {
-            self.finish_archive(sig, local_entries as u64)?;
+            self.finish_archive(sig, offset, local_records)?;
             return Ok(None);
         }
         if sig == SIG_SPANNED {
@@ -430,6 +509,7 @@ impl<R: Read> BufReader<R> {
         };
 
         Ok(Some(LocalHeader {
+            offset,
             name,
             method,
             flags: if has_descriptor {
@@ -444,24 +524,52 @@ impl<R: Read> BufReader<R> {
         }))
     }
 
-    /// 严格读完中央目录与 EOCD，并与已读到的本地条目数对账。
-    fn finish_archive(&mut self, first_sig: u32, local_entries: u64) -> Result<()> {
+    /// 严格读完中央目录与 EOCD，并与已读到的本地条目逐项对账。
+    fn finish_archive(
+        &mut self,
+        first_sig: u32,
+        first_sig_offset: u64,
+        local_records: &[LocalEntryRecord],
+    ) -> Result<()> {
         let mut central_entries = 0u64;
+        let mut central_start = if first_sig == SIG_CENTRAL {
+            Some(first_sig_offset)
+        } else {
+            None
+        };
+        let mut matched = vec![false; local_records.len()];
         let mut sig = first_sig;
+        let mut sig_offset = first_sig_offset;
         loop {
             match sig {
                 SIG_CENTRAL => {
+                    if central_start.is_none() {
+                        central_start = Some(sig_offset);
+                    }
                     let mut rest = [0u8; ZIP_CENTRAL_DIRECTORY_MIN_BYTES - 4];
                     self.read_exact_required_named(&mut rest, "中央目录项")?;
-                    let name_len = u64::from(u16::from_le_bytes([rest[24], rest[25]]));
-                    let extra_len = u64::from(u16::from_le_bytes([rest[26], rest[27]]));
+                    let name_len = usize::from(u16::from_le_bytes([rest[24], rest[25]]));
+                    let extra_len = usize::from(u16::from_le_bytes([rest[26], rest[27]]));
                     let comment_len = u64::from(u16::from_le_bytes([rest[28], rest[29]]));
-                    self.skip_exact(name_len + extra_len + comment_len, "中央目录项")?;
+                    let mut name_bytes = vec![0u8; name_len];
+                    if name_len > 0 {
+                        self.read_exact_required_named(&mut name_bytes, "中央目录条目名")?;
+                    }
+                    let mut extra = vec![0u8; extra_len];
+                    if extra_len > 0 {
+                        self.read_exact_required_named(&mut extra, "中央目录 extra")?;
+                    }
+                    self.skip_exact(comment_len, "中央目录条目 comment")?;
+                    let fields = parse_central_entry_fields(&rest, &extra)?;
+                    validate_central_entry(local_records, &mut matched, &name_bytes, fields)?;
                     central_entries += 1;
+                    sig_offset = self.position();
                     sig = self.read_u32_named("中央目录结束记录或 EOCD")?;
                 }
                 SIG_ZIP64_EOCD => {
-                    let zip64_total_entries = self.read_zip64_eocd_after_signature()?;
+                    let central_end = sig_offset;
+                    let zip64_offset = sig_offset;
+                    let zip64 = self.read_zip64_eocd_after_signature()?;
                     let locator_sig = self.read_u32_named("Zip64 EOCD locator")?;
                     if locator_sig != SIG_ZIP64_LOCATOR {
                         return Err(CoreError::Io(format!(
@@ -470,34 +578,47 @@ impl<R: Read> BufReader<R> {
                     }
                     let mut locator = [0u8; 16];
                     self.read_exact_required_named(&mut locator, "Zip64 EOCD locator")?;
+                    let locator_disk = u32_at(&locator, 0);
+                    let locator_record_offset = u64_at(&locator, 4);
+                    let total_disks = u32_at(&locator, 12);
+                    if locator_disk != 0 || total_disks != 1 {
+                        return Err(CoreError::Io(format!(
+                            "Zip64 locator 指示多卷 ZIP（disk={locator_disk}, total_disks={total_disks}），不支持转写"
+                        )));
+                    }
+                    if locator_record_offset != zip64_offset {
+                        return Err(CoreError::Io(format!(
+                            "Zip64 locator 记录的 EOCD 偏移（{locator_record_offset}）与实际位置（{zip64_offset}）不一致"
+                        )));
+                    }
                     let eocd_sig = self.read_u32_named("EOCD")?;
                     if eocd_sig != SIG_EOCD {
                         return Err(CoreError::Io(format!(
                             "Zip64 locator 后缺少 EOCD：0x{eocd_sig:08x}"
                         )));
                     }
-                    let eocd_total_entries = self.read_eocd_after_signature()?;
-                    if eocd_total_entries != u16::MAX
-                        && u64::from(eocd_total_entries) != zip64_total_entries
-                    {
-                        return Err(CoreError::Io(format!(
-                            "EOCD 条目数（{eocd_total_entries}）与 Zip64 EOCD 条目数（{zip64_total_entries}）不一致"
-                        )));
-                    }
+                    let eocd = self.read_eocd_after_signature()?;
+                    let cd_start = central_start.unwrap_or(central_end);
+                    self.validate_eocd_and_zip64(&eocd, &zip64, cd_start, central_end)?;
                     self.validate_archive_counts(
-                        local_entries,
+                        local_records.len() as u64,
                         central_entries,
-                        zip64_total_entries,
+                        zip64.total_entries,
                     )?;
+                    self.validate_all_central_matched(&matched)?;
                     return Ok(());
                 }
                 SIG_EOCD => {
-                    let total_entries = self.read_eocd_after_signature()?;
+                    let central_end = sig_offset;
+                    let eocd = self.read_eocd_after_signature()?;
+                    let cd_start = central_start.unwrap_or(central_end);
+                    self.validate_eocd(&eocd, cd_start, central_end)?;
                     self.validate_archive_counts(
-                        local_entries,
+                        local_records.len() as u64,
                         central_entries,
-                        u64::from(total_entries),
+                        u64::from(eocd.total_entries),
                     )?;
+                    self.validate_all_central_matched(&matched)?;
                     return Ok(());
                 }
                 SIG_SPANNED => {
@@ -514,10 +635,17 @@ impl<R: Read> BufReader<R> {
         }
     }
 
-    fn read_eocd_after_signature(&mut self) -> Result<u16> {
+    fn read_eocd_after_signature(&mut self) -> Result<EocdFields> {
         let mut rest = [0u8; ZIP_EOCD_MIN_BYTES - 4];
         self.read_exact_required_named(&mut rest, "EOCD")?;
-        let total_entries = u16::from_le_bytes([rest[6], rest[7]]);
+        let eocd = EocdFields {
+            disk: u16_at(&rest, 0),
+            cd_start_disk: u16_at(&rest, 2),
+            entries_on_disk: u16_at(&rest, 4),
+            total_entries: u16_at(&rest, 6),
+            cd_size: u32_at(&rest, 8),
+            cd_offset: u32_at(&rest, 12),
+        };
         let comment_len = u64::from(u16::from_le_bytes([rest[16], rest[17]]));
         self.skip_exact(comment_len, "EOCD 注释")?;
         let mut trailing = [0u8; 1];
@@ -526,10 +654,10 @@ impl<R: Read> BufReader<R> {
                 "EOCD 后存在多余字节，拒绝尾随垃圾或拼接的 ZIP".to_string(),
             ));
         }
-        Ok(total_entries)
+        Ok(eocd)
     }
 
-    fn read_zip64_eocd_after_signature(&mut self) -> Result<u64> {
+    fn read_zip64_eocd_after_signature(&mut self) -> Result<Zip64EocdFields> {
         let record_size = self.read_u64()?;
         if record_size < ZIP64_EOCD_MIN_BYTES {
             return Err(CoreError::Io(format!(
@@ -538,13 +666,133 @@ impl<R: Read> BufReader<R> {
         }
         let mut core = [0u8; ZIP64_EOCD_MIN_BYTES as usize];
         self.read_exact_required_named(&mut core, "Zip64 EOCD")?;
-        let total_entries = u64::from_le_bytes(
-            core[20..28]
-                .try_into()
-                .map_err(|_| CoreError::Io("Zip64 EOCD 固定字段长度异常".to_string()))?,
-        );
+        let zip64 = Zip64EocdFields {
+            disk: u32_at(&core, 4),
+            cd_start_disk: u32_at(&core, 8),
+            entries_on_disk: u64_at(&core, 12),
+            total_entries: u64_at(&core, 20),
+            cd_size: u64_at(&core, 28),
+            cd_offset: u64_at(&core, 36),
+        };
         self.skip_exact(record_size - ZIP64_EOCD_MIN_BYTES, "Zip64 EOCD 扩展字段")?;
-        Ok(total_entries)
+        Ok(zip64)
+    }
+
+    fn validate_eocd(&self, eocd: &EocdFields, cd_start: u64, cd_end: u64) -> Result<()> {
+        self.validate_disk_fields(
+            "EOCD",
+            u32::from(eocd.disk),
+            u32::from(eocd.cd_start_disk),
+            u64::from(eocd.entries_on_disk),
+            u64::from(eocd.total_entries),
+        )?;
+        self.validate_central_bounds(
+            "EOCD",
+            cd_start,
+            cd_end,
+            u64::from(eocd.cd_offset),
+            u64::from(eocd.cd_size),
+        )
+    }
+
+    fn validate_eocd_and_zip64(
+        &self,
+        eocd: &EocdFields,
+        zip64: &Zip64EocdFields,
+        cd_start: u64,
+        cd_end: u64,
+    ) -> Result<()> {
+        self.validate_disk_fields(
+            "EOCD",
+            u32::from(eocd.disk),
+            u32::from(eocd.cd_start_disk),
+            u64::from(eocd.entries_on_disk),
+            u64::from(eocd.total_entries),
+        )?;
+        self.validate_disk_fields(
+            "Zip64 EOCD",
+            zip64.disk,
+            zip64.cd_start_disk,
+            zip64.entries_on_disk,
+            zip64.total_entries,
+        )?;
+        if eocd.total_entries != u16::MAX && u64::from(eocd.total_entries) != zip64.total_entries {
+            return Err(CoreError::Io(format!(
+                "EOCD 条目数（{}）与 Zip64 EOCD 条目数（{}）不一致",
+                eocd.total_entries, zip64.total_entries
+            )));
+        }
+        if eocd.cd_size != u32::MAX && u64::from(eocd.cd_size) != zip64.cd_size {
+            return Err(CoreError::Io(format!(
+                "EOCD 中央目录大小（{}）与 Zip64 EOCD（{}）不一致",
+                eocd.cd_size, zip64.cd_size
+            )));
+        }
+        if eocd.cd_offset != u32::MAX && u64::from(eocd.cd_offset) != zip64.cd_offset {
+            return Err(CoreError::Io(format!(
+                "EOCD 中央目录偏移（{}）与 Zip64 EOCD（{}）不一致",
+                eocd.cd_offset, zip64.cd_offset
+            )));
+        }
+        self.validate_central_bounds(
+            "Zip64 EOCD",
+            cd_start,
+            cd_end,
+            zip64.cd_offset,
+            zip64.cd_size,
+        )
+    }
+
+    fn validate_disk_fields(
+        &self,
+        label: &str,
+        disk: u32,
+        cd_start_disk: u32,
+        entries_on_disk: u64,
+        total_entries: u64,
+    ) -> Result<()> {
+        if disk != 0 || cd_start_disk != 0 {
+            return Err(CoreError::Io(format!(
+                "{label} 指示多卷 ZIP（disk={disk}, cd_start_disk={cd_start_disk}），不支持转写"
+            )));
+        }
+        if entries_on_disk != total_entries {
+            return Err(CoreError::Io(format!(
+                "{label} 本卷条目数（{entries_on_disk}）与总条目数（{total_entries}）不一致"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_central_bounds(
+        &self,
+        label: &str,
+        cd_start: u64,
+        cd_end: u64,
+        declared_offset: u64,
+        declared_size: u64,
+    ) -> Result<()> {
+        let actual_size = cd_end
+            .checked_sub(cd_start)
+            .ok_or_else(|| CoreError::Io(format!("{label} 记录的位置早于中央目录起点")))?;
+        if declared_offset != cd_start {
+            return Err(CoreError::Io(format!(
+                "{label} 声明的中央目录偏移（{declared_offset}）与实际位置（{cd_start}）不一致"
+            )));
+        }
+        if declared_size != actual_size {
+            return Err(CoreError::Io(format!(
+                "{label} 声明的中央目录大小（{declared_size}）与实际大小（{actual_size}）不一致"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_all_central_matched(&self, matched: &[bool]) -> Result<()> {
+        if matched.iter().any(|matched| !matched) {
+            return Err(CoreError::Io("中央目录未覆盖全部本地条目".to_string()));
+        }
+        Ok(())
     }
 
     fn validate_archive_counts(
@@ -570,7 +818,7 @@ impl<R: Read> BufReader<R> {
     ///
     /// 即使要丢弃，也必须像 JDK `ZipInputStream.closeEntry()` 一样读完并校验
     /// CRC / 大小 / 压缩方式，不能把损坏输入静默放过。
-    fn skip_data(&mut self, header: &LocalHeader, buffer: &mut [u8]) -> Result<()> {
+    fn skip_data(&mut self, header: &LocalHeader, buffer: &mut [u8]) -> Result<EntryFacts> {
         if header.flags & 0x0008 != 0 {
             // 数据描述符（bit 3）：头里的 size/crc 是 0，真实大小在数据之后。
             // 2026-12-16 真机：第三方 CBZ（Java ZipOutputStream 写的）**每个条目**都带
@@ -601,7 +849,11 @@ impl<R: Read> BufReader<R> {
                         size,
                         compressed_size,
                     )?;
-                    return Ok(());
+                    return Ok(EntryFacts {
+                        crc: actual_crc,
+                        compressed_size,
+                        uncompressed_size: size,
+                    });
                 }
                 0 => {
                     // STORED 带描述符：没有长度只能扫描描述符签名，有误判风险 ⇒ 仍拒绝。
@@ -640,7 +892,11 @@ impl<R: Read> BufReader<R> {
                         header.name, header.crc, actual_crc
                     )));
                 }
-                Ok(())
+                Ok(EntryFacts {
+                    crc: actual_crc,
+                    compressed_size: header.uncompressed_size,
+                    uncompressed_size: header.uncompressed_size,
+                })
             }
             8 => {
                 let mut crc = Crc32::new();
@@ -656,7 +912,8 @@ impl<R: Read> BufReader<R> {
                 }
                 let compressed_size = decoder.total_in();
                 drop(decoder);
-                if header.crc != crc.finish()
+                let actual_crc = crc.finish();
+                if header.crc != actual_crc
                     || header.uncompressed_size != size
                     || header.compressed_size != compressed_size
                 {
@@ -665,7 +922,11 @@ impl<R: Read> BufReader<R> {
                         header.name
                     )));
                 }
-                Ok(())
+                Ok(EntryFacts {
+                    crc: actual_crc,
+                    compressed_size,
+                    uncompressed_size: size,
+                })
             }
             _ => Err(CoreError::UnsupportedCompression {
                 method: header.method,
@@ -734,6 +995,167 @@ fn read_local_zip64_sizes(
     None
 }
 
+fn u16_at(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn u32_at(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
+fn u64_at(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+        bytes[offset + 4],
+        bytes[offset + 5],
+        bytes[offset + 6],
+        bytes[offset + 7],
+    ])
+}
+
+fn find_extra_field(extra: &[u8], wanted: u16) -> Option<&[u8]> {
+    let mut offset = 0usize;
+    while offset + 4 <= extra.len() {
+        let id = u16_at(extra, offset);
+        let len = usize::from(u16_at(extra, offset + 2));
+        let start = offset + 4;
+        let end = start.checked_add(len)?;
+        if end > extra.len() {
+            return None;
+        }
+        if id == wanted {
+            return Some(&extra[start..end]);
+        }
+        offset = end;
+    }
+    None
+}
+
+fn take_u64_le(data: &[u8], pos: &mut usize, what: &str) -> Result<u64> {
+    let end = pos
+        .checked_add(8)
+        .ok_or_else(|| CoreError::Io(format!("中央目录项 Zip64 extra 缺少{what}")))?;
+    if end > data.len() {
+        return Err(CoreError::Io(format!("中央目录项 Zip64 extra 缺少{what}")));
+    }
+    let value = u64_at(data, *pos);
+    *pos = end;
+    Ok(value)
+}
+
+fn take_u32_le(data: &[u8], pos: &mut usize, what: &str) -> Result<u32> {
+    let end = pos
+        .checked_add(4)
+        .ok_or_else(|| CoreError::Io(format!("中央目录项 Zip64 extra 缺少{what}")))?;
+    if end > data.len() {
+        return Err(CoreError::Io(format!("中央目录项 Zip64 extra 缺少{what}")));
+    }
+    let value = u32_at(data, *pos);
+    *pos = end;
+    Ok(value)
+}
+
+fn parse_central_entry_fields(rest: &[u8], extra: &[u8]) -> Result<CentralEntryFields> {
+    let crc = u32_at(rest, 12);
+    let compressed_size32 = u32_at(rest, 16);
+    let uncompressed_size32 = u32_at(rest, 20);
+    let disk_start16 = u16_at(rest, 30);
+    let local_offset32 = u32_at(rest, 38);
+
+    let mut compressed_size = u64::from(compressed_size32);
+    let mut uncompressed_size = u64::from(uncompressed_size32);
+    let mut local_offset = u64::from(local_offset32);
+    let mut disk_start = u32::from(disk_start16);
+
+    if uncompressed_size32 == u32::MAX
+        || compressed_size32 == u32::MAX
+        || local_offset32 == u32::MAX
+        || disk_start16 == u16::MAX
+    {
+        let data = find_extra_field(extra, ZIP64_EXTRA_ID).ok_or_else(|| {
+            CoreError::Io(
+                "中央目录项使用了 Zip64 字段，但 extra 缺少有效的 0x0001 字段".to_string(),
+            )
+        })?;
+        let mut pos = 0usize;
+        if uncompressed_size32 == u32::MAX {
+            uncompressed_size = take_u64_le(data, &mut pos, "未压缩大小")?;
+        }
+        if compressed_size32 == u32::MAX {
+            compressed_size = take_u64_le(data, &mut pos, "压缩大小")?;
+        }
+        if local_offset32 == u32::MAX {
+            local_offset = take_u64_le(data, &mut pos, "本地头偏移")?;
+        }
+        if disk_start16 == u16::MAX {
+            disk_start = take_u32_le(data, &mut pos, "分卷号")?;
+        }
+    }
+
+    Ok(CentralEntryFields {
+        crc,
+        compressed_size,
+        uncompressed_size,
+        local_offset,
+        disk_start,
+    })
+}
+
+fn validate_central_entry(
+    local_records: &[LocalEntryRecord],
+    matched: &mut [bool],
+    name_bytes: &[u8],
+    fields: CentralEntryFields,
+) -> Result<()> {
+    let central_name = String::from_utf8_lossy(name_bytes);
+    if fields.disk_start != 0 {
+        return Err(CoreError::Io(format!(
+            "中央目录条目 {central_name} 的分卷号非零（{}）",
+            fields.disk_start
+        )));
+    }
+    let Ok(index) =
+        local_records.binary_search_by_key(&fields.local_offset, |record| record.offset)
+    else {
+        return Err(CoreError::Io(format!(
+            "中央目录条目 {central_name} 的本地头偏移（{}）找不到对应本地条目",
+            fields.local_offset
+        )));
+    };
+    if matched[index] {
+        return Err(CoreError::Io(format!(
+            "中央目录重复引用了本地头偏移 {}",
+            fields.local_offset
+        )));
+    }
+    let local = &local_records[index];
+    if name_bytes != local.name.as_bytes() {
+        return Err(CoreError::Io(format!(
+            "中央目录条目名（{central_name}）与本地头（{}）不一致",
+            local.name
+        )));
+    }
+    if fields.crc != local.crc
+        || fields.compressed_size != local.compressed_size
+        || fields.uncompressed_size != local.uncompressed_size
+    {
+        return Err(CoreError::Io(format!(
+            "中央目录条目 {} 的 CRC 或大小与本地头不一致",
+            local.name
+        )));
+    }
+    matched[index] = true;
+    Ok(())
+}
+
 /// 搬运一个条目：STORED 且大小已知时直通流式透传，否则按需落 spill。
 fn copy_entry<W: Write, R: Read>(
     source: &mut BufReader<R>,
@@ -742,7 +1164,7 @@ fn copy_entry<W: Write, R: Read>(
     options: &RewriteOptions,
     spill: Option<&dyn SpillStore>,
     buffer: &mut [u8],
-) -> Result<()> {
+) -> Result<EntryFacts> {
     if header.method == 0 && header.flags & 0x0008 != 0 {
         return Err(CoreError::Io(format!(
             "STORED 条目 {} 带数据描述符，无法确定安全的数据边界",
@@ -772,7 +1194,11 @@ fn copy_entry<W: Write, R: Read>(
             remaining -= want as u64;
         }
         zip.end_entry()?;
-        return Ok(());
+        return Ok(EntryFacts {
+            crc: header.crc,
+            compressed_size: header.uncompressed_size,
+            uncompressed_size: header.uncompressed_size,
+        });
     }
 
     // 大小未知（DEFLATED 的 ZipInputStream 给 -1）时，落盘是唯一安全选择 ——
@@ -800,7 +1226,7 @@ fn copy_entry<W: Write, R: Read>(
     let mut crc = Crc32::new();
     let mut size = 0u64;
 
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<EntryFacts> {
         let mut actual_compressed_size = None;
         if deflated {
             // `flate2::bufread::DeflateDecoder` 只 `consume` 它真正用掉的字节 —— 流结束后
@@ -845,7 +1271,7 @@ fn copy_entry<W: Write, R: Read>(
 
         // 带 bit 3 的条目在数据之后有一段数据描述符（可选签名 0x08074b50 + crc + csize + usize）。
         // 解析并核对内容，不把描述符里的值原样当成事实。
-        if header.flags & 0x0008 != 0 {
+        let (entry_crc, entry_compressed_size) = if header.flags & 0x0008 != 0 {
             let compressed_size = actual_compressed_size.ok_or_else(|| {
                 CoreError::Io(format!(
                     "条目 {} 带数据描述符但没有经过解压路径",
@@ -855,6 +1281,7 @@ fn copy_entry<W: Write, R: Read>(
             let actual_crc = crc.finish();
             let descriptor = read_data_descriptor(source, actual_crc, size, compressed_size)?;
             validate_descriptor(&header.name, descriptor, actual_crc, size, compressed_size)?;
+            (actual_crc, compressed_size)
         } else if deflated {
             let actual_compressed = actual_compressed_size.ok_or_else(|| {
                 CoreError::Io(format!(
@@ -871,13 +1298,16 @@ fn copy_entry<W: Write, R: Read>(
                     header.name
                 )));
             }
-        }
+            (crc.finish(), actual_compressed)
+        } else {
+            (crc.finish(), size)
+        };
 
         zip.begin_entry(
             &header.name,
             StoredEntry {
                 size,
-                crc: crc.finish(),
+                crc: entry_crc,
             },
             options.time,
         )?;
@@ -895,7 +1325,11 @@ fn copy_entry<W: Write, R: Read>(
             None => zip.write_data(&memory)?,
         }
         zip.end_entry()?;
-        Ok(())
+        Ok(EntryFacts {
+            crc: entry_crc,
+            compressed_size: entry_compressed_size,
+            uncompressed_size: size,
+        })
     })();
 
     // 失败路径也必须清掉临时资源 —— 清理者不能把原始错误盖掉，故忽略其结果。
@@ -1067,6 +1501,7 @@ impl<R: Read> std::io::BufRead for BufReader<R> {
 
     fn consume(&mut self, amt: usize) {
         self.pos += amt;
+        self.offset += amt as u64;
     }
 }
 
@@ -1077,9 +1512,12 @@ impl<R: Read> BufReader<R> {
             let n = (self.buf.len() - self.pos).min(buf.len());
             buf[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
             self.pos += n;
+            self.offset += n as u64;
             return Ok(n);
         }
-        Ok(self.inner.read(buf)?)
+        let n = self.inner.read(buf)?;
+        self.offset += n as u64;
+        Ok(n)
     }
 }
 
@@ -1227,7 +1665,7 @@ mod tests {
         let bytes = local_header_with_extra(77, 0xFFFF_FFFF, &extra);
         let mut source = BufReader::new(Cursor::new(bytes));
 
-        let header = source.next_local_header(0).unwrap().unwrap();
+        let header = source.next_local_header(&[]).unwrap().unwrap();
         assert_eq!(header.compressed_size, 77);
         assert_eq!(header.uncompressed_size, 0x1_0000_0000);
     }
@@ -1241,7 +1679,7 @@ mod tests {
         let bytes = local_header_with_extra(0xFFFF_FFFF, 77, &extra);
         let mut source = BufReader::new(Cursor::new(bytes));
 
-        let header = source.next_local_header(0).unwrap().unwrap();
+        let header = source.next_local_header(&[]).unwrap().unwrap();
         assert_eq!(header.compressed_size, 0x1_0000_0005);
         assert_eq!(header.uncompressed_size, 77);
     }

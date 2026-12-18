@@ -8,7 +8,7 @@
 //! 而它新增的成本（uniffi-bindgen 构建步骤、UDL/proc-macro 双份声明、版本对齐）
 //! 却是实打实的。
 //!
-//! 这里只有 3 个入口，手写 JNI 的胶水比接 UniFFI 更少，也更少一处会随工具链版本漂移的东西。
+//! 这里只有 2 个入口，手写 JNI 的胶水比接 UniFFI 更少，也更少一处会随工具链版本漂移的东西。
 //!
 //! # 为什么需要 raw `JNIEnv` 指针
 //!
@@ -844,7 +844,10 @@ impl crate::spill::SpillSlot for JavaSpillSlot {
                 let _ = env.exception_clear();
             }
             if let Some(pending) = pending {
-                let _ = env.throw(pending);
+                if matches!(env.exception_check(), Ok(false)) {
+                    let _ = env.throw(&pending);
+                }
+                let _ = env.delete_local_ref(pending);
             }
         }
     }

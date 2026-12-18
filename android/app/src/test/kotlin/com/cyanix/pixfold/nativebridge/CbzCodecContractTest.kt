@@ -276,7 +276,21 @@ class CbzCodecContractTest {
 
     @Test
     fun `writeStreaming rejects unsafe page paths before writing anything in both implementations`() {
-        for (unsafeName in listOf("/absolute.jpg", "../escape.jpg", "pages/../../escape.jpg")) {
+        for (unsafeName in listOf(
+            "/absolute.jpg",
+            "../escape.jpg",
+            "pages/../../escape.jpg",
+            "..\\escape.jpg",
+            "C:\\escape.jpg",
+            "C:escape.jpg",
+            "pages\\..\\escape.jpg",
+            "a/./b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            "a/.",
+            "a\\",
+            "\\\\server\\share\\escape.jpg",
+        )) {
             val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", unsafeName))
             for ((name, codec) in implementations) {
                 var opened = 0
@@ -572,49 +586,102 @@ class CbzCodecContractTest {
         return out.toByteArray()
     }
 
-    private fun archiveTail(
-        names: List<ByteArray>,
-        cdOffset: Int,
+    private data class CentralRecord(
+        val name: ByteArray,
+        val crc: Long,
+        val compressedSize: Long,
+        val uncompressedSize: Long,
+        val localOffset: Long,
+        val diskStart: Int = 0,
+        val extra: ByteArray = ByteArray(0),
+        val comment: ByteArray = ByteArray(0),
+    )
+
+    private data class LocalArtifact(
+        val name: String,
+        val local: ByteArray,
+        val crc: Long,
+        val compressedSize: Long,
+        val uncompressedSize: Long,
+    )
+
+    private fun storedRecord(
+        name: String,
+        payload: ByteArray,
+        localOffset: Long = 0,
+    ): CentralRecord {
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        return CentralRecord(
+            name = name.toByteArray(Charsets.UTF_8),
+            crc = crc,
+            compressedSize = payload.size.toLong(),
+            uncompressedSize = payload.size.toLong(),
+            localOffset = localOffset,
+        )
+    }
+
+    private fun centralEntry(record: CentralRecord): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeU32(out, 0x0201_4b50L)
+        writeU16(out, 20)
+        writeU16(out, 20)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, record.crc)
+        writeU32(out, record.compressedSize)
+        writeU32(out, record.uncompressedSize)
+        writeU16(out, record.name.size)
+        writeU16(out, record.extra.size)
+        writeU16(out, record.comment.size)
+        writeU16(out, record.diskStart)
+        writeU16(out, 0)
+        writeU32(out, 0)
+        writeU32(out, record.localOffset)
+        out.write(record.name)
+        out.write(record.extra)
+        out.write(record.comment)
+        return out.toByteArray()
+    }
+
+    private fun archiveWithCentral(
+        local: ByteArray,
+        records: List<CentralRecord>,
         comment: ByteArray = ByteArray(0),
     ): ByteArray {
         val central = ByteArrayOutputStream()
-        for (name in names) {
-            central.write(centralEntry(name))
+        for (record in records) {
+            central.write(centralEntry(record))
         }
-        return central.toByteArray() + eocd(names.size, central.size(), cdOffset, comment)
+        val centralBytes = central.toByteArray()
+        return local + centralBytes + eocd(records.size, centralBytes.size, local.size, comment)
     }
 
-    private fun zip64Tail(names: List<ByteArray>, cdOffset: Int): ByteArray {
+    private fun zip64TailWithRecords(
+        records: List<CentralRecord>,
+        cdOffset: Int,
+    ): ByteArray {
         val central = ByteArrayOutputStream()
-        for (name in names) {
-            central.write(centralEntry(name))
+        for (record in records) {
+            central.write(centralEntry(record))
         }
         val centralBytes = central.toByteArray()
         val out = ByteArrayOutputStream()
         out.write(centralBytes)
-        val zip64Offset = out.size()
+        val zip64Offset = cdOffset + centralBytes.size
         writeU32(out, 0x0606_4b50L)
-        out.write(
-            byteArrayOf(
-                44, 0, 0, 0, 0, 0, 0, 0,
-            ),
-        )
+        writeU64(out, 44)
         writeU16(out, 45)
         writeU16(out, 45)
         writeU32(out, 0)
         writeU32(out, 0)
-        writeU32(out, names.size.toLong())
-        writeU32(out, 0)
-        writeU32(out, names.size.toLong())
-        writeU32(out, 0)
-        writeU32(out, centralBytes.size.toLong())
-        writeU32(out, 0)
-        writeU32(out, cdOffset.toLong())
-        writeU32(out, 0)
+        writeU64(out, records.size.toLong())
+        writeU64(out, records.size.toLong())
+        writeU64(out, centralBytes.size.toLong())
+        writeU64(out, cdOffset.toLong())
         writeU32(out, 0x0706_4b50L)
         writeU32(out, 0)
-        writeU32(out, zip64Offset.toLong())
-        writeU32(out, 0)
+        writeU64(out, zip64Offset.toLong())
         writeU32(out, 1)
         writeU32(out, 0x0605_4b50L)
         writeU16(out, 0)
@@ -626,6 +693,39 @@ class CbzCodecContractTest {
         writeU16(out, 0)
         return out.toByteArray()
     }
+
+    private fun putU16(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xFF).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+    }
+
+    private fun putU32(bytes: ByteArray, offset: Int, value: Long) {
+        for (index in 0..3) {
+            bytes[offset + index] = ((value ushr (index * 8)) and 0xFF).toByte()
+        }
+    }
+
+    private fun putU64(bytes: ByteArray, offset: Int, value: Long) {
+        for (index in 0..7) {
+            bytes[offset + index] = ((value ushr (index * 8)) and 0xFF).toByte()
+        }
+    }
+
+    private fun archiveTail(
+        records: List<CentralRecord>,
+        cdOffset: Int,
+        comment: ByteArray = ByteArray(0),
+    ): ByteArray {
+        val central = ByteArrayOutputStream()
+        for (record in records) {
+            central.write(centralEntry(record))
+        }
+        val centralBytes = central.toByteArray()
+        return centralBytes + eocd(records.size, centralBytes.size, cdOffset, comment)
+    }
+
+    private fun zip64Tail(records: List<CentralRecord>, cdOffset: Int): ByteArray =
+        zip64TailWithRecords(records, cdOffset)
 
     private fun dataDescriptor(crc: Long, size: Int): ByteArray {
         val out = ByteArrayOutputStream()
@@ -661,7 +761,14 @@ class CbzCodecContractTest {
         out.write(nameBytes)
         out.write(payload)
         val localSize = out.size()
-        out.write(trailing ?: archiveTail(listOf(nameBytes), localSize))
+        val record = CentralRecord(
+            name = nameBytes,
+            crc = crc,
+            compressedSize = compressedSize.toLong(),
+            uncompressedSize = uncompressedSize.toLong(),
+            localOffset = 0,
+        )
+        out.write(trailing ?: archiveTail(listOf(record), localSize))
         return out.toByteArray()
     }
 
@@ -690,7 +797,14 @@ class CbzCodecContractTest {
         out.write(name)
         out.write(payload)
         val localSize = out.size()
-        out.write(archiveTail(listOf(name), localSize))
+        val record = CentralRecord(
+            name = name,
+            crc = crc,
+            compressedSize = compressedSize.toLong(),
+            uncompressedSize = uncompressedSize.toLong(),
+            localOffset = 0,
+        )
+        out.write(archiveTail(listOf(record), localSize))
         return out.toByteArray()
     }
 
@@ -717,7 +831,14 @@ class CbzCodecContractTest {
         writeU32(out, 0)
         out.write(payload)
         val localSize = out.size()
-        out.write(archiveTail(listOf(nameBytes), localSize))
+        val record = CentralRecord(
+            name = nameBytes,
+            crc = crc,
+            compressedSize = payload.size.toLong(),
+            uncompressedSize = payload.size.toLong(),
+            localOffset = 0,
+        )
+        out.write(archiveTail(listOf(record), localSize))
         return out.toByteArray()
     }
 
@@ -759,7 +880,15 @@ class CbzCodecContractTest {
         writeU32(out, payload.size.toLong())
         writeU32(out, 0)
         val localSize = out.size()
-        out.write(archiveTail(listOf(nameBytes), localSize))
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val record = CentralRecord(
+            name = nameBytes,
+            crc = crc,
+            compressedSize = compressed.size.toLong(),
+            uncompressedSize = payload.size.toLong(),
+            localOffset = 0,
+        )
+        out.write(archiveTail(listOf(record), localSize))
         return out.toByteArray()
     }
 
@@ -777,7 +906,7 @@ class CbzCodecContractTest {
         zip64Extra: Boolean,
         signedDescriptor: Boolean,
         zip64Descriptor: Boolean,
-    ): ByteArray {
+    ): LocalArtifact {
         val compressed = ByteArrayOutputStream().also { target ->
             DeflaterOutputStream(
                 target,
@@ -818,7 +947,13 @@ class CbzCodecContractTest {
             writeU32(out, compressed.size.toLong())
             writeU32(out, payload.size.toLong())
         }
-        return out.toByteArray()
+        return LocalArtifact(
+            name = name,
+            local = out.toByteArray(),
+            crc = java.util.zip.CRC32().apply { update(payload) }.value,
+            compressedSize = compressed.size.toLong(),
+            uncompressedSize = payload.size.toLong(),
+        )
     }
 
     private fun writeU64(out: ByteArrayOutputStream, value: Long) {
@@ -826,12 +961,22 @@ class CbzCodecContractTest {
         writeU32(out, (value ushr 32) and 0xFFFF_FFFFL)
     }
 
-    private fun archiveOf(vararg entries: Pair<String, ByteArray>): ByteArray {
+    private fun archiveOf(vararg entries: LocalArtifact): ByteArray {
         val out = ByteArrayOutputStream()
-        for ((_, local) in entries) out.write(local)
+        val records = mutableListOf<CentralRecord>()
+        for (entry in entries) {
+            val localOffset = out.size().toLong()
+            out.write(entry.local)
+            records += CentralRecord(
+                name = entry.name.toByteArray(Charsets.UTF_8),
+                crc = entry.crc,
+                compressedSize = entry.compressedSize,
+                uncompressedSize = entry.uncompressedSize,
+                localOffset = localOffset,
+            )
+        }
         val cdOffset = out.size()
-        val names = entries.map { it.first.toByteArray(Charsets.UTF_8) }
-        out.write(archiveTail(names, cdOffset))
+        out.write(archiveTail(records, cdOffset))
         return out.toByteArray()
     }
 
@@ -852,10 +997,10 @@ class CbzCodecContractTest {
         badCrc: Set<String> = emptySet(),
     ): ByteArray {
         val out = ByteArrayOutputStream()
-        val names = mutableListOf<ByteArray>()
+        val records = mutableListOf<CentralRecord>()
         for ((name, payload) in entries) {
             val nameBytes = name.toByteArray(Charsets.UTF_8)
-            names += nameBytes
+            val localOffset = out.size().toLong()
             val actualCrc = java.util.zip.CRC32().apply { update(payload) }.value
             val crc = if (name in badCrc) actualCrc xor 1L else actualCrc
             writeU32(out, 0x0403_4b50L)
@@ -870,9 +1015,16 @@ class CbzCodecContractTest {
             writeU16(out, 0)
             out.write(nameBytes)
             out.write(payload)
+            records += CentralRecord(
+                name = nameBytes,
+                crc = crc,
+                compressedSize = payload.size.toLong(),
+                uncompressedSize = payload.size.toLong(),
+                localOffset = localOffset,
+            )
         }
-        val localSize = out.size()
-        out.write(archiveTail(names, localSize))
+        val cdOffset = out.size()
+        out.write(archiveTail(records, cdOffset))
         return out.toByteArray()
     }
 
@@ -996,6 +1148,17 @@ class CbzCodecContractTest {
             it[20] = 4
             it[21] = 0
         } + byteArrayOf('o'.code.toByte(), 'k'.code.toByte())
+        val local = rawZipEntry("001.jpg", payload, trailing = ByteArray(0))
+        val withComment = local + archiveTail(
+            listOf(storedRecord("001.jpg", payload)),
+            local.size,
+            "ok".toByteArray(),
+        )
+        val commentEocdOffset = withComment.size - 22 - 2
+        val truncatedNonEmptyEocdComment = withComment.copyOfRange(0, commentEocdOffset + 22).also {
+            it[commentEocdOffset + 20] = 4
+            it[commentEocdOffset + 21] = 0
+        }
         val cases = listOf(
             "完整条目后直接 EOF" to rawZipEntry(
                 "001.jpg",
@@ -1033,6 +1196,7 @@ class CbzCodecContractTest {
                 trailing = truncatedCentralComment,
             ),
             "EOCD comment 截断" to truncatedEocdComment,
+            "非空包 EOCD comment 截断" to truncatedNonEmptyEocdComment,
         )
         for ((caseName, input) in cases) {
             for ((name, codec) in implementations) {
@@ -1067,18 +1231,155 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite rejects central directory metadata mismatches from both implementations`() {
+        val payload = "A".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val name = "001.jpg".toByteArray()
+        val local = rawZipEntry("001.jpg", payload, trailing = ByteArray(0))
+        val validRecord = CentralRecord(
+            name = name,
+            crc = crc,
+            compressedSize = 1,
+            uncompressedSize = 1,
+            localOffset = 0,
+        )
+        val valid = archiveWithCentral(local, listOf(validRecord))
+        val outputs = implementations.map { (_, codec) -> rewriteVia(codec, valid) }
+        assertContentEquals(outputs[0], outputs[1])
+
+        val cases = listOf(
+            "条目名不一致" to validRecord.copy(name = "002.jpg".toByteArray()),
+            "CRC 不一致" to validRecord.copy(crc = crc xor 1L),
+            "压缩大小不一致" to validRecord.copy(compressedSize = 2),
+            "未压缩大小不一致" to validRecord.copy(uncompressedSize = 2),
+            "本地头偏移不一致" to validRecord.copy(localOffset = 1),
+            "分卷号非零" to validRecord.copy(diskStart = 1),
+        )
+        for ((caseName, record) in cases) {
+            val input = archiveWithCentral(local, listOf(record))
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>("$label 应拒绝中央目录$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects central directory with more entries than local headers from both implementations`() {
+        val payload = "A".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val name = "001.jpg".toByteArray()
+        val local = rawZipEntry("001.jpg", payload, trailing = ByteArray(0))
+        val record = CentralRecord(name, crc, 1, 1, 0)
+        val duplicate = record.copy(name = "002.jpg".toByteArray(), localOffset = local.size.toLong())
+        val input = archiveWithCentral(local, listOf(record, duplicate))
+        for ((label, codec) in implementations) {
+            assertFailsWith<IOException>("$label 应拒绝中央目录条目数大于本地头") {
+                rewriteVia(codec, input)
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects inconsistent EOCD disk and central directory bounds from both implementations`() {
+        val payload = "A".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val name = "001.jpg".toByteArray()
+        val local = rawZipEntry("001.jpg", payload, trailing = ByteArray(0))
+        val record = CentralRecord(name, crc, 1, 1, 0)
+        val base = archiveWithCentral(local, listOf(record))
+        val eocd = base.size - 22
+        val cdSize = centralEntry(record).size
+        val cdOffset = local.size
+        val cases: List<Pair<String, (ByteArray) -> Unit>> = listOf(
+            "当前分卷号非零" to { bytes -> putU16(bytes, eocd + 4, 1) },
+            "中央目录起始分卷跨卷" to { bytes -> putU16(bytes, eocd + 6, 1) },
+            "本卷条目数与总条目数不一致" to { bytes -> putU16(bytes, eocd + 8, 2) },
+            "中央目录大小不一致" to { bytes -> putU32(bytes, eocd + 12, cdSize + 1L) },
+            "中央目录偏移不一致" to { bytes -> putU32(bytes, eocd + 16, cdOffset + 1L) },
+        )
+        for ((caseName, mutate) in cases) {
+            val input = base.copyOf()
+            mutate(input)
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>("$label 应拒绝$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects inconsistent Zip64 locator and end record fields from both implementations`() {
+        val payload = "A".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        val name = "001.jpg".toByteArray()
+        val local = rawZipEntry("001.jpg", payload, trailing = ByteArray(0))
+        val record = CentralRecord(name, crc, 1, 1, 0)
+        val base = local + zip64TailWithRecords(listOf(record), local.size)
+        val zip64Offset = base.size - (56 + 20 + 22)
+        val locatorOffset = zip64Offset + 56
+        val eocd = locatorOffset + 20
+        val cdSize = centralEntry(record).size.toLong()
+        val cdOffset = local.size.toLong()
+        val cases: List<Pair<String, (ByteArray) -> Unit>> = listOf(
+            "Zip64 EOCD 当前分卷号非零" to { b ->
+                putU32(b, zip64Offset + 16, 1)
+            },
+            "Zip64 EOCD 中央目录起始分卷跨卷" to { b ->
+                putU32(b, zip64Offset + 20, 1)
+            },
+            "Zip64 EOCD 本卷条目数与总条目数不一致" to { b ->
+                putU64(b, zip64Offset + 24, 2)
+            },
+            "Zip64 EOCD 中央目录大小不一致" to { b ->
+                putU64(b, zip64Offset + 40, cdSize + 1)
+            },
+            "Zip64 EOCD 中央目录偏移不一致" to { b ->
+                putU64(b, zip64Offset + 48, cdOffset + 1)
+            },
+            "locator 所在分卷非零" to { b ->
+                putU32(b, locatorOffset + 4, 1)
+            },
+            "locator 记录的 Zip64 EOCD 偏移不一致" to { b ->
+                putU64(b, locatorOffset + 8, zip64Offset.toLong() + 1)
+            },
+            "locator 总卷数不为 1" to { b ->
+                putU32(b, locatorOffset + 16, 2)
+            },
+            "EOCD 条目数与 Zip64 EOCD 不一致" to { b ->
+                putU16(b, eocd + 10, 2)
+            },
+            "EOCD 中央目录大小与 Zip64 EOCD 不一致" to { b ->
+                putU32(b, eocd + 12, 0)
+            },
+            "EOCD 中央目录偏移与 Zip64 EOCD 不一致" to { b ->
+                putU32(b, eocd + 16, 0)
+            },
+        )
+        for ((caseName, mutate) in cases) {
+            val input = base.copyOf()
+            mutate(input)
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>("$label 应拒绝$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `rewrite accepts complete archive comments and zip64 end records from both implementations`() {
         val comment = "comment".toByteArray()
+        val local = rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0))
+        val record = storedRecord("001.jpg", "A".toByteArray())
         val commentInputs = listOf(
             eocd(0, 0, 0, comment),
             rawZipEntry(
                 "001.jpg",
                 "A".toByteArray(),
-                trailing = archiveTail(
-                    listOf("001.jpg".toByteArray()),
-                    rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0)).size,
-                    comment,
-                ),
+                trailing = archiveTail(listOf(record), local.size, comment),
             ),
         )
         for (input in commentInputs) {
@@ -1086,8 +1387,7 @@ class CbzCodecContractTest {
             assertContentEquals(outputs[0], outputs[1])
         }
 
-        val local = rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0))
-        val zip64Input = local + zip64Tail(listOf("001.jpg".toByteArray()), local.size)
+        val zip64Input = local + zip64Tail(listOf(record), local.size)
         val outputs = implementations.map { (_, codec) -> rewriteVia(codec, zip64Input) }
         assertContentEquals(outputs[0], outputs[1])
     }
@@ -1096,14 +1396,12 @@ class CbzCodecContractTest {
     fun `rewrite rejects trailing bytes after EOCD and concatenated archives from both implementations`() {
         val complete = zipOf("001.jpg" to "A".toByteArray())
         val other = zipOf("002.jpg" to "B".toByteArray())
+        val local = rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0))
+        val record = storedRecord("001.jpg", "A".toByteArray())
         val comment = rawZipEntry(
             "001.jpg",
             "A".toByteArray(),
-            trailing = archiveTail(
-                listOf("001.jpg".toByteArray()),
-                rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0)).size,
-                "comment".toByteArray(),
-            ),
+            trailing = archiveTail(listOf(record), local.size, "comment".toByteArray()),
         )
         val cases = listOf(
             "尾随垃圾" to (complete + "GARBAGE!".toByteArray()),
@@ -1135,6 +1433,64 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite drains a dropped forced zip64 comic info entry from both implementations`() {
+        val payload = "<old/>".toByteArray()
+        for (signed in listOf(false, true)) {
+            val input = rawZip64DeflatedEntry("ComicInfo.xml", payload, signed)
+            val outputs = implementations.map { (_, codec) ->
+                rewriteVia(codec, input, spill = MemorySpillStore())
+            }
+            assertContentEquals(outputs[0], outputs[1], "signed=$signed 输出应逐字节一致")
+            assertEquals(listOf("ComicInfo.xml"), entryNames(outputs[0]))
+            assertTrue(
+                !outputs[0].containsSlice(payload),
+                "signed=$signed 旧 ComicInfo 内容不应残留",
+            )
+        }
+    }
+
+    @Test
+    fun `rewrite spills forced zip64 entries beyond the inline limit from both implementations`() {
+        val payload = ByteArray(8 * 1024 * 1024 + 1)
+        val input = rawZip64DeflatedEntry("001.jpg", payload, signedDescriptor = true)
+        val outputs = implementations.map { (name, codec) ->
+            val spill = CountingSpillStore()
+            val out = rewriteVia(codec, input, spill = spill)
+            assertEquals(1, spill.created, "$name 超过 inline limit 时必须创建 spill 槽位")
+            out
+        }
+        assertContentEquals(outputs[0], outputs[1], "大条目输出应逐字节一致")
+        assertEquals(listOf("ComicInfo.xml", "001.jpg"), entryNames(outputs[0]))
+        assertTrue(outputs[0].size > payload.size)
+    }
+
+    @Test
+    fun `rewrite rejects a truncated forced zip64 descriptor from both implementations`() {
+        val payload = "payload".toByteArray()
+        for (signed in listOf(false, true)) {
+            val original = rawDeflatedDescriptorEntry(
+                name = "001.jpg",
+                payload = payload,
+                version = 45,
+                zip64Extra = true,
+                signedDescriptor = signed,
+                zip64Descriptor = true,
+            )
+            val truncated = original.copy(
+                local = original.local.copyOf(original.local.size - 2),
+            )
+            val input = archiveOf(truncated)
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>(
+                    "$label 应拒绝 signed=$signed 的截断强制 Zip64 描述符",
+                ) {
+                    rewriteVia(codec, input, spill = MemorySpillStore())
+                }
+            }
+        }
+    }
+
+    @Test
     fun `rewrite accepts 32 and 64 bit data descriptors regardless of header hints from both implementations`() {
         val payload = "descriptor payload".toByteArray()
         val shapes = listOf(
@@ -1153,7 +1509,7 @@ class CbzCodecContractTest {
                     signedDescriptor = signed,
                     zip64Descriptor = shape.zip64Descriptor,
                 )
-                val input = archiveOf("001.jpg" to local)
+                val input = archiveOf(local)
                 val outputs = implementations.map { (_, codec) ->
                     rewriteVia(codec, input, spill = MemorySpillStore())
                 }
@@ -1183,12 +1539,12 @@ class CbzCodecContractTest {
                     signed -> 16
                     else -> 12
                 }
-                val crcOffset = original.size - descriptorLen + if (signed) 4 else 0
+                val crcOffset = original.local.size - descriptorLen + if (signed) 4 else 0
                 for (corruptCrc in listOf(false, true)) {
-                    val corrupted = original.copyOf()
+                    val corrupted = original.local.copyOf()
                     val offset = if (corruptCrc) crcOffset else corrupted.lastIndex
                     corrupted[offset] = (corrupted[offset].toInt() xor 1).toByte()
-                    val input = archiveOf("001.jpg" to corrupted)
+                    val input = archiveOf(original.copy(local = corrupted))
                     for ((label, codec) in implementations) {
                         assertFailsWith<IOException>(
                             "$label 应拒绝 signed=$signed zip64=$zip64Descriptor corruptCrc=$corruptCrc",
@@ -1225,7 +1581,14 @@ class CbzCodecContractTest {
                     secondPayload,
                     trailing = ByteArray(0),
                 )
-                val input = archiveOf("001.jpg" to firstLocal, "002.jpg" to secondLocal)
+                val second = LocalArtifact(
+                    name = "002.jpg",
+                    local = secondLocal,
+                    crc = java.util.zip.CRC32().apply { update(secondPayload) }.value,
+                    compressedSize = secondPayload.size.toLong(),
+                    uncompressedSize = secondPayload.size.toLong(),
+                )
+                val input = archiveOf(firstLocal, second)
                 val outputs = implementations.map { (_, codec) ->
                     rewriteVia(codec, input, spill = MemorySpillStore())
                 }
@@ -1248,6 +1611,16 @@ class CbzCodecContractTest {
             "../escape.jpg",
             "pages/../escape.jpg",
             "../ComicInfo.xml",
+            "..\\escape.jpg",
+            "C:\\escape.jpg",
+            "C:escape.jpg",
+            "pages\\..\\escape.jpg",
+            "a/./b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            "a/.",
+            "a\\",
+            "\\\\server\\share\\escape.jpg",
         )
         for (entryName in unsafeNames) {
             val src = rawZipEntry(entryName, "A".toByteArray())
@@ -1569,6 +1942,17 @@ class CbzCodecContractTest {
                 return n
             }
             override fun discard() { data = ByteArrayOutputStream(); readPos = 0; buf = ByteArray(0) }
+        }
+    }
+
+    private class CountingSpillStore : SpillStore {
+        var created = 0
+            private set
+        private val delegate = MemorySpillStore()
+
+        override fun create(): SpillSlot {
+            created += 1
+            return delegate.create()
         }
     }
 

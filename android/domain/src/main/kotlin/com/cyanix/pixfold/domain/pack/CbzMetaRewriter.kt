@@ -324,6 +324,14 @@ private const val SIG_ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR = 0x0706_4b50L
 private const val ZIP64_EOCD_MIN_BYTES = 44L
 private const val FLAG_DATA_DESCRIPTOR = 0x0008
 private const val ENCRYPTED_FLAGS = 0x0001 or 0x0040 or 0x2000
+private const val ZIP64_EXTRA_ID = 0x0001
+private const val MAX_U16 = 0xFFFF
+private const val MAX_U32 = 0xFFFF_FFFFL
+
+private fun u16At(bytes: ByteArray, offset: Int): Int {
+    return (bytes[offset].toInt() and 0xFF) or
+        ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+}
 
 private fun u32At(bytes: ByteArray, offset: Int): Long {
     return (bytes[offset].toLong() and 0xFF) or
@@ -350,7 +358,7 @@ private fun u64At(bytes: ByteArray, offset: Int): Long {
  */
 internal fun validateEntryHeader(flags: Int, method: Int, name: String) {
     require(name.isNotEmpty()) { "条目名不能为空" }
-    if (name.startsWith("/") || name.split('/').any { it == ".." }) {
+    if (isUnsafeZipEntryPath(name)) {
         throw ZipException("Invalid zip entry path: $name")
     }
     if ((flags and ENCRYPTED_FLAGS) != 0) {
@@ -360,6 +368,49 @@ internal fun validateEntryHeader(flags: Int, method: Int, name: String) {
         throw IOException("STORED 条目 $name 带数据描述符，无法确定安全的数据边界")
     }
 }
+
+private data class LocalHeaderInfo(
+    val flags: Int,
+    val crc: Long,
+    val compressedSize: Long,
+    val uncompressedSize: Long,
+    val nameBytes: ByteArray,
+    val usesZip64Descriptor: Boolean,
+)
+
+private data class LocalEntryRecord(
+    val offset: Long,
+    val nameBytes: ByteArray,
+    val crc: Long,
+    val compressedSize: Long,
+    val uncompressedSize: Long,
+)
+
+private data class CentralEntryFields(
+    val crc: Long,
+    val compressedSize: Long,
+    val uncompressedSize: Long,
+    val localOffset: Long,
+    val diskStart: Long,
+)
+
+private data class EocdFields(
+    val disk: Int,
+    val cdStartDisk: Int,
+    val entriesOnDisk: Int,
+    val totalEntries: Int,
+    val cdSize: Long,
+    val cdOffset: Long,
+)
+
+private data class Zip64EocdFields(
+    val disk: Long,
+    val cdStartDisk: Long,
+    val entriesOnDisk: Long,
+    val totalEntries: Long,
+    val cdSize: Long,
+    val cdOffset: Long,
+)
 
 /**
  * JDK 的 `ZipInputStream.readLOC()` 在本地文件头不足 30 字节时会吞掉 `EOFException`
@@ -371,16 +422,21 @@ internal class StrictZipInputStream(
     inflaterOverride: Inflater? = null,
 ) : ZipInputStream(input) {
     private val headerReads = HeaderReadRecorder()
-    private var localEntries = 0L
+    private val recordingInput: RecordingPushbackInputStream
+    private val localRecords = mutableListOf<LocalEntryRecord>()
     private var currentEntry: ZipEntry? = null
+    private var currentLocalHeader: LocalHeaderInfo? = null
+    private var currentEntryOffset = 0L
     private var currentEntryExpectsZip64Descriptor = false
     private var currentEntryFinished = false
     private val currentEntryCrc = CRC32()
     private var currentEntryBytesRead = 0L
+    private var currentEntryCompressedBytes = 0L
 
     init {
         val inner = `in` as PushbackInputStream
-        `in` = RecordingPushbackInputStream(inner, headerReads)
+        recordingInput = RecordingPushbackInputStream(inner, headerReads)
+        `in` = recordingInput
         if (inflaterOverride != null) {
             inf = inflaterOverride
         }
@@ -389,6 +445,7 @@ internal class StrictZipInputStream(
     fun nextEntryStrict(): ZipEntry? {
         // 先排空上一条目，避免条目数据读取混入本地头记录。
         closeEntry()
+        val entryOffset = recordingInput.position
         headerReads.begin()
         val entry = try {
             nextEntry
@@ -396,42 +453,88 @@ internal class StrictZipInputStream(
             headerReads.end()
         }
         if (entry == null) {
-            headerReads.verifyEnd(`in`, localEntries)
+            headerReads.verifyEnd(`in`, localRecords, entryOffset)
         } else {
+            val header = headerReads.parseLocalHeader()
+            validateEntryHeader(header.flags, entry.method, entry.name)
             currentEntry = entry
-            currentEntryExpectsZip64Descriptor = headerReads.usesZip64Descriptor()
+            currentLocalHeader = header
+            currentEntryOffset = entryOffset
+            currentEntryExpectsZip64Descriptor = header.usesZip64Descriptor
             currentEntryFinished = false
             currentEntryCrc.reset()
             currentEntryBytesRead = 0
-            localEntries++
-            validateEntryHeader(headerReads.localHeaderFlags(), entry.method, entry.name)
+            currentEntryCompressedBytes = 0
         }
         return entry
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
-        if (currentEntry != null && currentEntryExpectsZip64Descriptor) {
-            return readForcedZip64Entry(b, off, len)
+        val read = if (currentEntry != null && currentEntryExpectsZip64Descriptor) {
+            readForcedZip64Entry(b, off, len)
+        } else {
+            super.read(b, off, len)
         }
-        return super.read(b, off, len)
+        if (read > 0) {
+            currentEntryCrc.update(b, off, read)
+            currentEntryBytesRead += read
+        }
+        return read
     }
 
     override fun closeEntry() {
-        if (currentEntry == null) return
+        val entry = currentEntry ?: return
+        val header = currentLocalHeader ?: return
         try {
             if (currentEntryExpectsZip64Descriptor) {
                 val scratch = ByteArray(4096)
                 while (read(scratch, 0, scratch.size) != -1) {
                 }
+                currentEntryCompressedBytes = compressedByteCount(entry)
+                appendLocalRecord(header)
+            } else if ((header.flags and FLAG_DATA_DESCRIPTOR) != 0) {
+                val scratch = ByteArray(4096)
+                while (read(scratch, 0, scratch.size) != -1) {
+                }
+                currentEntryCompressedBytes = compressedByteCount(entry)
+                super.closeEntry()
+                appendLocalRecord(header)
             } else {
                 super.closeEntry()
+                appendLocalRecord(header)
             }
         } finally {
             currentEntry = null
+            currentLocalHeader = null
             currentEntryExpectsZip64Descriptor = false
             currentEntryFinished = false
             currentEntryCrc.reset()
             currentEntryBytesRead = 0
+            currentEntryCompressedBytes = 0
+        }
+    }
+
+    private fun compressedByteCount(entry: ZipEntry): Long =
+        if (entry.method == ZipEntry.DEFLATED) inf.bytesRead else currentEntryBytesRead
+
+    private fun appendLocalRecord(header: LocalHeaderInfo) {
+        val hasDescriptor = (header.flags and FLAG_DATA_DESCRIPTOR) != 0
+        localRecords += if (hasDescriptor) {
+            LocalEntryRecord(
+                offset = currentEntryOffset,
+                nameBytes = header.nameBytes,
+                crc = currentEntryCrc.value,
+                compressedSize = currentEntryCompressedBytes,
+                uncompressedSize = currentEntryBytesRead,
+            )
+        } else {
+            LocalEntryRecord(
+                offset = currentEntryOffset,
+                nameBytes = header.nameBytes,
+                crc = header.crc,
+                compressedSize = header.compressedSize,
+                uncompressedSize = header.uncompressedSize,
+            )
         }
     }
 
@@ -459,8 +562,6 @@ internal class StrictZipInputStream(
                 throw ZipException(error.message ?: "Invalid ZLIB data format")
             }
             if (read > 0) {
-                currentEntryCrc.update(b, off, read)
-                currentEntryBytesRead += read
                 return read
             }
             if (inf.finished()) {
@@ -561,16 +662,36 @@ private class RecordingPushbackInputStream(
     input: InputStream,
     private val recorder: HeaderReadRecorder,
 ) : PushbackInputStream(input, 512) {
+    var position: Long = 0L
+        private set
+
     override fun read(): Int {
         val value = super.read()
+        if (value >= 0) position++
         recorder.recordByte(value)
         return value
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         val count = super.read(b, off, len)
+        if (count > 0) position += count
         recorder.recordBytes(b, off, count)
         return count
+    }
+
+    override fun unread(b: Int) {
+        super.unread(b)
+        position--
+    }
+
+    override fun unread(b: ByteArray) {
+        super.unread(b, 0, b.size)
+        position -= b.size
+    }
+
+    override fun unread(b: ByteArray, off: Int, len: Int) {
+        super.unread(b, off, len)
+        position -= len
     }
 }
 
@@ -606,14 +727,7 @@ private class HeaderReadRecorder {
         localHeader.write(b, off, count)
     }
 
-    fun localHeaderFlags(): Int {
-        if (prefixLen < ZIP_LOCAL_HEADER_BYTES) {
-            throw IOException("ZIP 本地文件头截断：只读到 $prefixLen 字节")
-        }
-        return (prefix[6].toInt() and 0xFF) or ((prefix[7].toInt() and 0xFF) shl 8)
-    }
-
-    fun usesZip64Descriptor(): Boolean {
+    fun parseLocalHeader(): LocalHeaderInfo {
         val bytes = localHeader.toByteArray()
         if (bytes.size < ZIP_LOCAL_HEADER_BYTES) {
             throw IOException("ZIP 本地文件头截断：只读到 ${bytes.size} 字节")
@@ -621,8 +735,9 @@ private class HeaderReadRecorder {
         val version = u16At(bytes, 4)
         val flags = u16At(bytes, 6)
         val method = u16At(bytes, 8)
-        val compressedSize = u32At(bytes, 18)
-        val uncompressedSize = u32At(bytes, 22)
+        val crc = u32At(bytes, 14)
+        val compressedSize32 = u32At(bytes, 18)
+        val uncompressedSize32 = u32At(bytes, 22)
         val nameLen = u16At(bytes, 26)
         val extraLen = u16At(bytes, 28)
         val extraStart = ZIP_LOCAL_HEADER_BYTES + nameLen
@@ -630,59 +745,81 @@ private class HeaderReadRecorder {
         if (extraEnd > bytes.size) {
             throw IOException("ZIP 本地文件头 extra 截断")
         }
-        var offset = extraStart
-        var hasZip64Extra = false
-        while (offset + 4 <= extraEnd) {
-            val id = u16At(bytes, offset)
-            val len = u16At(bytes, offset + 2)
-            val end = offset + 4 + len
-            if (end > extraEnd) break
-            if (id == 0x0001) {
-                hasZip64Extra = true
-                break
-            }
-            offset = end
-        }
-        return (flags and FLAG_DATA_DESCRIPTOR) != 0 &&
+        val nameBytes = bytes.copyOfRange(ZIP_LOCAL_HEADER_BYTES, extraStart)
+        val extra = bytes.copyOfRange(extraStart, extraEnd)
+        val hasDescriptor = (flags and FLAG_DATA_DESCRIPTOR) != 0
+        val hasZip64Extra = findExtraField(extra, ZIP64_EXTRA_ID) != null
+        val usesZip64Descriptor = hasDescriptor &&
             method == ZipEntry.DEFLATED &&
-            (version >= 45 || hasZip64Extra || compressedSize == 0xFFFF_FFFFL || uncompressedSize == 0xFFFF_FFFFL)
+            (
+                version >= 45 ||
+                    hasZip64Extra ||
+                    compressedSize32 == MAX_U32 ||
+                    uncompressedSize32 == MAX_U32
+                )
+        val (compressedSize, uncompressedSize) = if (
+            !hasDescriptor && (compressedSize32 == MAX_U32 || uncompressedSize32 == MAX_U32)
+        ) {
+            val sizes = readLocalZip64Sizes(extra, compressedSize32, uncompressedSize32)
+                ?: throw IOException(
+                    "条目 ${String(nameBytes, Charsets.UTF_8)} 使用了 Zip64 扩展大小，但本地 extra 缺少有效的 Zip64 字段",
+                )
+            sizes.second to sizes.first
+        } else {
+            compressedSize32 to uncompressedSize32
+        }
+        return LocalHeaderInfo(
+            flags = flags,
+            crc = crc,
+            compressedSize = compressedSize,
+            uncompressedSize = uncompressedSize,
+            nameBytes = nameBytes,
+            usesZip64Descriptor = usesZip64Descriptor,
+        )
     }
 
-    fun verifyEnd(input: InputStream, localEntries: Long) {
+    fun verifyEnd(
+        input: InputStream,
+        localRecords: List<LocalEntryRecord>,
+        tailStart: Long,
+    ) {
         if (prefixLen == 0) {
             throw IOException("ZIP 在条目后直接结束，缺少中央目录与 EOCD")
         }
         if (prefixLen < 4) {
             throw IOException("ZIP 条目头截断：只读到 $prefixLen 字节")
         }
-        val reader = TailReader(prefix, prefixLen, input)
-        val signature = reader.readU32("ZIP 条目头截断")
-        when (signature) {
-            SIG_CENTRAL_DIRECTORY -> {
-                readCentralDirectory(reader, localEntries)
-            }
-            SIG_END_OF_CENTRAL_DIRECTORY -> {
-                val totalEntries = readEocd(reader)
-                validateArchiveCounts(localEntries, 0, totalEntries.toLong())
-            }
-            SIG_ZIP64_END_OF_CENTRAL_DIRECTORY -> {
-                readZip64Tail(reader, localEntries, 0)
-            }
-            SIG_LOCAL_FILE_HEADER -> throw IOException(
-                "ZIP 本地文件头截断：只读到 $prefixLen 字节",
-            )
-            else -> throw IOException(
-                "未知的 ZIP 条目签名：0x${signature.toUInt().toString(16).padStart(8, '0')}",
-            )
+        val reader = TailReader(prefix, prefixLen, input, tailStart)
+        val firstSignatureOffset = reader.currentPosition()
+        val firstSignature = reader.readU32("ZIP 条目头截断")
+        if (firstSignature == SIG_LOCAL_FILE_HEADER) {
+            throw IOException("ZIP 本地文件头截断：只读到 $prefixLen 字节")
         }
+        validateTail(reader, firstSignature, firstSignatureOffset, localRecords)
     }
 
-    private fun readCentralDirectory(reader: TailReader, localEntries: Long) {
+    private fun validateTail(
+        reader: TailReader,
+        firstSignature: Long,
+        firstSignatureOffset: Long,
+        localRecords: List<LocalEntryRecord>,
+    ) {
+        val matched = BooleanArray(localRecords.size)
+        val recordByOffset = HashMap<Long, Int>(localRecords.size)
+        for ((index, record) in localRecords.withIndex()) {
+            if (recordByOffset.put(record.offset, index) != null) {
+                throw IOException("ZIP 本地条目偏移重复：${record.offset}")
+            }
+        }
+
         var centralEntries = 0L
-        var signature = SIG_CENTRAL_DIRECTORY
+        var centralStart = if (firstSignature == SIG_CENTRAL_DIRECTORY) firstSignatureOffset else null
+        var signature = firstSignature
+        var signatureOffset = firstSignatureOffset
         while (true) {
             when (signature) {
                 SIG_CENTRAL_DIRECTORY -> {
+                    if (centralStart == null) centralStart = signatureOffset
                     val rest = reader.readBytes(
                         ZIP_CENTRAL_DIRECTORY_HEADER_BYTES - 4,
                         "ZIP 中央目录项截断",
@@ -690,22 +827,78 @@ private class HeaderReadRecorder {
                     val nameLen = u16At(rest, 24)
                     val extraLen = u16At(rest, 26)
                     val commentLen = u16At(rest, 28)
-                    reader.skipExact(
-                        nameLen.toLong() + extraLen.toLong() + commentLen.toLong(),
-                        "ZIP 中央目录项可变字段截断",
+                    val nameBytes = reader.readBytes(nameLen, "ZIP 中央目录条目名截断")
+                    val extra = reader.readBytes(extraLen, "ZIP 中央目录 extra 截断")
+                    reader.skipExact(commentLen.toLong(), "ZIP 中央目录 comment 截断")
+                    val fields = parseCentralEntryFields(rest, extra)
+                    validateCentralEntry(
+                        localRecords,
+                        matched,
+                        recordByOffset,
+                        nameBytes,
+                        fields,
                     )
                     centralEntries++
+                    signatureOffset = reader.currentPosition()
                     signature = reader.readU32("ZIP 中央目录结束记录或 EOCD 截断")
                 }
+
                 SIG_ZIP64_END_OF_CENTRAL_DIRECTORY -> {
-                    readZip64Tail(reader, localEntries, centralEntries)
+                    val centralEnd = signatureOffset
+                    val zip64Offset = signatureOffset
+                    val zip64 = readZip64Eocd(reader)
+                    val locatorSignature = reader.readU32("ZIP Zip64 EOCD locator 截断")
+                    if (locatorSignature != SIG_ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR) {
+                        throw IOException(
+                            "ZIP Zip64 EOCD 后缺少 locator：0x${locatorSignature.toString(16).padStart(8, '0')}",
+                        )
+                    }
+                    val locator = reader.readBytes(16, "ZIP Zip64 EOCD locator 截断")
+                    val locatorDisk = u32At(locator, 0)
+                    val locatorRecordOffset = u64At(locator, 4)
+                    val totalDisks = u32At(locator, 12)
+                    if (locatorDisk != 0L || totalDisks != 1L) {
+                        throw IOException(
+                            "ZIP Zip64 locator 指示多卷 ZIP（disk=$locatorDisk, total_disks=$totalDisks），不支持转写",
+                        )
+                    }
+                    if (locatorRecordOffset != zip64Offset) {
+                        throw IOException(
+                            "ZIP Zip64 locator 记录的 EOCD 偏移（$locatorRecordOffset）与实际位置（$zip64Offset）不一致",
+                        )
+                    }
+                    val eocdSignature = reader.readU32("ZIP EOCD 截断")
+                    if (eocdSignature != SIG_END_OF_CENTRAL_DIRECTORY) {
+                        throw IOException(
+                            "ZIP Zip64 locator 后缺少 EOCD：0x${eocdSignature.toString(16).padStart(8, '0')}",
+                        )
+                    }
+                    val eocd = readEocd(reader)
+                    val cdStart = centralStart ?: centralEnd
+                    validateEocdAndZip64(eocd, zip64, cdStart, centralEnd)
+                    validateArchiveCounts(
+                        localRecords.size.toLong(),
+                        centralEntries,
+                        zip64.totalEntries,
+                    )
+                    validateAllCentralMatched(matched)
                     return
                 }
+
                 SIG_END_OF_CENTRAL_DIRECTORY -> {
-                    val totalEntries = readEocd(reader)
-                    validateArchiveCounts(localEntries, centralEntries, totalEntries.toLong())
+                    val centralEnd = signatureOffset
+                    val eocd = readEocd(reader)
+                    val cdStart = centralStart ?: centralEnd
+                    validateEocd(eocd, cdStart, centralEnd)
+                    validateArchiveCounts(
+                        localRecords.size.toLong(),
+                        centralEntries,
+                        eocd.totalEntries.toLong(),
+                    )
+                    validateAllCentralMatched(matched)
                     return
                 }
+
                 else -> throw IOException(
                     "ZIP 中央目录后遇到未知的结束签名：0x${signature.toString(16).padStart(8, '0')}",
                 )
@@ -713,35 +906,7 @@ private class HeaderReadRecorder {
         }
     }
 
-    private fun readZip64Tail(
-        reader: TailReader,
-        localEntries: Long,
-        centralEntries: Long,
-    ) {
-        val zip64TotalEntries = readZip64Eocd(reader)
-        val locatorSignature = reader.readU32("ZIP Zip64 EOCD locator 截断")
-        if (locatorSignature != SIG_ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR) {
-            throw IOException(
-                "ZIP Zip64 EOCD 后缺少 locator：0x${locatorSignature.toString(16).padStart(8, '0')}",
-            )
-        }
-        reader.skipExact(16, "ZIP Zip64 EOCD locator 截断")
-        val eocdSignature = reader.readU32("ZIP EOCD 截断")
-        if (eocdSignature != SIG_END_OF_CENTRAL_DIRECTORY) {
-            throw IOException(
-                "ZIP Zip64 locator 后缺少 EOCD：0x${eocdSignature.toString(16).padStart(8, '0')}",
-            )
-        }
-        val eocdTotalEntries = readEocd(reader)
-        if (eocdTotalEntries != 0xFFFF && eocdTotalEntries.toLong() != zip64TotalEntries) {
-            throw IOException(
-                "ZIP EOCD 条目数（$eocdTotalEntries）与 Zip64 EOCD 条目数（$zip64TotalEntries）不一致",
-            )
-        }
-        validateArchiveCounts(localEntries, centralEntries, zip64TotalEntries)
-    }
-
-    private fun readZip64Eocd(reader: TailReader): Long {
+    private fun readZip64Eocd(reader: TailReader): Zip64EocdFields {
         val recordSize = reader.readU64("ZIP Zip64 EOCD 截断")
         if (recordSize < ZIP64_EOCD_MIN_BYTES) {
             throw IOException(
@@ -749,18 +914,123 @@ private class HeaderReadRecorder {
             )
         }
         val core = reader.readBytes(ZIP64_EOCD_MIN_BYTES.toInt(), "ZIP Zip64 EOCD 截断")
-        val totalEntries = u64At(core, 20)
+        val fields = Zip64EocdFields(
+            disk = u32At(core, 4),
+            cdStartDisk = u32At(core, 8),
+            entriesOnDisk = u64At(core, 12),
+            totalEntries = u64At(core, 20),
+            cdSize = u64At(core, 28),
+            cdOffset = u64At(core, 36),
+        )
         reader.skipExact(recordSize - ZIP64_EOCD_MIN_BYTES, "ZIP Zip64 EOCD 扩展字段截断")
-        return totalEntries
+        return fields
     }
 
-    private fun readEocd(reader: TailReader): Int {
+    private fun readEocd(reader: TailReader): EocdFields {
         val rest = reader.readBytes(ZIP_EOCD_MIN_BYTES - 4, "ZIP EOCD 截断")
-        val totalEntries = u16At(rest, 6)
+        val fields = EocdFields(
+            disk = u16At(rest, 0),
+            cdStartDisk = u16At(rest, 2),
+            entriesOnDisk = u16At(rest, 4),
+            totalEntries = u16At(rest, 6),
+            cdSize = u32At(rest, 8),
+            cdOffset = u32At(rest, 12),
+        )
         val commentLen = u16At(rest, 16)
         reader.skipExact(commentLen.toLong(), "ZIP EOCD comment 截断")
-        reader.ensureEof("ZIP EOCD 后存在多余字节")
-        return totalEntries
+        reader.ensureEof("ZIP EOCD 后存在多余字节，拒绝尾随垃圾或拼接的 ZIP")
+        return fields
+    }
+
+    private fun validateEocd(eocd: EocdFields, cdStart: Long, cdEnd: Long) {
+        validateDiskFields(
+            "EOCD",
+            eocd.disk.toLong(),
+            eocd.cdStartDisk.toLong(),
+            eocd.entriesOnDisk.toLong(),
+            eocd.totalEntries.toLong(),
+        )
+        validateCentralBounds("EOCD", cdStart, cdEnd, eocd.cdOffset, eocd.cdSize)
+    }
+
+    private fun validateEocdAndZip64(
+        eocd: EocdFields,
+        zip64: Zip64EocdFields,
+        cdStart: Long,
+        cdEnd: Long,
+    ) {
+        validateDiskFields(
+            "EOCD",
+            eocd.disk.toLong(),
+            eocd.cdStartDisk.toLong(),
+            eocd.entriesOnDisk.toLong(),
+            eocd.totalEntries.toLong(),
+        )
+        validateDiskFields(
+            "Zip64 EOCD",
+            zip64.disk,
+            zip64.cdStartDisk,
+            zip64.entriesOnDisk,
+            zip64.totalEntries,
+        )
+        if (eocd.totalEntries != MAX_U16 && eocd.totalEntries.toLong() != zip64.totalEntries) {
+            throw IOException(
+                "ZIP EOCD 条目数（${eocd.totalEntries}）与 Zip64 EOCD 条目数（${zip64.totalEntries}）不一致",
+            )
+        }
+        if (eocd.cdSize != MAX_U32 && eocd.cdSize != zip64.cdSize) {
+            throw IOException(
+                "ZIP EOCD 中央目录大小（${eocd.cdSize}）与 Zip64 EOCD（${zip64.cdSize}）不一致",
+            )
+        }
+        if (eocd.cdOffset != MAX_U32 && eocd.cdOffset != zip64.cdOffset) {
+            throw IOException(
+                "ZIP EOCD 中央目录偏移（${eocd.cdOffset}）与 Zip64 EOCD（${zip64.cdOffset}）不一致",
+            )
+        }
+        validateCentralBounds("Zip64 EOCD", cdStart, cdEnd, zip64.cdOffset, zip64.cdSize)
+    }
+
+    private fun validateDiskFields(
+        label: String,
+        disk: Long,
+        cdStartDisk: Long,
+        entriesOnDisk: Long,
+        totalEntries: Long,
+    ) {
+        if (disk != 0L || cdStartDisk != 0L) {
+            throw IOException(
+                "ZIP $label 指示多卷 ZIP（disk=$disk, cd_start_disk=$cdStartDisk），不支持转写",
+            )
+        }
+        if (entriesOnDisk != totalEntries) {
+            throw IOException(
+                "ZIP $label 本卷条目数（$entriesOnDisk）与总条目数（$totalEntries）不一致",
+            )
+        }
+    }
+
+    private fun validateCentralBounds(
+        label: String,
+        cdStart: Long,
+        cdEnd: Long,
+        declaredOffset: Long,
+        declaredSize: Long,
+    ) {
+        val actualSize = cdEnd - cdStart
+        if (actualSize < 0) {
+            throw IOException("ZIP $label 记录的位置早于中央目录起点")
+        }
+        if (declaredOffset != cdStart) {
+            throw IOException(
+                "ZIP $label 声明的中央目录偏移（$declaredOffset）与实际位置（$cdStart）不一致",
+            )
+        }
+        if (declaredSize != actualSize) {
+            throw IOException(
+                "ZIP $label 声明的中央目录大小（$declaredSize）与实际大小（$actualSize）不一致",
+            )
+        }
     }
 
     private fun validateArchiveCounts(
@@ -780,35 +1050,177 @@ private class HeaderReadRecorder {
         }
     }
 
-    private fun u16At(bytes: ByteArray, offset: Int): Int {
-        return (bytes[offset].toInt() and 0xFF) or
-            ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+    private fun validateAllCentralMatched(matched: BooleanArray) {
+        if (matched.any { !it }) {
+            throw IOException("ZIP 中央目录未覆盖全部本地条目")
+        }
     }
 
+    private fun validateCentralEntry(
+        localRecords: List<LocalEntryRecord>,
+        matched: BooleanArray,
+        recordByOffset: Map<Long, Int>,
+        nameBytes: ByteArray,
+        fields: CentralEntryFields,
+    ) {
+        val centralName = String(nameBytes, Charsets.UTF_8)
+        if (fields.diskStart != 0L) {
+            throw IOException(
+                "ZIP 中央目录条目 $centralName 的分卷号非零（${fields.diskStart}）",
+            )
+        }
+        val index = recordByOffset[fields.localOffset]
+            ?: throw IOException(
+                "ZIP 中央目录条目 $centralName 的本地头偏移（${fields.localOffset}）找不到对应本地条目",
+            )
+        if (matched[index]) {
+            throw IOException("ZIP 中央目录重复引用了本地头偏移 ${fields.localOffset}")
+        }
+        val local = localRecords[index]
+        if (!nameBytes.contentEquals(local.nameBytes)) {
+            throw IOException(
+                "ZIP 中央目录条目名（$centralName）与本地头（${String(local.nameBytes, Charsets.UTF_8)}）不一致",
+            )
+        }
+        if (
+            fields.crc != local.crc ||
+            fields.compressedSize != local.compressedSize ||
+            fields.uncompressedSize != local.uncompressedSize
+        ) {
+            throw IOException(
+                "ZIP 中央目录条目 ${String(local.nameBytes, Charsets.UTF_8)} 的 CRC 或大小与本地头不一致",
+            )
+        }
+        matched[index] = true
+    }
+}
+
+private fun parseCentralEntryFields(rest: ByteArray, extra: ByteArray): CentralEntryFields {
+    val crc = u32At(rest, 12)
+    val compressedSize32 = u32At(rest, 16)
+    val uncompressedSize32 = u32At(rest, 20)
+    val diskStart16 = u16At(rest, 30)
+    val localOffset32 = u32At(rest, 38)
+
+    var compressedSize = compressedSize32
+    var uncompressedSize = uncompressedSize32
+    var localOffset = localOffset32
+    var diskStart = diskStart16.toLong()
+
+    if (
+        uncompressedSize32 == MAX_U32 ||
+        compressedSize32 == MAX_U32 ||
+        localOffset32 == MAX_U32 ||
+        diskStart16 == MAX_U16
+    ) {
+        val data = findExtraField(extra, ZIP64_EXTRA_ID)
+            ?: throw IOException("ZIP 中央目录项使用了 Zip64 字段，但 extra 缺少有效的 0x0001 字段")
+        var pos = 0
+        if (uncompressedSize32 == MAX_U32) {
+            if (pos + 8 > data.size) {
+                throw IOException("ZIP 中央目录项 Zip64 extra 缺少未压缩大小")
+            }
+            uncompressedSize = u64At(data, pos)
+            pos += 8
+        }
+        if (compressedSize32 == MAX_U32) {
+            if (pos + 8 > data.size) {
+                throw IOException("ZIP 中央目录项 Zip64 extra 缺少压缩大小")
+            }
+            compressedSize = u64At(data, pos)
+            pos += 8
+        }
+        if (localOffset32 == MAX_U32) {
+            if (pos + 8 > data.size) {
+                throw IOException("ZIP 中央目录项 Zip64 extra 缺少本地头偏移")
+            }
+            localOffset = u64At(data, pos)
+            pos += 8
+        }
+        if (diskStart16 == MAX_U16) {
+            if (pos + 4 > data.size) {
+                throw IOException("ZIP 中央目录项 Zip64 extra 缺少分卷号")
+            }
+            diskStart = u32At(data, pos)
+        }
+    }
+
+    return CentralEntryFields(
+        crc = crc,
+        compressedSize = compressedSize,
+        uncompressedSize = uncompressedSize,
+        localOffset = localOffset,
+        diskStart = diskStart,
+    )
+}
+
+private fun findExtraField(extra: ByteArray, wanted: Int): ByteArray? {
+    var offset = 0
+    while (offset + 4 <= extra.size) {
+        val id = u16At(extra, offset)
+        val len = u16At(extra, offset + 2)
+        val start = offset + 4
+        val end = start + len
+        if (end > extra.size) return null
+        if (id == wanted) return extra.copyOfRange(start, end)
+        offset = end
+    }
+    return null
+}
+
+private fun readLocalZip64Sizes(
+    extra: ByteArray,
+    compressedSize: Long,
+    uncompressedSize: Long,
+): Pair<Long, Long>? {
+    val needUncompressed = uncompressedSize == MAX_U32
+    val needCompressed = compressedSize == MAX_U32
+    if (!needUncompressed && !needCompressed) {
+        return uncompressedSize to compressedSize
+    }
+    val data = findExtraField(extra, ZIP64_EXTRA_ID) ?: return null
+    val uncompressed = if (needUncompressed) {
+        if (data.size < 8) return null
+        u64At(data, 0)
+    } else {
+        uncompressedSize
+    }
+    val compressed = if (needCompressed) {
+        when {
+            needUncompressed -> {
+                if (data.size < 16) return null
+                u64At(data, 8)
+            }
+
+            data.size == 8 -> u64At(data, 0)
+            data.size >= 16 -> u64At(data, 8)
+            else -> return null
+        }
+    } else {
+        compressedSize
+    }
+    return uncompressed to compressed
 }
 
 private class TailReader(
     private val prefix: ByteArray,
     private val prefixLen: Int,
     private val input: InputStream,
+    startOffset: Long,
 ) {
     private var pos = 0
+    private var absolutePosition = startOffset
+
+    fun currentPosition(): Long = absolutePosition
 
     fun readU32(message: String): Long {
         val bytes = readBytes(4, message)
-        return (bytes[0].toLong() and 0xFF) or
-            ((bytes[1].toLong() and 0xFF) shl 8) or
-            ((bytes[2].toLong() and 0xFF) shl 16) or
-            ((bytes[3].toLong() and 0xFF) shl 24)
+        return u32At(bytes, 0)
     }
 
     fun readU64(message: String): Long {
         val bytes = readBytes(8, message)
-        var value = 0L
-        for (index in 7 downTo 0) {
-            value = (value shl 8) or (bytes[index].toLong() and 0xFF)
-        }
-        return value
+        return u64At(bytes, 0)
     }
 
     fun readBytes(count: Int, message: String): ByteArray {
@@ -844,6 +1256,7 @@ private class TailReader(
                 input.read(buffer, offset + filled, count - filled)
             }
             if (read < 0) throw IOException(message)
+            absolutePosition += read
             filled += read
         }
     }

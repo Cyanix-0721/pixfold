@@ -158,9 +158,10 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 - 单条目 ≥4GiB 的 Zip64 扩展字段分支：**未验、不再验**（用户 2026-12-16：现实不存在单图 4GB 以上）——已知空白。
 - **结论：Rust 核心迁移完成。**
 
-## 10. Rust 核心 review 既有 P2 登记（2026-12-18，未在本分支修）
+## 10. Rust 核心 review 既有 P2 登记（2026-12-18，S5 已收口第 7–10 条）
 
-以下问题在 `d4/rust-core-review-fixes` 的 review 中确认，按交接约定只登记、不夹带修改：
+以下问题在 `d4/rust-core-review-fixes` 的 review 中确认。第 1–6 条仍为后续事项；第 7–10 条已由
+§11 的 S5 在本分支修复并验证。
 
 1. **空间预检低估**：`PackPreflight.kt` 仍按「页字节和 + 512」估算，不含 ZIP 条目头、中央目录和
    `ComicInfo.xml`；`SafMetaUpdater.kt` 对原包只加 32 MiB 余量，DEFLATED 输入转成 STORED 后可能
@@ -180,21 +181,21 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
    且缺少真机钉；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
    校验输入；`lib.rs` 的 Zip64/年份越界边界说明；STORED 条目 `csize != usize` 未显式拒绝；
    `inline_limit` 负数 cast 与单次写 `as i32` 溢出。
-7. **中央目录内容不交叉验证**：`rewrite.rs` 的 `finish_archive` 只做结构读取与条目数三方对账，
+7. **（S5 已修）中央目录内容不交叉验证**：`rewrite.rs` 的 `finish_archive` 只做结构读取与条目数三方对账，
    不核对中央目录条目名、local offset、CRC、大小与本地头是否一致，也不校验 EOCD 的
    `cd_offset`/disk 与 Zip64 locator 的 offset/disk。实测改名、`cd_offset=999999`、`disk=1`、
    locator offset=999999 均放行；顺序读以本地头为准，输出内容仍正确，属已知严格程度边界。
-8. **路径校验不拦反斜杠**：`zip.rs` 的 `validate_entry_path` 拒绝绝对 `/` 与独立 `..` 分量，
+8. **（S5 已修）路径校验不拦反斜杠**：`zip.rs` 的 `validate_entry_path` 拒绝绝对 `/` 与独立 `..` 分量，
    但 `..\evil.jpg`、`C:\evil.jpg`、`a/./b.jpg`、`a//b.jpg` 放行。Android/SAF 风险低，
    桌面 Windows 解压存在穿越形态；writer 与 rewrite 共用同一规则，收紧时两侧一起改。
-9. **测试覆盖缺口**：S1 矩阵已补 32/64 位描述符、version/Zip64 extra 线索、signed/unsigned、
+9. **（S5 已修）测试覆盖缺口**：S1 矩阵已补 32/64 位描述符、version/Zip64 extra 线索、signed/unsigned、
    CRC/大小错值与描述符后接普通条目；仍缺被丢弃条目排空、超 inline limit 的强制 Zip64 回退、
    中央目录条目数大于本地条目数、Zip64 EOCD 计数不一致，以及非空包 EOCD comment 截断。
-10. **小项**：`JavaSpillSlot::discard` 恢复 pending exception 后漏删局部引用（每槽最多漏 1 个，
+10. **（S5 已修）小项**：`JavaSpillSlot::discard` 恢复 pending exception 后漏删局部引用（每槽最多漏 1 个，
     native 帧返回即回收）；`android.rs` 模块注释写“3 个入口”实际为 2 个；`throw_panic` 在
    `throw_new` 失败时静默返回 -1，Kotlin 侧 `check(written >= 0)` 有兜底，暂不改。
 
-## 11. 2026-12-18 补充深度 review（S1–S3）
+## 11. 2026-12-18 补充深度 review（S1–S5）
 
 补充交接单 S1–S5 在当前分支 `d4/rust-core-review-fixes` 的收口记录：
 
@@ -210,8 +211,22 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   DEFLATE 缺字典会先抛 `DataFormatException: invalid distance too far back`，无法单独构造
   `needsDictionary`；测试通过 `StrictZipInputStream` 注入 zlib-wrapped 字典流覆盖真实循环状态，
   并加 3 秒超时守卫。
+- **S5 中央目录/EOCD 对账与路径收紧**：Rust `rewrite.rs` 与 Kotlin `CbzMetaRewriter.kt` 现在会
+  保留每个本地条目事实（包括被丢弃的目录项和旧 `ComicInfo.xml`），并在读到尾部时逐项核对中央目录的
+  名称字节、本地头偏移、CRC、压缩/未压缩大小与分卷号，拒绝重复引用、漏覆盖和条目数不一致；同时
+  校验 EOCD/Zip64 EOCD 的磁盘、条目数、中央目录大小、偏移以及 Zip64 locator 的偏移/磁盘字段。
+  `zip.rs` 与新增的 `ZipEntryPath.kt` 统一拒绝绝对路径、冒号/盘符、`.`/`..` 分量、重复分隔符与末尾
+  反斜杠，单个末尾 `/` 仍保留给目录条目；`JavaSpillSlot::discard` 恢复 pending exception 后补删
+  局部引用，`android.rs` 入口数注释同步修正。
 - **S4 真机**：强制 Zip64 回退路径的真机核对**尚未进行**，待用户当次单独授权；桌面契约测试全绿
   不作为 Android libcore 行为的实证。
 - **验证**：Rust 默认 93 项、`--features jni-bridge` 95 项全过；完整四道闸门
   `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 27s`、
   66/66 任务实际执行；app 1256 项、domain 1019 项全过，无失败。S5 登记项见 §10 第 7–10 条。
+- **S5 验证**：Rust 全量 101 项通过（22 unit + 2 golden + 3 jni_guards + 55 rewrite + 19 writer），
+  `cargo fmt --all -- --check` 与 `cargo check --offline --features jni-bridge` 通过；完整四道闸门
+  `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 28s`、
+  66/66 任务实际执行；app 1263 项、domain 1019 项全过。变异验证：Rust 短路中央目录元数据校验后
+  `central_directory_metadata_must_match_the_local_header` 变红；Kotlin 短路同一校验后
+  `CbzCodecContractTest` 的对应契约测试变红；Rust/Kotlin 路径规则短路后各自的路径矩阵测试也变红，
+  均已还原。剩余待办只有 S4 真机项。

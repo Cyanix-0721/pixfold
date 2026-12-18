@@ -395,7 +395,22 @@ class CbzMetaRewriterTest {
 
     @Test
     fun `entry header validation rejects unsafe paths and keeps lookalikes`() {
-        for (name in listOf("/abs.jpg", "../x.jpg", "a/../b.jpg", "a/..")) {
+        for (name in listOf(
+            "/abs.jpg",
+            "../x.jpg",
+            "a/../b.jpg",
+            "a/..",
+            "..\\x.jpg",
+            "C:\\x.jpg",
+            "C:x.jpg",
+            "a\\..\\b.jpg",
+            "a/./b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            "a/.",
+            "a\\",
+            "\\\\server\\share\\x.jpg",
+        )) {
             val ex = assertFailsWith<ZipException> {
                 validateEntryHeader(flags = 0, method = ZipEntry.STORED, name = name)
             }

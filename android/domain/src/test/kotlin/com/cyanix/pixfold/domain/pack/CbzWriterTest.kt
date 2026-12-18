@@ -269,7 +269,21 @@ class CbzWriterTest {
 
     @Test
     fun `unsafe page paths are rejected before writing`() {
-        for (name in listOf("/absolute.jpg", "../escape.jpg", "pages/../../escape.jpg")) {
+        for (name in listOf(
+            "/absolute.jpg",
+            "../escape.jpg",
+            "pages/../../escape.jpg",
+            "..\\escape.jpg",
+            "C:\\escape.jpg",
+            "C:escape.jpg",
+            "pages\\..\\escape.jpg",
+            "a/./b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            "a/.",
+            "a\\",
+            "\\\\server\\share\\escape.jpg",
+        )) {
             val out = ByteArrayOutputStream()
             val ex = assertFailsWith<ZipException> {
                 CbzWriter.write(xml, listOf(entry("001.jpg", "A"), entry(name, "B")), out, time)

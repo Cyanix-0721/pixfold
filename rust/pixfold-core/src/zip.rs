@@ -288,17 +288,49 @@ pub(crate) fn validate_entry_name(name: &str) -> Result<u16> {
     u16::try_from(bytes).map_err(|_| CoreError::EntryNameTooLong { bytes })
 }
 
-/// 校验条目路径：拒绝空名、绝对路径与 `..` 分量。
+/// 校验条目路径：拒绝空名、绝对路径、盘符/冒号、`.`/`..` 分量与重复分隔符。
 ///
-/// 转写器与写入器共用这一份规则，避免写出的包被自己的转写器拒绝。
+/// 正斜杠与反斜杠都按路径分隔符处理，避免 Windows 解压时把 `..\x`、`C:\x` 解释成
+/// 越界路径；单个末尾正斜杠仍允许，用于输入里的目录条目。转写器与写入器共用这一份
+/// 规则，避免写出的包被自己的转写器拒绝。
 pub(crate) fn validate_entry_path(name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(CoreError::EmptyEntryName);
     }
-    if name.starts_with('/') || name.split('/').any(|part| part == "..") {
+    if is_unsafe_entry_path(name) {
         return Err(CoreError::UnsafeEntryPath(name.to_string()));
     }
     Ok(())
+}
+
+fn is_unsafe_entry_path(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes[0] == b'/' || bytes[0] == b'\\' || bytes.contains(&b':') {
+        return true;
+    }
+    let mut segment_start = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte != b'/' && byte != b'\\' {
+            continue;
+        }
+        let segment = &bytes[segment_start..index];
+        if segment.is_empty() || segment == b"." || segment == b".." {
+            return true;
+        }
+        if index == bytes.len() - 1 {
+            if byte == b'\\' {
+                return true;
+            }
+            segment_start = bytes.len();
+            break;
+        }
+        segment_start = index + 1;
+    }
+    if segment_start == bytes.len() {
+        return false;
+    }
+    let segment = &bytes[segment_start..];
+    segment.is_empty() || segment == b"." || segment == b".."
 }
 
 impl<W: Write> ZipWriter<W> {

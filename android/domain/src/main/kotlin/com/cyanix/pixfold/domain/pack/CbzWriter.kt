@@ -256,7 +256,7 @@ object CbzWriter {
     private fun requireValidEntryName(name: String) {
         require(name.isNotEmpty()) { "条目名不能为空" }
         require(!name.endsWith("/")) { "条目名不能以 / 结尾（会被当成目录项）：$name" }
-        if (name.startsWith("/") || name.split('/').any { it == ".." }) {
+        if (isUnsafeZipEntryPath(name)) {
             throw ZipException("Invalid zip entry path: $name")
         }
         val bytes = name.toByteArray(Charsets.UTF_8).size
