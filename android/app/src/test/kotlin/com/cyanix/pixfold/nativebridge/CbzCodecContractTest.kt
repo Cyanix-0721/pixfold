@@ -763,6 +763,90 @@ class CbzCodecContractTest {
         return out.toByteArray()
     }
 
+    private data class DescriptorShape(
+        val label: String,
+        val version: Int,
+        val zip64Extra: Boolean,
+        val zip64Descriptor: Boolean,
+    )
+
+    private fun rawDeflatedDescriptorEntry(
+        name: String,
+        payload: ByteArray,
+        version: Int,
+        zip64Extra: Boolean,
+        signedDescriptor: Boolean,
+        zip64Descriptor: Boolean,
+    ): ByteArray {
+        val compressed = ByteArrayOutputStream().also { target ->
+            DeflaterOutputStream(
+                target,
+                Deflater(Deflater.DEFAULT_COMPRESSION, true),
+            ).use { it.write(payload) }
+        }.toByteArray()
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val extra = if (zip64Extra) {
+            ByteArrayOutputStream().also { target ->
+                writeU16(target, 0x0001)
+                writeU16(target, 16)
+                writeU64(target, payload.size.toLong())
+                writeU64(target, compressed.size.toLong())
+            }.toByteArray()
+        } else {
+            ByteArray(0)
+        }
+        val out = ByteArrayOutputStream()
+        writeU32(out, 0x0403_4b50L)
+        writeU16(out, version)
+        writeU16(out, 0x0008)
+        writeU16(out, ZipEntry.DEFLATED)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, nameBytes.size)
+        writeU16(out, extra.size)
+        out.write(nameBytes)
+        out.write(extra)
+        out.write(compressed)
+        if (signedDescriptor) writeU32(out, 0x0807_4b50L)
+        writeU32(out, java.util.zip.CRC32().apply { update(payload) }.value)
+        if (zip64Descriptor) {
+            writeU64(out, compressed.size.toLong())
+            writeU64(out, payload.size.toLong())
+        } else {
+            writeU32(out, compressed.size.toLong())
+            writeU32(out, payload.size.toLong())
+        }
+        return out.toByteArray()
+    }
+
+    private fun writeU64(out: ByteArrayOutputStream, value: Long) {
+        writeU32(out, value and 0xFFFF_FFFFL)
+        writeU32(out, (value ushr 32) and 0xFFFF_FFFFL)
+    }
+
+    private fun archiveOf(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        for ((_, local) in entries) out.write(local)
+        val cdOffset = out.size()
+        val names = entries.map { it.first.toByteArray(Charsets.UTF_8) }
+        out.write(archiveTail(names, cdOffset))
+        return out.toByteArray()
+    }
+
+    private fun entryNames(bytes: ByteArray): List<String> {
+        val names = mutableListOf<String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zin ->
+            while (true) {
+                val entry = zin.nextEntry ?: break
+                names += entry.name
+                zin.closeEntry()
+            }
+        }
+        return names
+    }
+
     private fun rawZipOf(
         vararg entries: Pair<String, ByteArray>,
         badCrc: Set<String> = emptySet(),
@@ -1009,6 +1093,34 @@ class CbzCodecContractTest {
     }
 
     @Test
+    fun `rewrite rejects trailing bytes after EOCD and concatenated archives from both implementations`() {
+        val complete = zipOf("001.jpg" to "A".toByteArray())
+        val other = zipOf("002.jpg" to "B".toByteArray())
+        val comment = rawZipEntry(
+            "001.jpg",
+            "A".toByteArray(),
+            trailing = archiveTail(
+                listOf("001.jpg".toByteArray()),
+                rawZipEntry("001.jpg", "A".toByteArray(), trailing = ByteArray(0)).size,
+                "comment".toByteArray(),
+            ),
+        )
+        val cases = listOf(
+            "尾随垃圾" to (complete + "GARBAGE!".toByteArray()),
+            "两个完整包拼接" to (complete + other),
+            "带 comment 的 EOCD 后尾随" to (comment + byteArrayOf(1)),
+            "空包 EOCD 后尾随" to (validEocd() + byteArrayOf(1)),
+        )
+        for ((caseName, input) in cases) {
+            for ((label, codec) in implementations) {
+                assertFailsWith<IOException>("$label 应拒绝$caseName") {
+                    rewriteVia(codec, input)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `rewrite accepts forced zip64 small entries with 8 byte descriptors from both implementations`() {
         val payload = "hello".toByteArray()
         for (signed in listOf(true, false)) {
@@ -1019,6 +1131,113 @@ class CbzCodecContractTest {
                 outputs[0].containsSlice(payload),
                 "signed=$signed 输出应包含解压后的页内容",
             )
+        }
+    }
+
+    @Test
+    fun `rewrite accepts 32 and 64 bit data descriptors regardless of header hints from both implementations`() {
+        val payload = "descriptor payload".toByteArray()
+        val shapes = listOf(
+            DescriptorShape("version 45 / no extra / 32-bit", 45, false, false),
+            DescriptorShape("version 45 / zip64 extra / 32-bit", 45, true, false),
+            DescriptorShape("version 45 / no extra / 64-bit", 45, false, true),
+            DescriptorShape("version 20 / no extra / 32-bit", 20, false, false),
+        )
+        for (signed in listOf(false, true)) {
+            for (shape in shapes) {
+                val local = rawDeflatedDescriptorEntry(
+                    name = "001.jpg",
+                    payload = payload,
+                    version = shape.version,
+                    zip64Extra = shape.zip64Extra,
+                    signedDescriptor = signed,
+                    zip64Descriptor = shape.zip64Descriptor,
+                )
+                val input = archiveOf("001.jpg" to local)
+                val outputs = implementations.map { (_, codec) ->
+                    rewriteVia(codec, input, spill = MemorySpillStore())
+                }
+                assertContentEquals(outputs[0], outputs[1], "signed=$signed ${shape.label}")
+                assertEquals(listOf("ComicInfo.xml", "001.jpg"), entryNames(outputs[0]))
+                assertTrue(outputs[0].containsSlice(payload), "signed=$signed ${shape.label} 应保留页内容")
+            }
+        }
+    }
+
+    @Test
+    fun `rewrite rejects mismatched data descriptor fields in both widths from both implementations`() {
+        val payload = "payload".toByteArray()
+        for (signed in listOf(false, true)) {
+            for (zip64Descriptor in listOf(false, true)) {
+                val original = rawDeflatedDescriptorEntry(
+                    name = "001.jpg",
+                    payload = payload,
+                    version = 45,
+                    zip64Extra = false,
+                    signedDescriptor = signed,
+                    zip64Descriptor = zip64Descriptor,
+                )
+                val descriptorLen = when {
+                    zip64Descriptor && signed -> 24
+                    zip64Descriptor -> 20
+                    signed -> 16
+                    else -> 12
+                }
+                val crcOffset = original.size - descriptorLen + if (signed) 4 else 0
+                for (corruptCrc in listOf(false, true)) {
+                    val corrupted = original.copyOf()
+                    val offset = if (corruptCrc) crcOffset else corrupted.lastIndex
+                    corrupted[offset] = (corrupted[offset].toInt() xor 1).toByte()
+                    val input = archiveOf("001.jpg" to corrupted)
+                    for ((label, codec) in implementations) {
+                        assertFailsWith<IOException>(
+                            "$label 应拒绝 signed=$signed zip64=$zip64Descriptor corruptCrc=$corruptCrc",
+                        ) {
+                            rewriteVia(codec, input, spill = MemorySpillStore())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `data descriptor width probing does not swallow the next entry from both implementations`() {
+        val firstPayload = "first payload".toByteArray()
+        val secondPayload = "second payload".toByteArray()
+        val shapes = listOf(
+            DescriptorShape("v45-no-extra-32", 45, false, false),
+            DescriptorShape("v45-extra-32", 45, true, false),
+            DescriptorShape("v45-no-extra-64", 45, false, true),
+        )
+        for (signed in listOf(false, true)) {
+            for (shape in shapes) {
+                val firstLocal = rawDeflatedDescriptorEntry(
+                    name = "001.jpg",
+                    payload = firstPayload,
+                    version = shape.version,
+                    zip64Extra = shape.zip64Extra,
+                    signedDescriptor = signed,
+                    zip64Descriptor = shape.zip64Descriptor,
+                )
+                val secondLocal = rawZipEntry(
+                    "002.jpg",
+                    secondPayload,
+                    trailing = ByteArray(0),
+                )
+                val input = archiveOf("001.jpg" to firstLocal, "002.jpg" to secondLocal)
+                val outputs = implementations.map { (_, codec) ->
+                    rewriteVia(codec, input, spill = MemorySpillStore())
+                }
+                assertContentEquals(outputs[0], outputs[1], "signed=$signed ${shape.label}")
+                assertEquals(
+                    listOf("ComicInfo.xml", "001.jpg", "002.jpg"),
+                    entryNames(outputs[0]),
+                    "signed=$signed ${shape.label}",
+                )
+                assertTrue(outputs[0].containsSlice(firstPayload))
+                assertTrue(outputs[0].containsSlice(secondPayload))
+            }
         }
     }
 

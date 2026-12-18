@@ -7,10 +7,13 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -401,6 +404,84 @@ class CbzMetaRewriterTest {
         for (name in listOf("foo..bar.jpg", "a/..b.jpg", "a/.../b.jpg")) {
             validateEntryHeader(flags = 0, method = ZipEntry.STORED, name = name)
         }
+    }
+
+    @Test
+    fun `a deflated entry that requires a preset dictionary fails instead of looping`() {
+        val input = rawForcedDeflatedLocalHeader()
+        val dictionary = ByteArray(4096) { ((it * 31 + it / 7) % 251).toByte() }
+        val inflater = Inflater(false)
+        val zin = StrictZipInputStream(ByteArrayInputStream(input), inflater)
+        val entry = zin.nextEntryStrict()
+        assertEquals("001.jpg", entry?.name)
+        inflater.setInput(deflateZlibWithDictionary(dictionary.copyOf(), dictionary))
+        val failure = AtomicReference<Throwable?>()
+        val worker = Thread(
+            {
+                try {
+                    zin.read(ByteArray(16))
+                } catch (error: Throwable) {
+                    failure.set(error)
+                }
+            },
+            "needs-dictionary-rewrite",
+        ).apply { isDaemon = true }
+        worker.start()
+        worker.join(3_000)
+        assertTrue(!worker.isAlive, "needsDictionary 时应快速报错，不能死循环")
+        val thrown = failure.get()
+        assertTrue(
+            thrown is ZipException,
+            "应报 ZipException，实际：$thrown",
+        )
+        inflater.end()
+    }
+
+    private fun rawForcedDeflatedLocalHeader(): ByteArray {
+        val name = "001.jpg".toByteArray(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        writeU32(out, 0x0403_4b50L)
+        writeU16(out, 45)
+        writeU16(out, 0x0008)
+        writeU16(out, ZipEntry.DEFLATED)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU32(out, 0)
+        writeU16(out, name.size)
+        writeU16(out, 0)
+        out.write(name)
+        return out.toByteArray()
+    }
+
+    private fun deflateZlibWithDictionary(payload: ByteArray, dictionary: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, false)
+        deflater.setDictionary(dictionary)
+        deflater.setInput(payload)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(1024)
+        try {
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buffer)
+                if (n > 0) out.write(buffer, 0, n)
+            }
+        } finally {
+            deflater.end()
+        }
+        return out.toByteArray()
+    }
+
+    private fun writeU16(out: ByteArrayOutputStream, value: Int) {
+        out.write(value and 0xFF)
+        out.write((value ushr 8) and 0xFF)
+    }
+
+    private fun writeU32(out: ByteArrayOutputStream, value: Long) {
+        out.write((value and 0xFF).toInt())
+        out.write(((value ushr 8) and 0xFF).toInt())
+        out.write(((value ushr 16) and 0xFF).toInt())
+        out.write(((value ushr 24) and 0xFF).toInt())
     }
 
     private class TrackingInput(private val inner: InputStream) : InputStream() {

@@ -254,6 +254,42 @@ fn deflated_entry(name: &str, payload: &[u8], signed_descriptor: bool) -> Vec<u8
     out
 }
 
+fn deflated_entry_with_descriptor(
+    name: &str,
+    payload: &[u8],
+    version: u16,
+    include_zip64_extra: bool,
+    signed_descriptor: bool,
+    zip64_descriptor: bool,
+) -> Vec<u8> {
+    use std::io::Write as _;
+
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload).unwrap();
+    let compressed = enc.finish().unwrap();
+    let mut extra = Vec::new();
+    if include_zip64_extra {
+        extra.extend_from_slice(&1u16.to_le_bytes());
+        extra.extend_from_slice(&16u16.to_le_bytes());
+        extra.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        extra.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+    }
+    let mut out =
+        raw_local_header_with_extra(name, version, 0x0008, 8, 0, 0, 0, &extra, &compressed);
+    if signed_descriptor {
+        out.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+    }
+    out.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
+    if zip64_descriptor {
+        out.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    } else {
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    }
+    out
+}
+
 /// 用**中央目录**读条目名 —— 与真实阅读器的读法一致。
 fn names(bytes: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
@@ -692,6 +728,56 @@ fn a_complete_archive_comment_is_accepted() {
 }
 
 #[test]
+fn bytes_after_eocd_are_rejected() {
+    let local = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(b"A"),
+        1,
+        1,
+        b"A",
+    );
+    let complete = raw_zip_with_central(local.clone(), &["001.jpg"], &[]);
+    let other = zipped(&[("002.jpg", b"B")]);
+    let comment = raw_zip_with_central(local.clone(), &["001.jpg"], b"comment");
+    let zip64 = raw_zip_with_zip64_tail(local, &["001.jpg"]);
+
+    let mut concatenated = complete.clone();
+    concatenated.extend_from_slice(&other);
+    let mut comment_trailing = comment;
+    comment_trailing.extend_from_slice(b"x");
+    let mut zip64_trailing = zip64;
+    zip64_trailing.extend_from_slice(b"x");
+    let mut empty_trailing = raw_eocd(0, 0, 0, b"");
+    empty_trailing.extend_from_slice(b"x");
+    let mut trailing = complete;
+    trailing.extend_from_slice(b"GARBAGE!");
+
+    for (label, input) in [
+        ("尾随垃圾", trailing),
+        ("两个完整包拼接", concatenated),
+        ("带 comment 的 EOCD 后尾随", comment_trailing),
+        ("Zip64 EOCD 后尾随", zip64_trailing),
+        ("空包 EOCD 后尾随", empty_trailing),
+    ] {
+        let err = rewrite_cbz(
+            Cursor::new(input),
+            &mut Vec::new(),
+            &RewriteOptions::new("<ComicInfo />", TIME),
+            None,
+            |_, _| Ok(()),
+            || Ok(false),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("EOCD"),
+            "{label} 必须拒绝，实际：{err}"
+        );
+    }
+}
+
+#[test]
 fn zip64_end_records_with_matching_counts_are_accepted() {
     let local = raw_local_header(
         "001.jpg",
@@ -1004,6 +1090,133 @@ fn forced_zip64_small_entries_with_8_byte_descriptors_are_rewritten() {
             out.windows(payload.len()).any(|window| window == payload),
             "signed={signed} 的输出必须保留解压后的页内容"
         );
+    }
+}
+
+#[test]
+fn data_descriptors_of_both_widths_are_selected_by_content_not_header() {
+    let payload = b"descriptor payload";
+    let cases = [
+        ("version 45 / no extra / 32-bit", 45, false, false),
+        ("version 45 / zip64 extra / 32-bit", 45, true, false),
+        ("version 45 / no extra / 64-bit", 45, false, true),
+        ("version 20 / no extra / 32-bit", 20, false, false),
+    ];
+    for signed in [false, true] {
+        for (label, version, include_extra, zip64_descriptor) in cases {
+            let local = deflated_entry_with_descriptor(
+                "001.jpg",
+                payload,
+                version,
+                include_extra,
+                signed,
+                zip64_descriptor,
+            );
+            let input = raw_zip_with_central(local, &["001.jpg"], &[]);
+            let out = rewrite(&input, "<ComicInfo />", Some(&MemorySpill));
+            assert_eq!(
+                names(&out),
+                vec!["ComicInfo.xml", "001.jpg"],
+                "signed={signed} {label}"
+            );
+            assert!(
+                out.windows(payload.len()).any(|window| window == payload),
+                "signed={signed} {label} 必须保留解压后的内容"
+            );
+        }
+    }
+}
+
+#[test]
+fn data_descriptors_with_mismatched_fields_are_rejected_in_both_widths() {
+    for signed in [false, true] {
+        for zip64_descriptor in [false, true] {
+            let original = deflated_entry_with_descriptor(
+                "001.jpg",
+                b"payload",
+                45,
+                false,
+                signed,
+                zip64_descriptor,
+            );
+            let descriptor_len = match (signed, zip64_descriptor) {
+                (false, false) => 12,
+                (true, false) => 16,
+                (false, true) => 20,
+                (true, true) => 24,
+            };
+            let crc_offset = original.len() - descriptor_len + if signed { 4 } else { 0 };
+            for corrupt_crc in [false, true] {
+                let mut corrupted = original.clone();
+                let offset = if corrupt_crc {
+                    crc_offset
+                } else {
+                    corrupted.len() - 1
+                };
+                corrupted[offset] ^= 0x01;
+                let err = rewrite_cbz(
+                    Cursor::new(corrupted),
+                    &mut Vec::new(),
+                    &RewriteOptions::new("<ComicInfo />", TIME),
+                    Some(&MemorySpill),
+                    |_, _| Ok(()),
+                    || Ok(false),
+                )
+                .unwrap_err();
+                assert!(
+                    err.to_string().contains("数据描述符"),
+                    "signed={signed} zip64={zip64_descriptor} corrupt_crc={corrupt_crc} 应报描述符不一致，实际：{err}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn data_descriptor_width_probing_does_not_consume_the_next_entry() {
+    for signed in [false, true] {
+        for (label, version, include_extra, zip64_descriptor) in [
+            ("v45-no-extra-32", 45, false, false),
+            ("v45-extra-32", 45, true, false),
+            ("v45-no-extra-64", 45, false, true),
+        ] {
+            let first_payload = b"first payload";
+            let second_payload = b"second payload";
+            let mut local = deflated_entry_with_descriptor(
+                "001.jpg",
+                first_payload,
+                version,
+                include_extra,
+                signed,
+                zip64_descriptor,
+            );
+            local.extend_from_slice(&raw_local_header(
+                "002.jpg",
+                0,
+                0,
+                pixfold_core::crc32::crc32(second_payload),
+                second_payload.len() as u32,
+                second_payload.len() as u32,
+                second_payload,
+            ));
+            let input = raw_zip_with_central(local, &["001.jpg", "002.jpg"], &[]);
+            let out = rewrite(&input, "<ComicInfo />", Some(&MemorySpill));
+            assert_eq!(
+                names(&out),
+                vec!["ComicInfo.xml", "001.jpg", "002.jpg"],
+                "signed={signed} {label}"
+            );
+            assert!(
+                out.windows(first_payload.len())
+                    .any(|window| window == first_payload),
+                "signed={signed} {label} 必须保留第一条目内容"
+            );
+            assert!(
+                out.windows(second_payload.len())
+                    .any(|window| window == second_payload),
+                "signed={signed} {label} 不能吞掉第二条目字节"
+            );
+        }
     }
 }
 

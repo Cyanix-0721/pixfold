@@ -180,3 +180,38 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
    且缺少真机钉；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
    校验输入；`lib.rs` 的 Zip64/年份越界边界说明；STORED 条目 `csize != usize` 未显式拒绝；
    `inline_limit` 负数 cast 与单次写 `as i32` 溢出。
+7. **中央目录内容不交叉验证**：`rewrite.rs` 的 `finish_archive` 只做结构读取与条目数三方对账，
+   不核对中央目录条目名、local offset、CRC、大小与本地头是否一致，也不校验 EOCD 的
+   `cd_offset`/disk 与 Zip64 locator 的 offset/disk。实测改名、`cd_offset=999999`、`disk=1`、
+   locator offset=999999 均放行；顺序读以本地头为准，输出内容仍正确，属已知严格程度边界。
+8. **路径校验不拦反斜杠**：`zip.rs` 的 `validate_entry_path` 拒绝绝对 `/` 与独立 `..` 分量，
+   但 `..\evil.jpg`、`C:\evil.jpg`、`a/./b.jpg`、`a//b.jpg` 放行。Android/SAF 风险低，
+   桌面 Windows 解压存在穿越形态；writer 与 rewrite 共用同一规则，收紧时两侧一起改。
+9. **测试覆盖缺口**：S1 矩阵已补 32/64 位描述符、version/Zip64 extra 线索、signed/unsigned、
+   CRC/大小错值与描述符后接普通条目；仍缺被丢弃条目排空、超 inline limit 的强制 Zip64 回退、
+   中央目录条目数大于本地条目数、Zip64 EOCD 计数不一致，以及非空包 EOCD comment 截断。
+10. **小项**：`JavaSpillSlot::discard` 恢复 pending exception 后漏删局部引用（每槽最多漏 1 个，
+    native 帧返回即回收）；`android.rs` 模块注释写“3 个入口”实际为 2 个；`throw_panic` 在
+   `throw_new` 失败时静默返回 -1，Kotlin 侧 `check(written >= 0)` 有兜底，暂不改。
+
+## 11. 2026-12-18 补充深度 review（S1–S3）
+
+补充交接单 S1–S5 在当前分支 `d4/rust-core-review-fixes` 的收口记录：
+
+- **S1 描述符宽度双试探对账**：移除按 `version`/Zip64 extra 猜宽度的
+  `uses_zip64_descriptor_for_header`；Rust 先按 32 位读 8 字节对账，不匹配再把同一 8 字节的
+  低/高半拼成 `csize64` 并补读 `usize64`；Kotlin `StrictZipInputStream` 的强制描述符路径同样先验
+  32 位再验 64 位。覆盖 version=45/20、有无 Zip64 extra、signed/unsigned、4/8 字节描述符、
+  CRC/大小错值与描述符后接下一页，Rust 与 Kotlin 输出逐字节一致。
+- **S2 EOCD 尾随字节**：Rust `read_eocd_after_signature` 与 Kotlin `TailReader` 读完 EOCD
+  comment 后强制确认 EOF；尾随垃圾、两个完整包拼接均拒绝，正常包与带 comment 包不回归。
+- **S3 Kotlin 手工 inflate 出口**：`readForcedZip64Entry` 在 `needsDictionary()` 为真，或
+  `inflate` 返回 0 且既未完成也不再需要输入时抛 `ZipException`，不再死循环。桌面 JVM 的 raw
+  DEFLATE 缺字典会先抛 `DataFormatException: invalid distance too far back`，无法单独构造
+  `needsDictionary`；测试通过 `StrictZipInputStream` 注入 zlib-wrapped 字典流覆盖真实循环状态，
+  并加 3 秒超时守卫。
+- **S4 真机**：强制 Zip64 回退路径的真机核对**尚未进行**，待用户当次单独授权；桌面契约测试全绿
+  不作为 Android libcore 行为的实证。
+- **验证**：Rust 默认 93 项、`--features jni-bridge` 95 项全过；完整四道闸门
+  `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 27s`、
+  66/66 任务实际执行；app 1256 项、domain 1019 项全过，无失败。S5 登记项见 §10 第 7–10 条。

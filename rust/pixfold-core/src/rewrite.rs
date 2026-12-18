@@ -233,8 +233,6 @@ fn validate_input_entry_name(name: &str) -> Result<()> {
 #[derive(Debug, Clone)]
 struct LocalHeader {
     name: String,
-    version: u16,
-    has_zip64_extra: bool,
     method: u16,
     flags: u16,
     crc: u32,
@@ -383,7 +381,7 @@ impl<R: Read> BufReader<R> {
             return Err(CoreError::Io(format!("未知的条目签名 0x{sig:08x}")));
         }
 
-        let version = self.read_u16()?;
+        let _version = self.read_u16()?;
         let flags = self.read_u16()?;
         let method = self.read_u16()?;
         let _time = self.read_u32()?;
@@ -433,8 +431,6 @@ impl<R: Read> BufReader<R> {
 
         Ok(Some(LocalHeader {
             name,
-            version,
-            has_zip64_extra: has_zip64_extra(&extra),
             method,
             flags: if has_descriptor {
                 flags
@@ -524,6 +520,12 @@ impl<R: Read> BufReader<R> {
         let total_entries = u16::from_le_bytes([rest[6], rest[7]]);
         let comment_len = u64::from(u16::from_le_bytes([rest[16], rest[17]]));
         self.skip_exact(comment_len, "EOCD 注释")?;
+        let mut trailing = [0u8; 1];
+        if self.read_exact_or_eof(&mut trailing)? {
+            return Err(CoreError::Io(
+                "EOCD 后存在多余字节，拒绝尾随垃圾或拼接的 ZIP".to_string(),
+            ));
+        }
         Ok(total_entries)
     }
 
@@ -590,19 +592,12 @@ impl<R: Read> BufReader<R> {
                     }
                     let compressed_size = decoder.total_in();
                     drop(decoder);
-                    let descriptor = read_data_descriptor(
-                        self,
-                        uses_zip64_descriptor_for_header(
-                            header.version,
-                            header.has_zip64_extra,
-                            compressed_size,
-                            size,
-                        ),
-                    )?;
+                    let actual_crc = crc.finish();
+                    let descriptor = read_data_descriptor(self, actual_crc, size, compressed_size)?;
                     validate_descriptor(
                         &header.name,
                         descriptor,
-                        crc.finish(),
+                        actual_crc,
                         size,
                         compressed_size,
                     )?;
@@ -739,26 +734,6 @@ fn read_local_zip64_sizes(
     None
 }
 
-fn has_zip64_extra(extra: &[u8]) -> bool {
-    let mut offset = 0usize;
-    while offset + 4 <= extra.len() {
-        let id = u16::from_le_bytes([extra[offset], extra[offset + 1]]);
-        let len = usize::from(u16::from_le_bytes([extra[offset + 2], extra[offset + 3]]));
-        let data_start = offset + 4;
-        let Some(data_end) = data_start.checked_add(len) else {
-            return false;
-        };
-        if data_end > extra.len() {
-            return false;
-        }
-        if id == ZIP64_EXTRA_ID {
-            return true;
-        }
-        offset = data_end;
-    }
-    false
-}
-
 /// 搬运一个条目：STORED 且大小已知时直通流式透传，否则按需落 spill。
 fn copy_entry<W: Write, R: Read>(
     source: &mut BufReader<R>,
@@ -877,22 +852,9 @@ fn copy_entry<W: Write, R: Read>(
                     header.name
                 ))
             })?;
-            let descriptor = read_data_descriptor(
-                source,
-                uses_zip64_descriptor_for_header(
-                    header.version,
-                    header.has_zip64_extra,
-                    compressed_size,
-                    size,
-                ),
-            )?;
-            validate_descriptor(
-                &header.name,
-                descriptor,
-                crc.finish(),
-                size,
-                compressed_size,
-            )?;
+            let actual_crc = crc.finish();
+            let descriptor = read_data_descriptor(source, actual_crc, size, compressed_size)?;
+            validate_descriptor(&header.name, descriptor, actual_crc, size, compressed_size)?;
         } else if deflated {
             let actual_compressed = actual_compressed_size.ok_or_else(|| {
                 CoreError::Io(format!(
@@ -1007,42 +969,53 @@ fn uses_zip64_descriptor(compressed_size: u64, uncompressed_size: u64) -> bool {
     compressed_size >= u64::from(u32::MAX) || uncompressed_size >= u64::from(u32::MAX)
 }
 
-/// 强制 Zip64 的小条目也会写出 8 字节宽的数据描述符；不能只按实际大小判断。
-fn uses_zip64_descriptor_for_header(
-    version: u16,
-    has_zip64_extra: bool,
-    compressed_size: u64,
-    uncompressed_size: u64,
-) -> bool {
-    version >= 45 || has_zip64_extra || uses_zip64_descriptor(compressed_size, uncompressed_size)
-}
-
 /// 读取数据描述符（bit 3 的条目在数据之后）。
 ///
 /// 格式：可选签名 `0x08074b50` + crc(4) + csize + usize；
 /// 非 Zip64 时两个大小各 4 字节，Zip64 时各 8 字节。
 ///
+/// 宽度不能由 version / extra 猜：JDK 会因条目数、cd_offset 超 4 GiB 给小条目写
+/// version=45 + 32 位描述符，也会给强制 Zip64 的小条目写 64 位描述符。先按 32 位读
+/// 8 字节，对不上再把同一 8 字节当作 csize64（低/高 4 字节）补读 usize64。这样无需
+/// 回退流位置，也不会多读下一条目的字节。实际大小达到 32 位哨兵时只可能命中 64 位。
+///
 /// 无签名描述符的 CRC 恰好等于 `0x08074b50` 时，单凭字节流无法判断首字段是签名还是 CRC；
 /// JDK `ZipInputStream.readEnd` 也按签名解释，Kotlin 回退路径无法规避。这里保持同一边界，
 /// 不为该极端输入制造 Rust 与 Kotlin 的行为分叉。
-fn read_data_descriptor<R: Read>(source: &mut BufReader<R>, zip64: bool) -> Result<DataDescriptor> {
+fn read_data_descriptor<R: Read>(
+    source: &mut BufReader<R>,
+    expected_crc: u32,
+    expected_uncompressed_size: u64,
+    expected_compressed_size: u64,
+) -> Result<DataDescriptor> {
     let first = source.read_u32()?;
     let signed = first == 0x0807_4b50;
     let crc = if signed { source.read_u32()? } else { first };
-    let compressed_size = if zip64 {
-        source.read_u64()?
-    } else {
-        u64::from(source.read_u32()?)
+
+    let first_size_word = source.read_u32()?;
+    let second_size_word = source.read_u32()?;
+    let narrow = DataDescriptor {
+        crc,
+        compressed_size: u64::from(first_size_word),
+        uncompressed_size: u64::from(second_size_word),
     };
-    let uncompressed_size = if zip64 {
-        source.read_u64()?
-    } else {
-        u64::from(source.read_u32()?)
-    };
+    if !uses_zip64_descriptor(expected_compressed_size, expected_uncompressed_size)
+        && descriptor_matches(
+            narrow,
+            expected_crc,
+            expected_uncompressed_size,
+            expected_compressed_size,
+        )
+    {
+        return Ok(narrow);
+    }
+
+    let uncompressed_low = source.read_u32()?;
+    let uncompressed_high = source.read_u32()?;
     Ok(DataDescriptor {
         crc,
-        compressed_size,
-        uncompressed_size,
+        compressed_size: (u64::from(second_size_word) << 32) | u64::from(first_size_word),
+        uncompressed_size: (u64::from(uncompressed_high) << 32) | u64::from(uncompressed_low),
     })
 }
 
@@ -1053,15 +1026,23 @@ fn validate_descriptor(
     size: u64,
     compressed_size: u64,
 ) -> Result<()> {
-    if descriptor.crc != crc
-        || descriptor.uncompressed_size != size
-        || descriptor.compressed_size != compressed_size
-    {
+    if !descriptor_matches(descriptor, crc, size, compressed_size) {
         return Err(CoreError::Io(format!(
             "条目 {name} 的数据描述符与内容不一致"
         )));
     }
     Ok(())
+}
+
+fn descriptor_matches(
+    descriptor: DataDescriptor,
+    crc: u32,
+    uncompressed_size: u64,
+    compressed_size: u64,
+) -> bool {
+    descriptor.crc == crc
+        && descriptor.uncompressed_size == uncompressed_size
+        && descriptor.compressed_size == compressed_size
 }
 
 impl<R: Read> std::io::Read for BufReader<R> {
@@ -1133,7 +1114,8 @@ mod tests {
     fn reads_a_signed_zip64_data_descriptor() {
         let bytes = descriptor_bytes(true, true, 0x1122_3344, 0x1_0000_0005, 0x2_0000_0007);
         let mut source = BufReader::new(Cursor::new(bytes));
-        let descriptor = read_data_descriptor(&mut source, true).unwrap();
+        let descriptor =
+            read_data_descriptor(&mut source, 0x1122_3344, 0x2_0000_0007, 0x1_0000_0005).unwrap();
         assert_eq!(descriptor.crc, 0x1122_3344);
         assert_eq!(descriptor.compressed_size, 0x1_0000_0005);
         assert_eq!(descriptor.uncompressed_size, 0x2_0000_0007);
@@ -1143,7 +1125,8 @@ mod tests {
     fn reads_an_unsigned_zip64_data_descriptor() {
         let bytes = descriptor_bytes(false, true, 0x5566_7788, 0x3_0000_0009, 0x4_0000_000B);
         let mut source = BufReader::new(Cursor::new(bytes));
-        let descriptor = read_data_descriptor(&mut source, true).unwrap();
+        let descriptor =
+            read_data_descriptor(&mut source, 0x5566_7788, 0x4_0000_000B, 0x3_0000_0009).unwrap();
         assert_eq!(descriptor.crc, 0x5566_7788);
         assert_eq!(descriptor.compressed_size, 0x3_0000_0009);
         assert_eq!(descriptor.uncompressed_size, 0x4_0000_000B);
@@ -1153,11 +1136,29 @@ mod tests {
     fn rejects_a_truncated_zip64_data_descriptor() {
         let bytes = descriptor_bytes(true, true, 0x1122_3344, 0x1_0000_0005, 0x2_0000_0007);
         let mut source = BufReader::new(Cursor::new(bytes[..23].to_vec()));
-        let err = read_data_descriptor(&mut source, true).unwrap_err();
+        let err = read_data_descriptor(&mut source, 0x1122_3344, 0x2_0000_0007, 0x1_0000_0005)
+            .unwrap_err();
         assert!(
             err.to_string().contains("结束"),
             "应报描述符截断，实际：{err}"
         );
+    }
+
+    #[test]
+    fn reads_narrow_descriptors_without_consuming_following_bytes() {
+        for signed in [false, true] {
+            let mut bytes = descriptor_bytes(signed, false, 0x1122_3344, 0x1234, 0x5678);
+            bytes.extend_from_slice(b"NEXT");
+            let mut source = BufReader::new(Cursor::new(bytes));
+            let descriptor =
+                read_data_descriptor(&mut source, 0x1122_3344, 0x5678, 0x1234).unwrap();
+            assert_eq!(descriptor.crc, 0x1122_3344);
+            assert_eq!(descriptor.compressed_size, 0x1234);
+            assert_eq!(descriptor.uncompressed_size, 0x5678);
+            let mut rest = [0u8; 4];
+            assert!(source.read_exact_or_eof(&mut rest).unwrap());
+            assert_eq!(&rest, b"NEXT", "signed={signed}");
+        }
     }
 
     #[test]
@@ -1166,14 +1167,6 @@ mod tests {
         assert!(uses_zip64_descriptor(0xFFFF_FFFF, 0));
         assert!(uses_zip64_descriptor(0, 0xFFFF_FFFF));
         assert!(uses_zip64_descriptor(0x1_0000_0000, 0));
-    }
-
-    #[test]
-    fn selects_zip64_descriptors_for_forced_small_entries() {
-        assert!(uses_zip64_descriptor_for_header(45, false, 7, 5));
-        assert!(uses_zip64_descriptor_for_header(20, true, 7, 5));
-        assert!(!uses_zip64_descriptor_for_header(20, false, 7, 5));
-        assert!(uses_zip64_descriptor_for_header(20, false, 0xFFFF_FFFF, 5));
     }
 
     #[test]

@@ -9,6 +9,7 @@ import java.io.OutputStream
 import java.io.PushbackInputStream
 import java.util.zip.CRC32
 import java.util.zip.DataFormatException
+import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -365,7 +366,10 @@ internal fun validateEntryHeader(flags: Int, method: Int, name: String) {
  * 并返回 `null`，导致截断的条目被当成正常结尾。这里在 JDK 内部的 pushback 流外
  * 再包一层记录器，区分「合法结束」与「条目头截断 / 未知签名」。
  */
-private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
+internal class StrictZipInputStream(
+    input: InputStream,
+    inflaterOverride: Inflater? = null,
+) : ZipInputStream(input) {
     private val headerReads = HeaderReadRecorder()
     private var localEntries = 0L
     private var currentEntry: ZipEntry? = null
@@ -377,6 +381,9 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
     init {
         val inner = `in` as PushbackInputStream
         `in` = RecordingPushbackInputStream(inner, headerReads)
+        if (inflaterOverride != null) {
+            inf = inflaterOverride
+        }
     }
 
     fun nextEntryStrict(): ZipEntry? {
@@ -440,6 +447,9 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
                 currentEntryFinished = true
                 return -1
             }
+            if (inf.needsDictionary()) {
+                throw ZipException("DEFLATE 流需要预置字典，无法解压")
+            }
             if (inf.needsInput()) {
                 fill()
             }
@@ -452,6 +462,17 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
                 currentEntryCrc.update(b, off, read)
                 currentEntryBytesRead += read
                 return read
+            }
+            if (inf.finished()) {
+                finishForcedZip64Descriptor()
+                currentEntryFinished = true
+                return -1
+            }
+            if (inf.needsDictionary()) {
+                throw ZipException("DEFLATE 流需要预置字典，无法解压")
+            }
+            if (!inf.needsInput()) {
+                throw ZipException("DEFLATE 流没有取得进展")
             }
         }
     }
@@ -469,8 +490,18 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
         } else {
             first
         }
-        val compressedSize = readU64Strict(input, "ZIP Zip64 数据描述符截断")
-        val uncompressedSize = readU64Strict(input, "ZIP Zip64 数据描述符截断")
+        val firstSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val secondSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        if (forcedDescriptorMatches(crc, firstSizeWord, secondSizeWord)) {
+            return
+        }
+        val uncompressedLow = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val uncompressedHigh = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val compressedSize = firstSizeWord or (secondSizeWord shl 32)
+        val uncompressedSize = uncompressedLow or (uncompressedHigh shl 32)
+        if (forcedDescriptorMatches(crc, compressedSize, uncompressedSize)) {
+            return
+        }
         if (crc != currentEntryCrc.value) {
             throw ZipException(
                 "invalid entry CRC (expected 0x${crc.toString(16)} but got 0x${currentEntryCrc.value.toString(16)})",
@@ -487,6 +518,16 @@ private class StrictZipInputStream(input: InputStream) : ZipInputStream(input) {
             )
         }
     }
+
+    private fun forcedDescriptorMatches(
+        crc: Long,
+        compressedSize: Long,
+        uncompressedSize: Long,
+    ): Boolean =
+        crc == currentEntryCrc.value &&
+            compressedSize == inf.bytesRead &&
+            uncompressedSize == inf.bytesWritten &&
+            currentEntryBytesRead == inf.bytesWritten
 
     private fun readU32Strict(input: InputStream, message: String): Long {
         val bytes = ByteArray(4)
@@ -718,6 +759,7 @@ private class HeaderReadRecorder {
         val totalEntries = u16At(rest, 6)
         val commentLen = u16At(rest, 16)
         reader.skipExact(commentLen.toLong(), "ZIP EOCD comment 截断")
+        reader.ensureEof("ZIP EOCD 后存在多余字节")
         return totalEntries
     }
 
@@ -783,6 +825,11 @@ private class TailReader(
             readFully(buffer, 0, want, message)
             remaining -= want
         }
+    }
+
+    fun ensureEof(message: String) {
+        if (pos < prefixLen) throw IOException(message)
+        if (input.read() != -1) throw IOException(message)
     }
 
     private fun readFully(buffer: ByteArray, offset: Int, count: Int, message: String) {
