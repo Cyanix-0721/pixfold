@@ -1,6 +1,6 @@
 # S2 实施计划：统一导入 SourceProbe 与归档封面/页面只读预览
 
-> **状态**：进行中（2026-12-19 开工，分支 `d4/ui-redesign`，基线 `79cb7e5`）
+> **状态**：已提交离线收口（2026-12-19，分支 `d4/ui-redesign`，基线 `79cb7e5`，待用户后续真机核对）
 > **设计权威**：[`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](../specs/2026-12-15-d4a-d5-ui-redesign-design.md) §4.1 / §4.2 / §4.3 / §6 S2
 > **产品权威**：[`docs/product/HANDBOOK.md`](../../product/HANDBOOK.md)
 > **前置状态**：S1 已离线收口提交（`79cb7e5`，四道闸门全绿，待用户后续真机核对）；本轮用户裁决跳过真机先推进 S2。
@@ -74,3 +74,11 @@
 1. `s2_triage_mixed`（纯黑深色 / 浅色）：混排目录 / ZIP / CBZ 候选
 2. `s2_shelf_mixed`（纯黑深色 / 浅色）：3 列书架混排文件夹 / ZIP / CBZ（含缺元数据静默状态词与页数）
 3. `s2_workbench_archive_pages`（纯黑深色 / 浅色）：归档工作台 `页面` 分段（只读提示条 + 缺 `ComicInfo.xml` 横幅 + `去补全` + 4 列页面网格）
+
+## 5. S2 视觉打磨与用户裁决（2026-12-19）
+
+1. **同名系列归档合并**：`buildShelfGroups` 将同 `seriesKey` 的已确认归档并入同名系列行（≥2 个纯归档同 `seriesKey` 独立成系列；孤立归档回落散图组并按 `collectionOrder` 保序）。
+2. **文案统一与页数汇总**：`triage_kind_zip` 改为 `translatable="false">ZIP` 并移除 `values-zh` 冗余译文；`computeBenchSummary` 与 `buildTriageTree` 均接入可选 `probedByCollectionId`，计入已探测归档页数。
+3. **回退封面留白与废弃键清理**：`BookplateTokens.ProceduralCoverTypography` 增大带左上角标时的顶部内边距（`24dp → 34dp` / `30dp → 38dp`）；双语同步删除旧占位键 `workbench_packed_cbz_title` / `workbench_packed_cbz_body`。
+4. **A1 分组切换条**：`BookplateSegmentedSwitch` 增加可选选中色角色，待整理分组切换移至摘要正下方并等宽铺满（次级 `secondaryContainer`），移除 `ConnectedTogglePair`，底栏仅留全宽 `全部确认`。
+5. **1a 列数按钮**：新增 `ic_grid_view.xml`、删除 `ic_view_column.xml`，`ColumnCountButton` 改为紧凑 `FilledTonalButton`（`⊞ N`，外层播报 `N 列`、数字清除语义），同步更新 `S0CollectionWorkbenchScreen.kt`。右上角活动入口图标（`ic_history`）维持占位，留待 S6 接入。

@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,13 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalToggleButton
-import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -797,8 +792,8 @@ private fun ReadyWorkspaceContent(
     onOpenCollectionPack: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val summary = remember(collections, benchState) {
-        computeBenchSummary(collections, benchState)
+    val summary = remember(collections, benchState, probedByCollectionId) {
+        computeBenchSummary(collections, benchState, probedByCollectionId)
     }
     Column(modifier = modifier.fillMaxSize()) {
         WorkspaceStrip(
@@ -869,8 +864,12 @@ private fun TriageSectionContent(
     val ignoredCandidates = remember(benchState.candidates) {
         benchState.candidates.filter { it.disposition == CandidateDisposition.Ignored }
     }
-    val treeNodes = remember(benchState.candidates, benchState.expandedFolders) {
-        buildTriageTree(benchState.candidates, benchState.expandedFolders)
+    val treeNodes = remember(benchState.candidates, benchState.expandedFolders, probedByCollectionId) {
+        buildTriageTree(
+            candidates = benchState.candidates,
+            expandedFolders = benchState.expandedFolders,
+            probedByCollectionId = probedByCollectionId,
+        )
     }
     val highConfidenceCount = remember(benchState.candidates) {
         benchState.candidates.count {
@@ -927,6 +926,30 @@ private fun TriageSectionContent(
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!mergeMode) {
+                item(key = "triage-grouping") {
+                    BookplateSegmentedSwitch(
+                        options = listOf(
+                            stringResource(R.string.triage_group_by_dir),
+                            stringResource(R.string.triage_group_by_prefix),
+                        ),
+                        selectedIndex = if (benchState.groupingMode == TriageGroupingMode.ByDirectory) 0 else 1,
+                        onSelect = { index ->
+                            val target = if (index == 0) {
+                                TriageGroupingMode.ByDirectory
+                            } else {
+                                TriageGroupingMode.ByFilenamePrefix
+                            }
+                            onBenchStateChange(switchGroupingMode(benchState, collections, target))
+                        },
+                        optionTags = listOf(TAG_TRIAGE_GROUP_DIR, TAG_TRIAGE_GROUP_PREFIX),
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }
             }
@@ -1159,32 +1182,6 @@ private fun TriageSectionContent(
                     )
                 }
             } else {
-                ConnectedTogglePair(
-                    firstLabel = stringResource(R.string.triage_group_by_dir),
-                    secondLabel = stringResource(R.string.triage_group_by_prefix),
-                    firstSelected = benchState.groupingMode == TriageGroupingMode.ByDirectory,
-                    onSelectFirst = {
-                        onBenchStateChange(
-                            switchGroupingMode(
-                                benchState,
-                                collections,
-                                TriageGroupingMode.ByDirectory,
-                            ),
-                        )
-                    },
-                    onSelectSecond = {
-                        onBenchStateChange(
-                            switchGroupingMode(
-                                benchState,
-                                collections,
-                                TriageGroupingMode.ByFilenamePrefix,
-                            ),
-                        )
-                    },
-                    firstTag = TAG_TRIAGE_GROUP_DIR,
-                    secondTag = TAG_TRIAGE_GROUP_PREFIX,
-                    horizontalPadding = 12.dp,
-                )
                 Button(
                     onClick = { onBenchStateChange(confirmAllHighConfidence(benchState)) },
                     enabled = highConfidenceCount > 0,
@@ -1213,67 +1210,6 @@ private fun TriageSectionContent(
             },
             onDismiss = { kindDialogTarget = null },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ConnectedTogglePair(
-    firstLabel: String,
-    secondLabel: String,
-    firstSelected: Boolean,
-    onSelectFirst: () -> Unit,
-    onSelectSecond: () -> Unit,
-    firstTag: String,
-    secondTag: String,
-    modifier: Modifier = Modifier,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 12.dp,
-) {
-    val colors = FilledTonalToggleButtonDefaults.colors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    )
-    Row(
-        modifier = modifier.height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val options = listOf(
-            Triple(firstLabel, firstSelected, firstTag to onSelectFirst),
-            Triple(secondLabel, !firstSelected, secondTag to onSelectSecond),
-        )
-        options.forEachIndexed { index, (label, checked, tagAndClick) ->
-            val shapes = if (index == 0) {
-                ButtonGroupDefaults.connectedLeadingButtonShapes()
-            } else {
-                ButtonGroupDefaults.connectedTrailingButtonShapes()
-            }
-            FilledTonalToggleButton(
-                checked = checked,
-                onCheckedChange = { tagAndClick.second() },
-                shapes = shapes,
-                colors = colors,
-                border = if (!checked) pixFoldSurfaceBorder() else null,
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 8.dp),
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .heightIn(min = 48.dp)
-                    .testTag(tagAndClick.first),
-            ) {
-                Text(
-                    text = label,
-                    style = if (checked) {
-                        MaterialTheme.typography.labelLargeEmphasized
-                    } else {
-                        MaterialTheme.typography.labelLarge
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
     }
 }
 

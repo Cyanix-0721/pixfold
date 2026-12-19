@@ -171,7 +171,7 @@ private fun PagesTabBody(modifier: Modifier = Modifier) {
                 }
                 IconButton(onClick = {}) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_view_column),
+                        painter = painterResource(R.drawable.ic_grid_view),
                         contentDescription = "切换列数",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),

@@ -450,4 +450,56 @@ class WorkspaceBenchStateTest {
         assertEquals(2, split.candidates.size)
         assertTrue(split.candidates.all { it.kind == CandidateKind.ZipArchive && it.coverItem == null })
     }
+
+    @Test
+    fun `书架将同 seriesKey 的已确认文件夹 ZIP CBZ 合并进同一系列行并保持顺序`() {
+        val folderV1 = folder("青水庵/海辺の記録/01", listOf("001.jpg", "002.jpg"), seriesKey = "青水庵/海辺の記録", seriesName = "海辺の記録")
+        val zipV2 = zipArchive("青水庵/海辺の記録/02.zip", "02", seriesKey = "青水庵/海辺の記録")
+        val cbzV3 = packedCbz("青水庵/海辺の記録/03.cbz", "03", seriesKey = "青水庵/海辺の記録")
+        val collections = listOf(folderV1, zipV2, cbzV3)
+
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-merge-series", collections))
+        val groups = buildShelfGroups(state, collections)
+
+        assertEquals(1, groups.size)
+        val group = groups.single()
+        assertFalse(group.isLooseGroup)
+        assertEquals("海辺の記録", group.name)
+        assertEquals(listOf(folderV1.id, zipV2.id, cbzV3.id), group.cards.map { it.collectionId })
+        assertEquals(
+            listOf(CollectionSourceKind.Folder, CollectionSourceKind.Zip, CollectionSourceKind.Cbz),
+            group.cards.map { it.sourceKind },
+        )
+    }
+
+    @Test
+    fun `书架将无文件夹但同 seriesKey 的多个已确认归档合并为独立系列行`() {
+        val zipV1 = zipArchive("作品Z/01.zip", "01", seriesKey = "作品Z")
+        val cbzV2 = packedCbz("作品Z/02.cbz", "02", seriesKey = "作品Z")
+        val collections = listOf(zipV1, cbzV2)
+
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-archive-series", collections))
+        val groups = buildShelfGroups(state, collections)
+
+        assertEquals(1, groups.size)
+        val group = groups.single()
+        assertFalse(group.isLooseGroup)
+        assertEquals("作品Z", group.name)
+        assertEquals(listOf(zipV1.id, cbzV2.id), group.cards.map { it.collectionId })
+    }
+
+    @Test
+    fun `书架中单个带 seriesKey 但无匹配系列或兄弟归档的归档仍落入散图组`() {
+        val orphanZip = zipArchive("孤立/01.zip", "01", seriesKey = "孤立")
+        val otherFolder = folder("其他", listOf("001.jpg"))
+        val collections = listOf(orphanZip, otherFolder)
+
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-orphan-archive", collections))
+        val groups = buildShelfGroups(state, collections)
+
+        assertEquals(1, groups.size)
+        val loose = groups.single()
+        assertTrue(loose.isLooseGroup)
+        assertEquals(listOf(orphanZip.id, otherFolder.id), loose.cards.map { it.collectionId })
+    }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Material Icons "grid_view" (outlined, 2x2) — 网格列数按钮图标（2026-12-19 用户裁决 1a：
+  由写死三竖条的 view_column 替换为均匀 2×2 四格 + 当前列数数字）。
+
+  素材来源：https://github.com/google/material-design-icons
+            src/file/grid_view/materialiconsoutlined/24px.svg
+  License: Apache License 2.0
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M3,3v8h8V3H3z M9,9H5V5h4V9z M3,13v8h8v-8H3z M9,19H5v-4h4V19z M13,3v8h8V3H13z M19,9h-4V5h4V9z M13,13v8h8v-8H13z M19,19h-4v-4h4V19z" />
+</vector>

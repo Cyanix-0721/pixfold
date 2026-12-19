@@ -3,6 +3,7 @@ package com.cyanix.pixfold.domain.bench
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.naming.derivedNamesOf
 import com.cyanix.pixfold.domain.sort.naturalCompare
+import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
 
 private val PREFIX_SEPARATOR_RE = Regex("""[_\-\s]""")
@@ -260,6 +261,7 @@ fun buildTriageTree(
     candidates: List<TriageCandidate>,
     expandedFolders: Set<String>,
     showIgnored: Boolean = false,
+    probedByCollectionId: Map<String, ProbedSource> = emptyMap(),
 ): List<TriageTreeNode> {
     val visible = if (showIgnored) candidates else filterActiveCandidates(candidates)
     if (visible.isEmpty()) return emptyList()
@@ -279,7 +281,13 @@ fun buildTriageTree(
     }
 
     val output = ArrayList<TriageTreeNode>()
-    emitChildren(root, depth = 0, expandedFolders = expandedFolders, output = output)
+    emitChildren(
+        node = root,
+        depth = 0,
+        expandedFolders = expandedFolders,
+        probedByCollectionId = probedByCollectionId,
+        output = output,
+    )
     return output
 }
 
@@ -287,6 +295,7 @@ private fun emitChildren(
     node: MutableFolderNode,
     depth: Int,
     expandedFolders: Set<String>,
+    probedByCollectionId: Map<String, ProbedSource>,
     output: MutableList<TriageTreeNode>,
 ) {
     val sortedChildren = node.children.values.sortedWith { a, b -> naturalCompare(a.name, b.name) }
@@ -296,13 +305,19 @@ private fun emitChildren(
             path = child.path,
             name = child.name,
             depth = depth,
-            imageCount = child.totalImageCount(),
+            imageCount = child.totalImageCount(probedByCollectionId),
             subDirCount = child.children.size,
             candidateCount = child.totalCandidateCount(),
             isExpanded = isExpanded,
         )
         if (isExpanded) {
-            emitChildren(child, depth = depth + 1, expandedFolders = expandedFolders, output = output)
+            emitChildren(
+                node = child,
+                depth = depth + 1,
+                expandedFolders = expandedFolders,
+                probedByCollectionId = probedByCollectionId,
+                output = output,
+            )
         }
     }
     for (candidate in node.directCandidates) {
@@ -317,8 +332,17 @@ private class MutableFolderNode(
     val children = LinkedHashMap<String, MutableFolderNode>()
     val directCandidates = ArrayList<TriageCandidate>()
 
-    fun totalImageCount(): Int =
-        directCandidates.sumOf { it.imageCount } + children.values.sumOf { it.totalImageCount() }
+    fun totalImageCount(probedByCollectionId: Map<String, ProbedSource>): Int =
+        directCandidates.sumOf { candidate ->
+            if (
+                (candidate.kind == CandidateKind.PackedCbz || candidate.kind == CandidateKind.ZipArchive) &&
+                candidate.imageCount == 0
+            ) {
+                candidate.collectionIds.sumOf { probedByCollectionId[it]?.pageCount ?: 0 }
+            } else {
+                candidate.imageCount
+            }
+        } + children.values.sumOf { it.totalImageCount(probedByCollectionId) }
 
     fun totalCandidateCount(): Int =
         directCandidates.size + children.values.sumOf { it.totalCandidateCount() }
@@ -330,6 +354,7 @@ private class MutableFolderNode(
 fun computeBenchSummary(
     collections: List<ImageCollection>,
     state: WorkspaceBenchState,
+    probedByCollectionId: Map<String, ProbedSource> = emptyMap(),
 ): BenchSummary {
     val allDirs = HashSet<String>()
     val topLevelFolders = HashSet<String>()
@@ -343,7 +368,7 @@ fun computeBenchSummary(
     }
     return BenchSummary(
         totalDirCount = allDirs.size,
-        totalImageCount = collections.sumOf { it.images.size },
+        totalImageCount = collections.sumOf { probedByCollectionId[it.id]?.pageCount ?: it.images.size },
         nestedWarningCount = nestedDirWarnings(collections).size,
         packedCbzCount = collections.count { it.isPackedCbz },
         topLevelFolderCount = topLevelFolders.size,

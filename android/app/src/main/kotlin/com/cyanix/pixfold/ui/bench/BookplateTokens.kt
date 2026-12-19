@@ -383,7 +383,7 @@ private fun ProceduralCoverTypography(
                     .padding(
                         start = 14.dp,
                         end = 8.dp,
-                        top = if (reserveTopForBadge) 24.dp else 8.dp,
+                        top = if (reserveTopForBadge) 34.dp else 8.dp,
                         bottom = 6.dp,
                     ),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -418,7 +418,7 @@ private fun ProceduralCoverTypography(
                     .padding(
                         start = 22.dp,
                         end = 12.dp,
-                        top = if (reserveTopForBadge) 30.dp else 12.dp,
+                        top = if (reserveTopForBadge) 38.dp else 12.dp,
                         bottom = 10.dp,
                     ),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -517,6 +517,8 @@ fun BookplateSegmentedSwitch(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     optionTags: List<String> = emptyList(),
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
 ) {
     if (options.isEmpty()) return
     Surface(
@@ -543,7 +545,7 @@ fun BookplateSegmentedSwitch(
                         .clip(MaterialTheme.shapes.small)
                         .background(
                             if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                selectedContainerColor
                             } else {
                                 Color.Transparent
                             },
@@ -567,7 +569,7 @@ fun BookplateSegmentedSwitch(
                             }
                             ).withTnum(),
                         color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            selectedContentColor
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

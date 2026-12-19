@@ -2,6 +2,9 @@ package com.cyanix.pixfold.domain.bench
 
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.source.ProbedRole
+import com.cyanix.pixfold.domain.source.ProbedSource
+import com.cyanix.pixfold.domain.source.ProbedSourceKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -388,5 +391,54 @@ class TriageTreeBuilderTest {
         // 根包.zip 与 旧书.cbz 都是文件，不计入目录数或顶层目录数
         assertEquals(3, summary.totalDirCount)
         assertEquals(1, summary.topLevelFolderCount)
+    }
+
+    @Test
+    fun `computeBenchSummary 与 buildTriageTree 在传入 probedByCollectionId 时计入已探测归档页数`() {
+        val folderCol = folder("作者A/作品B/第01卷", listOf("1.jpg", "2.jpg"), seriesKey = "作者A/作品B")
+        val zipCol = zipArchive("作者A/压缩包1.zip", "压缩包1", seriesKey = "作者A")
+        val cbzCol = packedCbz("根包.cbz", "根包")
+        val collections = listOf(folderCol, zipCol, cbzCol)
+
+        val probedMap = mapOf(
+            zipCol.id to ProbedSource(
+                collectionId = zipCol.id,
+                sourceKind = ProbedSourceKind.Zip,
+                role = ProbedRole.Collection,
+                entries = emptyList(),
+                coverItem = null,
+                pageCount = 12,
+                hasComicInfo = false,
+                probeFailed = false,
+            ),
+            cbzCol.id to ProbedSource(
+                collectionId = cbzCol.id,
+                sourceKind = ProbedSourceKind.Cbz,
+                role = ProbedRole.Collection,
+                entries = emptyList(),
+                coverItem = null,
+                pageCount = 24,
+                hasComicInfo = true,
+                probeFailed = false,
+            ),
+        )
+
+        val state = buildInitialBenchState("ws-probed-summary", collections)
+        // 未传 probedByCollectionId 时保持原有仅统计非归档图片的行为
+        assertEquals(2, computeBenchSummary(collections, state).totalImageCount)
+        val rawAuthorHeader = buildTriageTree(state.candidates, emptySet())
+            .filterIsInstance<TriageTreeNode.FolderHeader>()
+            .single { it.path == "作者A" }
+        assertEquals(2, rawAuthorHeader.imageCount)
+
+        // 传入 probedByCollectionId 后计入已探测归档页数：2 + 12 + 24 = 38；作者A 子树：2 + 12 = 14
+        val summaryWithProbed = computeBenchSummary(collections, state, probedMap)
+        assertEquals(38, summaryWithProbed.totalImageCount)
+        val probedAuthorHeader = buildTriageTree(
+            candidates = state.candidates,
+            expandedFolders = emptySet(),
+            probedByCollectionId = probedMap,
+        ).filterIsInstance<TriageTreeNode.FolderHeader>().single { it.path == "作者A" }
+        assertEquals(14, probedAuthorHeader.imageCount)
     }
 }

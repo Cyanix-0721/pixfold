@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,11 +30,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -59,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -749,15 +749,13 @@ private fun ModeToggle(mode: ViewMode, onChange: (ViewMode) -> Unit) {
 }
 
 /**
- * 网格列数按钮 —— **纯图标**,点击展开下拉列表,长按显示说明
- * (用户 2026-09-26 第二轮裁决:「纯图标，但是当前值只在下拉列表显示，
- * 长按图标是显示说明这是列数」)。
+ * 网格列数按钮 —— 紧凑 `⊞ N` 图标+当前列数按钮,点击展开下拉列表,长按显示说明
+ * (2026-12-19 用户裁决 `1a`:由 2026-09-26 的纯图标三竖条 `ic_view_column` 改为
+ * 2×2 均匀四格 `ic_grid_view` + 当前列数数字,避免 4 列网格下产生「3 列」错觉并直读当前列数)。
  *
- * ## 为什么按钮上**不**显示当前列数
+ * ## 无障碍语义
  *
- * 用户明确要求纯图标。理由也成立:按钮只有 48dp,`4 列` 这样的文字会把它撑宽或换行,
- * 而列数是低频查看的信息 —— 需要时展开列表即可。代价是"当前几列"不再一眼可见,
- * 由 `contentDescription`(`a_cols_cd`,如「4 列」)向读屏用户补齐。
+ * 按钮外层 `contentDescription` 为 `a_cols_cd`(如「4 列」),内部数字 `Text` 清除语义以免读屏重复播报。
  *
  * ## 长按与点击为什么不冲突
  *
@@ -840,17 +838,34 @@ private fun ColumnCountButton(columns: Int, onSelect: (Int) -> Unit) {
             },
             state = rememberTooltipState(),
         ) {
-            FilledTonalIconButton(
+            FilledTonalButton(
                 onClick = { expanded = true },
-                shapes = IconButtonDefaults.shapes(),
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .testTag(TAG_COLUMN_BUTTON)
-                    // 纯图标 => 无障碍描述必须自己给:读屏用户看不到"几列",只能听。
+                    // 外层统一播报「N 列」,内部数字清除语义避免重复朗读。
                     .semantics { contentDescription = columnsCd },
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_view_column),
+                    painter = painterResource(R.drawable.ic_grid_view),
                     contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = columns.toString(),
+                    style = MaterialTheme.typography.labelLargeEmphasized.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         }

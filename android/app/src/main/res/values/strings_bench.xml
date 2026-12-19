@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   S1 Workspace Bench & Collection Workbench strings (English, default / fallback).
-  3 reserved keys carry per-entry tools:ignore="UnusedResources" until S2 / future metadata lands.
+  2 reserved keys carry per-entry tools:ignore="UnusedResources" until future metadata lands.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
 
@@ -95,7 +95,7 @@
     <string name="triage_kind_series">Series</string>
     <string name="triage_kind_loose">Loose images</string>
     <string name="triage_kind_cbz" translatable="false">CBZ</string>
-    <string name="triage_kind_zip">ZIP archive</string>
+    <string name="triage_kind_zip" translatable="false">ZIP</string>
     <string name="triage_suggestion_series">Looks like series</string>
     <string name="triage_suggestion_loose">Looks like loose images</string>
     <string name="triage_suggestion_folder">Folder</string>
@@ -142,8 +142,6 @@
     <string name="workbench_no_metadata_title">No book metadata needed</string>
     <string name="workbench_no_metadata_body">Organize to folder only sorts and renames images in place inside the current workspace.</string>
     <string name="workbench_switch_to_cbz">Switch to Pack as CBZ</string>
-    <string name="workbench_packed_cbz_title" tools:ignore="UnusedResources">Packed CBZ preview arrives in S2</string>
-    <string name="workbench_packed_cbz_body" tools:ignore="UnusedResources">You can switch to Info or Deliver now to edit metadata and pack settings.</string>
     <string name="workbench_archive_loading">Reading archive contents…</string>
     <string name="workbench_archive_empty_title">No images in archive</string>
     <string name="workbench_archive_empty_body">No supported image files were found inside this archive, or the archive could not be read.</string>

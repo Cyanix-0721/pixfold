@@ -318,16 +318,19 @@ fun buildShelfGroups(
     probedByCollectionId: Map<String, ProbedSource> = emptyMap(),
 ): List<ShelfSeriesGroup> {
     val collectionById = collections.associateBy { it.id }
-    val seriesGroups = ArrayList<ShelfSeriesGroup>()
+    val collectionOrder = collections.withIndex().associate { (index, collection) -> collection.id to index }
+    val seriesGroups = ArrayList<MutableShelfSeriesGroup>()
+    val seriesGroupIndexByKey = HashMap<String, Int>()
+    val pendingSeriesArchives = ArrayList<Pair<ImageCollection, ShelfCollectionCard>>()
     val looseCards = ArrayList<ShelfCollectionCard>()
     val seenCollectionIds = HashSet<String>()
 
     for (candidate in state.candidates) {
         if (candidate.disposition != CandidateDisposition.Confirmed) continue
-        val cards = candidate.collectionIds.mapNotNull { colId ->
+        val memberPairs = candidate.collectionIds.mapNotNull { colId ->
             if (!seenCollectionIds.add(colId)) return@mapNotNull null
             val collection = collectionById[colId] ?: return@mapNotNull null
-            toShelfCard(
+            val card = toShelfCard(
                 collection = collection,
                 candidateKind = candidate.kind,
                 volume = volumeByCollectionId[colId],
@@ -335,30 +338,87 @@ fun buildShelfGroups(
                 coverOverride = coverOverrideByCollectionId[colId],
                 probed = probedByCollectionId[colId],
             )
+            collection to card
         }
-        if (cards.isEmpty()) continue
+        if (memberPairs.isEmpty()) continue
         if (candidate.kind == CandidateKind.Series) {
-            seriesGroups += ShelfSeriesGroup(
+            val groupIndex = seriesGroups.size
+            seriesGroups += MutableShelfSeriesGroup(
                 key = "series:${candidate.id}",
                 name = candidate.displayName,
-                isLooseGroup = false,
-                cards = cards,
+                cards = memberPairs.map { it.second }.toMutableList(),
             )
+            memberPairs.map { it.first.seriesKey }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .forEach { seriesKey -> seriesGroupIndexByKey.putIfAbsent(seriesKey, groupIndex) }
         } else {
-            looseCards += cards
+            for ((collection, card) in memberPairs) {
+                if (collection.isArchive && collection.seriesKey.isNotEmpty()) {
+                    pendingSeriesArchives += collection to card
+                } else {
+                    looseCards += card
+                }
+            }
         }
     }
 
+    if (pendingSeriesArchives.isNotEmpty()) {
+        val archiveBuckets = LinkedHashMap<String, MutableList<Pair<ImageCollection, ShelfCollectionCard>>>()
+        for (pair in pendingSeriesArchives) {
+            archiveBuckets.getOrPut(pair.first.seriesKey) { mutableListOf() } += pair
+        }
+        var addedArchiveToLoose = false
+        for ((seriesKey, entries) in archiveBuckets) {
+            val existingIndex = seriesGroupIndexByKey[seriesKey]
+            if (existingIndex != null) {
+                val target = seriesGroups[existingIndex]
+                target.cards += entries.map { it.second }
+                target.cards.sortBy { collectionOrder[it.collectionId] ?: Int.MAX_VALUE }
+            } else if (entries.size >= 2) {
+                val firstCollection = entries.first().first
+                seriesGroups += MutableShelfSeriesGroup(
+                    key = "series:$seriesKey",
+                    name = firstCollection.seriesName.ifEmpty { seriesKey.substringAfterLast('/') },
+                    cards = entries.map { it.second }
+                        .sortedBy { collectionOrder[it.collectionId] ?: Int.MAX_VALUE }
+                        .toMutableList(),
+                )
+            } else {
+                looseCards += entries.single().second
+                addedArchiveToLoose = true
+            }
+        }
+        if (addedArchiveToLoose) {
+            looseCards.sortBy { collectionOrder[it.collectionId] ?: Int.MAX_VALUE }
+        }
+    }
+
+    val result = ArrayList<ShelfSeriesGroup>(seriesGroups.size + if (looseCards.isNotEmpty()) 1 else 0)
+    for (group in seriesGroups) {
+        result += ShelfSeriesGroup(
+            key = group.key,
+            name = group.name,
+            isLooseGroup = false,
+            cards = group.cards.toList(),
+        )
+    }
     if (looseCards.isNotEmpty()) {
-        seriesGroups += ShelfSeriesGroup(
+        result += ShelfSeriesGroup(
             key = LOOSE_GROUP_KEY,
             name = LOOSE_GROUP_DEFAULT_NAME,
             isLooseGroup = true,
             cards = looseCards,
         )
     }
-    return seriesGroups
+    return result
 }
+
+private class MutableShelfSeriesGroup(
+    val key: String,
+    val name: String,
+    val cards: MutableList<ShelfCollectionCard>,
+)
 
 private fun toShelfCard(
     collection: ImageCollection,
