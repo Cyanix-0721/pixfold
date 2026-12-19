@@ -95,6 +95,7 @@
     <string name="triage_kind_series">Series</string>
     <string name="triage_kind_loose">Loose images</string>
     <string name="triage_kind_cbz" translatable="false">CBZ</string>
+    <string name="triage_kind_zip" tools:ignore="UnusedResources">ZIP archive</string>
     <string name="triage_suggestion_series">Looks like series</string>
     <string name="triage_suggestion_loose">Looks like loose images</string>
     <string name="triage_suggestion_folder">Folder</string>
@@ -121,6 +122,7 @@
     </plurals>
     <string name="shelf_status_ready">Ready</string>
     <string name="shelf_status_packed_cbz">Packed CBZ</string>
+    <string name="shelf_status_missing_comicinfo" tools:ignore="UnusedResources">Missing metadata</string>
     <string name="shelf_loose_group_title">Loose images</string>
     <string name="shelf_empty_title">Nothing confirmed yet</string>
     <string name="shelf_empty_body">Confirm items in To review to show them on the shelf.</string>
@@ -142,6 +144,12 @@
     <string name="workbench_switch_to_cbz">Switch to Pack as CBZ</string>
     <string name="workbench_packed_cbz_title">Packed CBZ preview arrives in S2</string>
     <string name="workbench_packed_cbz_body">You can switch to Info or Deliver now to edit metadata and pack settings.</string>
+    <string name="workbench_archive_loading" tools:ignore="UnusedResources">Reading archive contents…</string>
+    <string name="workbench_archive_empty_title" tools:ignore="UnusedResources">No images in archive</string>
+    <string name="workbench_archive_empty_body" tools:ignore="UnusedResources">No supported image files were found inside this archive, or the archive could not be read.</string>
+    <string name="workbench_archive_readonly_hint" tools:ignore="UnusedResources">Read-only preview. Changes will not modify the original archive.</string>
+    <string name="workbench_missing_comicinfo_banner" tools:ignore="UnusedResources">No ComicInfo.xml found in this archive.</string>
+    <string name="workbench_go_fill_metadata" tools:ignore="UnusedResources">Add metadata</string>
     <string name="workbench_endpoint_folder">Organize to folder</string>
     <string name="workbench_endpoint_cbz">Pack as CBZ</string>
     <string name="workbench_inplace_output_title">Output: current workspace</string>
