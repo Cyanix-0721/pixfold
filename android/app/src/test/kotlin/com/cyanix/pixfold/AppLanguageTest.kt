@@ -84,7 +84,9 @@ class AppLanguageTest {
      * 那会把缺陷从"乱清"变成"根本不生效"。
      */
     @Test
-    fun `changing language in settings writes system per-app locale`() {        rule.setContent { PixFoldApp(store = InMemorySettingsStore(), workspaceSource = ReadyWorkspaceSource()) }
+    fun `changing language in settings writes system per-app locale`() {
+        // 过渡期：本用例通过旧双卡片首页右上角 TAG_SETTINGS_BUTTON 进入设置页。
+        rule.setContent { PixFoldApp(store = InMemorySettingsStore(), workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) }
         rule.waitForIdle()
 
         // 首页 → 设置

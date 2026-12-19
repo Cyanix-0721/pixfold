@@ -204,7 +204,7 @@ class TransitionStyleTest {
     @Test
     fun `the step level back gesture fades without scaling`() {
         rule.setContent {
-            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource())
+            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) // 过渡期：从旧首页进入设置/工作流
         }
         openNamingStep()
 
@@ -258,6 +258,7 @@ class TransitionStyleTest {
                     ),
                 ),
                 workspaceSource = ReadyWorkspaceSource(),
+                useLegacyHome = true, // 过渡期：从旧首页右上角进设置页
             )
         }
         openSettingsPage()
@@ -319,7 +320,7 @@ class TransitionStyleTest {
     @Test
     fun `the settings return follows the swipe edge direction`() {
         rule.setContent {
-            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource())
+            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) // 过渡期：从旧首页进入设置/工作流
         }
         openSettingsPage()
 
@@ -373,7 +374,7 @@ class TransitionStyleTest {
     @Test
     fun `workflow return slides horizontally without scaling`() {
         rule.setContent {
-            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource())
+            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = true)), workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) // 过渡期：从旧首页进入设置/工作流
         }
         rule.waitForIdle()
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
@@ -414,7 +415,7 @@ class TransitionStyleTest {
     @Test
     fun `with the switch off neither level transforms`() {
         rule.setContent {
-            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = false)), workspaceSource = ReadyWorkspaceSource())
+            PixFoldApp(store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = false)), workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) // 过渡期：从旧首页进入设置
         }
         openSettingsPage()
 

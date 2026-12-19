@@ -35,7 +35,7 @@ class HomeScreenTest {
 
     @Test
     fun `home renders both workflow entries`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).assertIsDisplayed()
         rule.onNodeWithText(TestText.of(R.string.home_workflow_b)).assertIsDisplayed()
     }
