@@ -1,6 +1,6 @@
 # S3 实施计划：两种终点彻底拆分（整理到文件夹 ↔ 打包成 CBZ）
 
-> **状态**：进行中（2026-12-19 开工，分支 `d4/ui-redesign`，基线 `d5d6c6b`）
+> **状态**：待视觉确认（2026-12-19，分支 `d4/ui-redesign`，基线 `d5d6c6b`；离线实现、8 图渲染与全量四道闸门已绿，待用户目视确认/微调与后续真机核对）
 > **设计权威**：[`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](../specs/2026-12-15-d4a-d5-ui-redesign-design.md) §4.3 / §4.5 / §6 S3
 > **产品权威**：[`docs/product/HANDBOOK.md`](../../product/HANDBOOK.md)
 > **前置状态**：S0 静态稿确认、S1（`79cb7e5`）与 S2（`d5d6c6b`）均已离线收口提交（待用户后续真机核对）。
@@ -60,3 +60,8 @@
 2. `s3_workbench_delivery_folder`（纯黑深色 / 浅色）：`整理到文件夹` 交付摘要 + 实时改名统计 + 命名规则（零 ComicInfo）
 3. `s3_workbench_delivery_folder_done`（纯黑深色 / 浅色）：`整理到文件夹` 终态（`已整理 N 张 → 当前工作区` + 在文件管理器中打开 + 回页面继续调整 + 报告）
 4. `s3_workbench_delivery_cbz`（纯黑深色 / 浅色）：`打包成 CBZ` 交付摘要 + 元数据变更计数 + 冲突提示 + 打包预览
+
+## 5. 目视检查待确认项（2026-12-19）
+
+1. `s3_workbench_delivery_cbz`：`CbzDeliverySummary` 与下方 `PackPreviewPage` 头卡重复展示了输出路径、冲突提示与 `待确认：卷号缺失`，后续可收拢嵌态头部。
+2. `s3_workbench_delivery_folder`：摘要右上 `生成预览` 与下方 `命名规则 | 改名计划`、底栏 `下一步：执行计划` 同指改名计划视图，后续可收束为单一入口。

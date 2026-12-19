@@ -59,6 +59,7 @@
 | [`notes/d4-m3e-ui-polish.md`](notes/d4-m3e-ui-polish.md) | Material 3 Expressive（`material3 1.5.0-rc01`）UI 全面升级与 D4a 细节打磨实证（U1–U4 API 核验、30 张 Roborazzi 黄金图矩阵、跨切片红线与 **M1–M9 + U1–U4 + `d4/ui-polish-m3e` 第一/二轮联合待真机核对清单**） |
 | [`notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`](notes/2026-12-15-handoff-rust-core-and-ui-redesign.md) | **交接**：核心迁移（`domain/pack` 的 IO+zip → Rust，经 UniFFI 接安卓）→ 之后再做 UI 重构。含已勘明的迁移范围（只有 3 个文件需 Rust 化）、现成验收判据、本轮 11 条已裁决事项、以及「项目当前零 NDK/Cargo 配置」这一已知坑 |
 | [`notes/rust-core-migration.md`](notes/rust-core-migration.md) | **Rust 核心迁移（IO + zip）实施笔记**（2026-12-16）：CbzCodec 端口 + CbzCodecRegistry 注入、SpillStore 端口替掉 java.io.File、rust/pixfold-core（zip 写入 / 转写 / CRC32 / JNI 桥）、golden 逐字节等价与契约测试、工具链（mise rust gnu + NDK r30 30.0.16248370 + scoop mingw）、11 条踩坑记录、未做项与待办 |
+| [`notes/2026-12-19-handoff-d4-ui-redesign-s0-s3.md`](notes/2026-12-19-handoff-d4-ui-redesign-s0-s3.md) | **跨机交接（S0–S3 → S4–S9）**（2026-12-19）：分支 `d4/ui-redesign` 进度、已拍板视觉/交互裁决、最新四道闸门读数、S3 两处待确认冗余、基线漂移与接续技能列表 |
 
 ### 第四层：规格与计划（superpowers 产物）
 
@@ -79,11 +80,11 @@
 | [`superpowers/plans/2026-11-24-live-ui-preview.md`](superpowers/plans/2026-11-24-live-ui-preview.md) | 已执行计划（实时 UI 预览画廊） | 仅溯源时读 |
 | [`superpowers/specs/2026-11-25-live-device-showcase-design.md`](superpowers/specs/2026-11-25-live-device-showcase-design.md) | 已实施规格（真机 scrcpy 与 Debug 15 场景直达） | 改 `DebugShowcaseScreen` / `scripts/live_device.py` 或多态入口时读 |
 | [`superpowers/plans/2026-11-25-live-device-showcase.md`](superpowers/plans/2026-11-25-live-device-showcase.md) | 已执行计划（真机 scrcpy 与 Debug 15 场景直达） | 仅溯源时读 |
-| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S3 进行中**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
+| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S3 待视觉确认，待进 S4**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
 | [`superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md`](superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md) | **已完成（S0 静态稿确认）** | 已确认 S0（6 屏 × 纯黑深色/浅色静态视觉稿与无障碍守卫） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md`](superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md) | **已提交离线收口（待真机核对）** | S1 工作区处理台 + 待整理目录树 + 3 列书架 + 图集工作台三段壳（已合入并提交 `79cb7e5`） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md`](superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md) | **已提交离线收口（待真机核对）** | S2 统一导入 `SourceProbe`、ZIP/CBZ 中央目录探测与只读归档预览（已合入并提交 `d5d6c6b`） |
-| [`superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md`](superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md) | **进行中（S3 实施计划）** | 执行 S3（两种终点彻底拆分：整理到文件夹原地终态 ↔ 打包成 CBZ 分组信息页与摘要）时读 |
+| [`superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md`](superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md) | **待视觉确认（离线四道闸门已绿，待微调/真机）** | 执行 S3（两种终点彻底拆分：整理到文件夹原地终态 ↔ 打包成 CBZ 分组信息页与摘要）时读 |
 
 ### 附：项目级 skill（`.agents/skills/`）
 
