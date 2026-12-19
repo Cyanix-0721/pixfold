@@ -57,4 +57,53 @@ class PackedCbzVolumeTest {
         assertEquals(0, same.pageCount)
         assertEquals(null, same.packedPageCount)
     }
+
+    @Test
+    fun `sourceZip collection is excluded until images are probed and keeps cbz output name`() {
+        val zipCollection = ImageCollection(
+            id = "系列A/第02卷.zip",
+            name = "第02卷",
+            rootDirName = "第02卷",
+            images = emptyList(),
+            seriesKey = "系列A",
+            seriesName = "系列A",
+            sourceZip = SourceItem(
+                id = "content://tree/doc/z",
+                collectionId = "系列A/第02卷.zip",
+                dir = "系列A",
+                baseName = "第02卷",
+                ext = "zip",
+                sizeBytes = 2000L,
+                modifiedEpochMillis = 9L,
+                createdEpochMillis = null,
+                seed = 2,
+                uri = "content://tree/doc/z",
+            ),
+        )
+        val unprobed = comicVolumesFrom(listOf(zipCollection), "test", OutputExistsProbe { false }).single()
+        assertEquals(false, unprobed.included)
+        assertTrue(unprobed.pages.isEmpty())
+        assertTrue(unprobed.cbzFileName.endsWith(".cbz"))
+        assertEquals("系列A", unprobed.outputDir)
+
+        val probedPage = SourceItem(
+            id = "pixfold-archive://entry?archive=z&path=001.jpg",
+            collectionId = zipCollection.id,
+            dir = "",
+            baseName = "001",
+            ext = "jpg",
+            sizeBytes = 500L,
+            modifiedEpochMillis = 9L,
+            createdEpochMillis = null,
+            seed = 3,
+            uri = "pixfold-archive://entry?archive=z&path=001.jpg",
+        )
+        val probed = comicVolumesFrom(
+            listOf(zipCollection.copy(images = listOf(probedPage))),
+            "test",
+            OutputExistsProbe { false },
+        ).single()
+        assertEquals(true, probed.included)
+        assertEquals(1, probed.pages.size)
+    }
 }

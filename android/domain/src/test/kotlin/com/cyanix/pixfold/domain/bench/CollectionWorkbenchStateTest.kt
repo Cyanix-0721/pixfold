@@ -63,4 +63,27 @@ class CollectionWorkbenchStateTest {
         assertEquals(DeliveryEndpoint.PackToCbz, defaultDeliveryEndpointFor(inSeries))
         assertEquals(DeliveryEndpoint.PackToCbz, defaultDeliveryEndpointFor(packed))
     }
+
+    @Test
+    fun `根级 ZIP 归档默认打包成 CBZ`() {
+        val zip = ImageCollection(
+            id = "raw.zip",
+            name = "raw",
+            rootDirName = "raw",
+            images = emptyList(),
+            sourceZip = SourceItem(
+                id = "raw.zip",
+                collectionId = "raw.zip",
+                dir = "",
+                baseName = "raw",
+                ext = "zip",
+                sizeBytes = 2048L,
+                modifiedEpochMillis = 0L,
+                createdEpochMillis = null,
+                seed = 1,
+                uri = "content://doc/raw.zip",
+            ),
+        )
+        assertEquals(DeliveryEndpoint.PackToCbz, defaultDeliveryEndpointFor(zip))
+    }
 }

@@ -35,6 +35,14 @@ data class SourceDoc(
      */
     val isCbzFile: Boolean get() = displayName.endsWith(".cbz", ignoreCase = true)
 
+    /**
+     * 未打包的 ZIP 压缩包卷（一个 `.zip` 文件 = 一卷只读归档来源）。
+     *
+     * 与 [isCbzFile] 同口径按文件名后缀判（大小写不敏感），不按 MIME：
+     * 避免不同 SAF provider 上报 `application/octet-stream` 时漏识别。
+     */
+    val isZipFile: Boolean get() = displayName.endsWith(".zip", ignoreCase = true)
+
     companion object {
         /** 与 `DocumentsContract.Document.MIME_TYPE_DIR` 同值。写死常量是为了不 import Android。 */
         const val MIME_TYPE_DIR: String = "vnd.android.document/directory"

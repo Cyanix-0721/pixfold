@@ -42,9 +42,23 @@ data class ImageCollection(
      * 「整理图片」与「打包」。
      */
     val packedCbz: SourceItem? = null,
+    /**
+     * 非空 ⇒ 这个集合来自一个**未封装的 `.zip` 压缩包**（S2 统一导入）。
+     * 与 [packedCbz] 一样，扫描期 [images] 为空，需通过 `SourceProbe` 按中央目录只读探测。
+     */
+    val sourceZip: SourceItem? = null,
 ) {
     /** 是不是已打包的 CBZ 卷。 */
     val isPackedCbz: Boolean get() = packedCbz != null
+
+    /** 是不是 `.zip` 归档卷。 */
+    val isZipArchive: Boolean get() = sourceZip != null
+
+    /** 归档源文件条目（`.cbz` 优先，其次 `.zip`）；普通图片目录为 `null`。 */
+    val archiveItem: SourceItem? get() = packedCbz ?: sourceZip
+
+    /** 是不是归档来源（`.cbz` 或 `.zip`）。 */
+    val isArchive: Boolean get() = packedCbz != null || sourceZip != null
 
     /**
      * [name] 推导出的展示形态。

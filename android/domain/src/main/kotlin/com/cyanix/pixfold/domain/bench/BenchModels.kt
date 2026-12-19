@@ -25,6 +25,7 @@ enum class CandidateKind {
     Series,
     LooseImages,
     PackedCbz,
+    ZipArchive,
     Pending,
 }
 
@@ -42,6 +43,7 @@ enum class CandidateDisposition {
  */
 enum class CollectionSourceKind {
     Folder,
+    Zip,
     Cbz,
 }
 
@@ -53,6 +55,7 @@ sealed interface ShelfStatusKind {
     data class PendingIssues(val count: Int) : ShelfStatusKind
     data object MissingVolumeNumber : ShelfStatusKind
     data object PackedCbz : ShelfStatusKind
+    data object MissingComicInfo : ShelfStatusKind
 }
 
 /**
@@ -103,6 +106,7 @@ data class BenchSummary(
     val topLevelFolderCount: Int,
     val unconfirmedCount: Int,
     val confirmedCollectionCount: Int,
+    val zipArchiveCount: Int = 0,
 )
 
 /**

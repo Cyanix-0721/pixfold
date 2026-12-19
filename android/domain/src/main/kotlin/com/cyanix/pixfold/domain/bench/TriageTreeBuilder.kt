@@ -32,7 +32,7 @@ private fun buildByDirectory(collections: List<ImageCollection>): List<TriageCan
     val seriesBuckets = LinkedHashMap<String, MutableList<ImageCollection>>()
 
     for (collection in collections) {
-        if (!collection.isPackedCbz && collection.seriesKey.isNotEmpty()) {
+        if (!collection.isArchive && collection.seriesKey.isNotEmpty()) {
             val bucket = seriesBuckets[collection.seriesKey]
             if (bucket == null) {
                 val newBucket = mutableListOf(collection)
@@ -70,20 +70,30 @@ private fun buildByDirectory(collections: List<ImageCollection>): List<TriageCan
                     coverItem = members.firstOrNull { it.images.isNotEmpty() }?.images?.firstOrNull(),
                 )
             }
-            is ImageCollection -> {
-                if (slot.isPackedCbz) {
-                    TriageCandidate(
-                        id = "dir:cbz:${slot.id}",
-                        displayName = slot.name,
-                        parentPath = slot.seriesKey,
-                        kind = CandidateKind.PackedCbz,
-                        collectionIds = listOf(slot.id),
-                        imageCount = 0,
-                        volumeCount = 1,
-                        isHighConfidence = true,
-                        coverItem = null,
-                    )
-                } else {
+            is ImageCollection -> when {
+                slot.isPackedCbz -> TriageCandidate(
+                    id = "dir:cbz:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.PackedCbz,
+                    collectionIds = listOf(slot.id),
+                    imageCount = 0,
+                    volumeCount = 1,
+                    isHighConfidence = true,
+                    coverItem = null,
+                )
+                slot.isZipArchive -> TriageCandidate(
+                    id = "dir:zip:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.ZipArchive,
+                    collectionIds = listOf(slot.id),
+                    imageCount = 0,
+                    volumeCount = 1,
+                    isHighConfidence = true,
+                    coverItem = null,
+                )
+                else -> {
                     val imageCount = slot.images.size
                     val kind = if (imageCount == 0) CandidateKind.Pending else CandidateKind.LooseImages
                     TriageCandidate(
@@ -109,7 +119,7 @@ private fun buildByFilenamePrefix(collections: List<ImageCollection>): List<Tria
     val prefixBuckets = LinkedHashMap<String, PrefixBucket>()
 
     for (collection in collections) {
-        if (collection.isPackedCbz || collection.images.isEmpty()) {
+        if (collection.isArchive || collection.images.isEmpty()) {
             slots += collection
             continue
         }
@@ -161,44 +171,51 @@ private fun buildByFilenamePrefix(collections: List<ImageCollection>): List<Tria
                     )
                 }
             }
-            is ImageCollection -> {
-                if (slot.isPackedCbz) {
-                    TriageCandidate(
-                        id = "pfx:cbz:${slot.id}",
-                        displayName = slot.name,
-                        parentPath = slot.seriesKey,
-                        kind = CandidateKind.PackedCbz,
-                        collectionIds = listOf(slot.id),
-                        imageCount = 0,
-                        volumeCount = 1,
-                        isHighConfidence = true,
-                        coverItem = null,
-                    )
-                } else if (slot.images.isEmpty()) {
-                    TriageCandidate(
-                        id = "pfx:pending:${slot.id}",
-                        displayName = slot.name,
-                        parentPath = slot.seriesKey,
-                        kind = CandidateKind.Pending,
-                        collectionIds = listOf(slot.id),
-                        imageCount = 0,
-                        volumeCount = 1,
-                        isHighConfidence = false,
-                        coverItem = null,
-                    )
-                } else {
-                    TriageCandidate(
-                        id = "pfx:col:${slot.id}",
-                        displayName = slot.name,
-                        parentPath = slot.seriesKey,
-                        kind = CandidateKind.LooseImages,
-                        collectionIds = listOf(slot.id),
-                        imageCount = slot.images.size,
-                        volumeCount = 1,
-                        isHighConfidence = true,
-                        coverItem = slot.images.firstOrNull(),
-                    )
-                }
+            is ImageCollection -> when {
+                slot.isPackedCbz -> TriageCandidate(
+                    id = "pfx:cbz:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.PackedCbz,
+                    collectionIds = listOf(slot.id),
+                    imageCount = 0,
+                    volumeCount = 1,
+                    isHighConfidence = true,
+                    coverItem = null,
+                )
+                slot.isZipArchive -> TriageCandidate(
+                    id = "pfx:zip:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.ZipArchive,
+                    collectionIds = listOf(slot.id),
+                    imageCount = 0,
+                    volumeCount = 1,
+                    isHighConfidence = true,
+                    coverItem = null,
+                )
+                slot.images.isEmpty() -> TriageCandidate(
+                    id = "pfx:pending:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.Pending,
+                    collectionIds = listOf(slot.id),
+                    imageCount = 0,
+                    volumeCount = 1,
+                    isHighConfidence = false,
+                    coverItem = null,
+                )
+                else -> TriageCandidate(
+                    id = "pfx:col:${slot.id}",
+                    displayName = slot.name,
+                    parentPath = slot.seriesKey,
+                    kind = CandidateKind.LooseImages,
+                    collectionIds = listOf(slot.id),
+                    imageCount = slot.images.size,
+                    volumeCount = 1,
+                    isHighConfidence = true,
+                    coverItem = slot.images.firstOrNull(),
+                )
             }
             else -> error("Unexpected slot type: $slot")
         }
@@ -320,7 +337,7 @@ fun computeBenchSummary(
         if (collection.seriesKey.isNotEmpty()) {
             addAncestorPaths(collection.seriesKey, allDirs, topLevelFolders)
         }
-        if (!collection.isPackedCbz && collection.id.isNotEmpty()) {
+        if (!collection.isArchive && collection.id.isNotEmpty()) {
             addAncestorPaths(collection.id, allDirs, topLevelFolders)
         }
     }
@@ -336,6 +353,7 @@ fun computeBenchSummary(
             .flatMap { it.collectionIds }
             .toSet()
             .size,
+        zipArchiveCount = collections.count { !it.isPackedCbz && it.isZipArchive },
     )
 }
 

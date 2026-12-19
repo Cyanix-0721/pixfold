@@ -4,6 +4,7 @@ import com.cyanix.pixfold.domain.comic.parseVolumeNumber
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
 
 private const val LOOSE_GROUP_KEY = "loose"
@@ -68,7 +69,7 @@ fun reconcileBenchState(
             collectionIds = remainingIds,
             volumeCount = remainingIds.size,
             imageCount = members.sumOf { it.images.size },
-            coverItem = if (members.all { it.isPackedCbz }) {
+            coverItem = if (members.all { it.isArchive }) {
                 null
             } else {
                 members.firstOrNull { it.images.isNotEmpty() }?.images?.firstOrNull()
@@ -223,6 +224,7 @@ fun splitCandidate(
         val kind = when {
             collection == null -> CandidateKind.Pending
             collection.isPackedCbz -> CandidateKind.PackedCbz
+            collection.isZipArchive -> CandidateKind.ZipArchive
             collection.images.isEmpty() -> CandidateKind.Pending
             else -> CandidateKind.LooseImages
         }
@@ -237,7 +239,7 @@ fun splitCandidate(
             volumeCount = 1,
             isHighConfidence = kind != CandidateKind.Pending,
             disposition = CandidateDisposition.Unconfirmed,
-            coverItem = if (collection == null || collection.isPackedCbz) null else collection.images.firstOrNull(),
+            coverItem = if (collection == null || collection.isArchive) null else collection.images.firstOrNull(),
             isManualOverride = true,
         )
     }
@@ -264,10 +266,10 @@ fun mergeCandidates(
     val firstIndex = state.candidates.indexOfFirst { it.id in candidateIds }
     val usedIds = state.candidates.filter { it.id !in candidateIds }.mapTo(HashSet()) { it.id }
     val mergedCollectionIds = targets.flatMap { it.collectionIds }.distinct()
-    val mergedKind = if (targets.all { it.kind == CandidateKind.PackedCbz }) {
-        CandidateKind.PackedCbz
-    } else {
-        CandidateKind.Series
+    val mergedKind = when {
+        targets.all { it.kind == CandidateKind.PackedCbz } -> CandidateKind.PackedCbz
+        targets.all { it.kind == CandidateKind.ZipArchive } -> CandidateKind.ZipArchive
+        else -> CandidateKind.Series
     }
     val mergedId = ensureUniqueId(
         baseId = "manual:merge:${mergedCollectionIds.sorted().joinToString("|")}",
@@ -283,7 +285,7 @@ fun mergeCandidates(
         volumeCount = mergedCollectionIds.size,
         isHighConfidence = mergedKind != CandidateKind.Pending,
         disposition = CandidateDisposition.Unconfirmed,
-        coverItem = if (mergedKind == CandidateKind.PackedCbz) {
+        coverItem = if (mergedKind == CandidateKind.PackedCbz || mergedKind == CandidateKind.ZipArchive) {
             null
         } else {
             targets.firstNotNullOfOrNull { it.coverItem }
@@ -313,6 +315,7 @@ fun buildShelfGroups(
     collections: List<ImageCollection>,
     volumeByCollectionId: Map<String, ComicVolume> = emptyMap(),
     coverOverrideByCollectionId: Map<String, SourceItem?> = emptyMap(),
+    probedByCollectionId: Map<String, ProbedSource> = emptyMap(),
 ): List<ShelfSeriesGroup> {
     val collectionById = collections.associateBy { it.id }
     val seriesGroups = ArrayList<ShelfSeriesGroup>()
@@ -330,6 +333,7 @@ fun buildShelfGroups(
                 volume = volumeByCollectionId[colId],
                 hasCoverOverride = coverOverrideByCollectionId.containsKey(colId),
                 coverOverride = coverOverrideByCollectionId[colId],
+                probed = probedByCollectionId[colId],
             )
         }
         if (cards.isEmpty()) continue
@@ -362,16 +366,31 @@ private fun toShelfCard(
     volume: ComicVolume?,
     hasCoverOverride: Boolean,
     coverOverride: SourceItem?,
+    probed: ProbedSource?,
 ): ShelfCollectionCard {
     val volumeNumber = volume?.volume ?: parseVolumeNumber(collection.name)
-    val coverItem = if (hasCoverOverride) coverOverride else collection.images.firstOrNull()
+    val coverItem = when {
+        hasCoverOverride -> coverOverride
+        probed != null -> probed.coverItem
+        else -> collection.images.firstOrNull()
+    }
+    val sourceKind = when {
+        collection.isPackedCbz -> CollectionSourceKind.Cbz
+        collection.isZipArchive -> CollectionSourceKind.Zip
+        else -> CollectionSourceKind.Folder
+    }
+    val imageCount = when {
+        probed?.pageCount != null -> probed.pageCount
+        collection.isArchive -> volume?.packedPageCount ?: 0
+        else -> collection.images.size
+    }
     return ShelfCollectionCard(
         collectionId = collection.id,
         title = collection.name,
-        sourceKind = if (collection.isPackedCbz) CollectionSourceKind.Cbz else CollectionSourceKind.Folder,
-        imageCount = if (collection.isPackedCbz) (volume?.packedPageCount ?: 0) else collection.images.size,
+        sourceKind = sourceKind,
+        imageCount = imageCount,
         volumeMark = volumeNumber?.toString()?.padStart(2, '0'),
-        status = shelfStatusOf(collection, candidateKind, volume),
+        status = shelfStatusOf(collection, candidateKind, volume, probed),
         coverItem = coverItem,
     )
 }
@@ -380,7 +399,9 @@ private fun shelfStatusOf(
     collection: ImageCollection,
     candidateKind: CandidateKind,
     volume: ComicVolume?,
+    probed: ProbedSource?,
 ): ShelfStatusKind = when {
+    collection.isArchive && probed?.isMissingComicInfo == true -> ShelfStatusKind.MissingComicInfo
     collection.isPackedCbz -> ShelfStatusKind.PackedCbz
     volume != null -> {
         val issues = volume.pendingIssues
