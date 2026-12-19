@@ -64,6 +64,32 @@ class TriageTreeBuilderTest {
         ),
     )
 
+    private fun zipArchive(
+        id: String,
+        stem: String,
+        seriesKey: String = "",
+        seriesName: String = if (seriesKey.isEmpty()) "" else seriesKey.substringAfterLast('/'),
+    ): ImageCollection = ImageCollection(
+        id = id,
+        name = stem,
+        rootDirName = stem,
+        images = emptyList(),
+        seriesKey = seriesKey,
+        seriesName = seriesName,
+        sourceZip = SourceItem(
+            id = "content://doc/$id",
+            collectionId = id,
+            dir = seriesKey,
+            baseName = stem,
+            ext = "zip",
+            sizeBytes = 4096L,
+            modifiedEpochMillis = 0L,
+            createdEpochMillis = null,
+            seed = 1,
+            uri = "content://doc/$id",
+        ),
+    )
+
     // ---- buildTriageCandidates: ByDirectory ----
 
     @Test
@@ -331,5 +357,36 @@ class TriageTreeBuilderTest {
         assertEquals(2, summary.topLevelFolderCount)
         assertEquals(3, summary.unconfirmedCount)
         assertEquals(2, summary.confirmedCollectionCount)
+        assertEquals(0, summary.zipArchiveCount)
+    }
+
+    @Test
+    fun `按目录与按前缀分组均识别 ZipArchive 且 zipArchiveCount 不与 packedCbzCount 重复`() {
+        val collections = listOf(
+            folder("作者A/作品B/第01卷", listOf("1.jpg"), seriesKey = "作者A/作品B"),
+            zipArchive("作者A/压缩包1.zip", "压缩包1", seriesKey = "作者A"),
+            zipArchive("根包.zip", "根包"),
+            packedCbz("旧书.cbz", "旧书"),
+        )
+
+        val byDir = buildTriageCandidates(collections, TriageGroupingMode.ByDirectory)
+        val dirZips = byDir.filter { it.kind == CandidateKind.ZipArchive }
+        assertEquals(listOf("作者A/压缩包1.zip", "根包.zip"), dirZips.flatMap { it.collectionIds })
+        assertTrue(dirZips.all { it.isHighConfidence && it.coverItem == null && it.imageCount == 0 })
+        assertEquals("作者A", dirZips[0].parentPath)
+        assertEquals("", dirZips[1].parentPath)
+
+        val byPrefix = buildTriageCandidates(collections, TriageGroupingMode.ByFilenamePrefix)
+        val pfxZips = byPrefix.filter { it.kind == CandidateKind.ZipArchive }
+        assertEquals(listOf("作者A/压缩包1.zip", "根包.zip"), pfxZips.flatMap { it.collectionIds })
+        assertTrue(pfxZips.all { it.isHighConfidence && it.coverItem == null && it.imageCount == 0 })
+
+        val state = buildInitialBenchState("ws-zip", collections)
+        val summary = computeBenchSummary(collections, state)
+        assertEquals(1, summary.packedCbzCount)
+        assertEquals(2, summary.zipArchiveCount)
+        // 根包.zip 与 旧书.cbz 都是文件，不计入目录数或顶层目录数
+        assertEquals(3, summary.totalDirCount)
+        assertEquals(1, summary.topLevelFolderCount)
     }
 }

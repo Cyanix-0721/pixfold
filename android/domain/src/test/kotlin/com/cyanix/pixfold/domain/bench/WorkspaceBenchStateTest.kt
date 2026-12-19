@@ -4,6 +4,9 @@ import com.cyanix.pixfold.domain.comic.comicVolumeOf
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.model.Suggestion
+import com.cyanix.pixfold.domain.source.ProbedRole
+import com.cyanix.pixfold.domain.source.ProbedSource
+import com.cyanix.pixfold.domain.source.ProbedSourceKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -61,6 +64,31 @@ class WorkspaceBenchStateTest {
             modifiedEpochMillis = 0L,
             createdEpochMillis = null,
             seed = 0,
+            uri = "content://doc/$id",
+        ),
+    )
+
+    private fun zipArchive(
+        id: String,
+        stem: String,
+        seriesKey: String = "",
+    ): ImageCollection = ImageCollection(
+        id = id,
+        name = stem,
+        rootDirName = stem,
+        images = emptyList(),
+        seriesKey = seriesKey,
+        seriesName = if (seriesKey.isEmpty()) "" else seriesKey.substringAfterLast('/'),
+        sourceZip = SourceItem(
+            id = "content://doc/$id",
+            collectionId = id,
+            dir = seriesKey,
+            baseName = stem,
+            ext = "zip",
+            sizeBytes = 4096L,
+            modifiedEpochMillis = 0L,
+            createdEpochMillis = null,
+            seed = 1,
             uri = "content://doc/$id",
         ),
     )
@@ -319,5 +347,107 @@ class WorkspaceBenchStateTest {
         assertEquals(ShelfStatusKind.Ready, looseGroup.cards[0].status)
         assertEquals(CollectionSourceKind.Cbz, looseGroup.cards[1].sourceKind)
         assertEquals(ShelfStatusKind.PackedCbz, looseGroup.cards[1].status)
+    }
+
+    @Test
+    fun `书架接入探测结果后使用归档封面页数并将缺 ComicInfo 归档标为 MissingComicInfo`() {
+        val zipNoMeta = zipArchive("no-meta.zip", "no-meta")
+        val cbzWithMeta = packedCbz("with-meta.cbz", "with-meta")
+        val cbzNoMeta = packedCbz("missing-meta.cbz", "missing-meta")
+        val zipFailed = zipArchive("failed.zip", "failed")
+        val collections = listOf(zipNoMeta, cbzWithMeta, cbzNoMeta, zipFailed)
+
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-probe", collections))
+        val zipCover = image(zipNoMeta.id, "001.jpg")
+        val cbzCover = image(cbzWithMeta.id, "001.png")
+
+        val probedMap = mapOf(
+            zipNoMeta.id to ProbedSource(
+                collectionId = zipNoMeta.id,
+                sourceKind = ProbedSourceKind.Zip,
+                role = ProbedRole.Collection,
+                entries = listOf(zipCover),
+                coverItem = zipCover,
+                pageCount = 18,
+                hasComicInfo = false,
+                probeFailed = false,
+            ),
+            cbzWithMeta.id to ProbedSource(
+                collectionId = cbzWithMeta.id,
+                sourceKind = ProbedSourceKind.Cbz,
+                role = ProbedRole.Collection,
+                entries = listOf(cbzCover),
+                coverItem = cbzCover,
+                pageCount = 24,
+                hasComicInfo = true,
+                probeFailed = false,
+            ),
+            cbzNoMeta.id to ProbedSource(
+                collectionId = cbzNoMeta.id,
+                sourceKind = ProbedSourceKind.Cbz,
+                role = ProbedRole.Collection,
+                entries = emptyList(),
+                coverItem = null,
+                pageCount = 0,
+                hasComicInfo = false,
+                probeFailed = false,
+            ),
+            zipFailed.id to ProbedSource(
+                collectionId = zipFailed.id,
+                sourceKind = ProbedSourceKind.Zip,
+                role = ProbedRole.Collection,
+                entries = emptyList(),
+                coverItem = null,
+                pageCount = null,
+                hasComicInfo = null,
+                probeFailed = true,
+            ),
+        )
+
+        val cards = buildShelfGroups(state, collections, probedByCollectionId = probedMap)
+            .single()
+            .cards
+            .associateBy { it.collectionId }
+
+        val cZipNoMeta = cards.getValue(zipNoMeta.id)
+        assertEquals(CollectionSourceKind.Zip, cZipNoMeta.sourceKind)
+        assertEquals(zipCover, cZipNoMeta.coverItem)
+        assertEquals(18, cZipNoMeta.imageCount)
+        assertEquals(ShelfStatusKind.MissingComicInfo, cZipNoMeta.status)
+
+        val cCbzWithMeta = cards.getValue(cbzWithMeta.id)
+        assertEquals(CollectionSourceKind.Cbz, cCbzWithMeta.sourceKind)
+        assertEquals(cbzCover, cCbzWithMeta.coverItem)
+        assertEquals(24, cCbzWithMeta.imageCount)
+        assertEquals(ShelfStatusKind.PackedCbz, cCbzWithMeta.status)
+
+        val cCbzNoMeta = cards.getValue(cbzNoMeta.id)
+        assertEquals(CollectionSourceKind.Cbz, cCbzNoMeta.sourceKind)
+        assertEquals(0, cCbzNoMeta.imageCount)
+        assertEquals(ShelfStatusKind.MissingComicInfo, cCbzNoMeta.status)
+
+        val cZipFailed = cards.getValue(zipFailed.id)
+        assertEquals(CollectionSourceKind.Zip, cZipFailed.sourceKind)
+        assertNull(cZipFailed.coverItem)
+        assertEquals(0, cZipFailed.imageCount)
+        assertEquals(ShelfStatusKind.Ready, cZipFailed.status)
+    }
+
+    @Test
+    fun `拆分与合并支持 ZipArchive 且保留无封面语义`() {
+        val z1 = zipArchive("s/a.zip", "a", seriesKey = "s")
+        val z2 = zipArchive("s/b.zip", "b", seriesKey = "s")
+        val collections = listOf(z1, z2)
+        val initial = buildInitialBenchState("ws-zmerge", collections)
+        val ids = initial.candidates.map { it.id }.toSet()
+        val merged = mergeCandidates(initial, ids, displayName = "两包")
+        assertEquals(1, merged.candidates.size)
+        val m = merged.candidates.single()
+        assertEquals(CandidateKind.ZipArchive, m.kind)
+        assertNull(m.coverItem)
+
+        val split = splitCandidate(merged, m.id, collections)
+        assertEquals(2, split.candidates.size)
+        assertTrue(split.candidates.all { it.kind == CandidateKind.ZipArchive && it.coverItem == null })
     }
 }

@@ -64,8 +64,8 @@ fun comicVolumesFrom(
     rootDisplayName: String,
     outputExists: OutputExistsProbe,
 ): List<ComicVolume> = collections.map { collection ->
-    if (collection.packedCbz != null) {
-        return@map packedCbzVolumeOf(collection, rootDisplayName, outputExists)
+    if (collection.isArchive) {
+        return@map archiveVolumeOf(collection, rootDisplayName, outputExists)
     }
     // 全部展示形态从集合的派生属性取 —— 清洗规则的**唯一**实现是
     // `com.cyanix.pixfold.domain.naming.NameCleaning`,这里不重算一遍。
@@ -130,18 +130,18 @@ fun comicVolumesFrom(
 
 
 /**
- * 已打包 CBZ 卷（[ImageCollection.packedCbz] 非空）→ [ComicVolume]。
+ * 归档卷（[ImageCollection.packedCbz] 或 [ImageCollection.sourceZip] 非空）→ [ComicVolume]。
  *
- * 与散图卷的差别只有两处：`pages` 为空（没有可排序的散图）、`cbzFileName` 就是那个
- * .cbz 的文件名（不是由 title 推的默认名）。其它建议值（title / series / writer /
- * volume）与散图卷走**同一套**目录名推导 —— 名字就是 .cbz 文件名（去掉后缀）。
+ * 与散图卷的差别：`cbzFileName` 在 `.cbz` 场景沿用真实文件名（不能由 title 推），
+ * 在 `.zip` 场景保留推导出的 `.cbz` 输出名；归档未探测出图片前 `included = false`，
+ * 避免误入打包队列（「更新元数据」不看 `included`，照常可用）。
  */
-private fun packedCbzVolumeOf(
+private fun archiveVolumeOf(
     collection: ImageCollection,
     rootDisplayName: String,
     outputExists: OutputExistsProbe,
 ): ComicVolume {
-    val cbz = collection.packedCbz!!
+    val archive = collection.archiveItem!!
     val own: DerivedNames = collection.derived
     val seriesOf: DerivedNames = collection.seriesDerived
     val hasSeries = collection.seriesName.isNotEmpty()
@@ -158,7 +158,7 @@ private fun packedCbzVolumeOf(
     val volume = comicVolumeOf(
         id = collection.id,
         dirPath = collection.id,
-        pages = emptyList(),
+        pages = collection.images,
         titleSug = titleSug,
         seriesSug = seriesSug,
         writerSug = writerSource.writerCleaned.takeIf { it.isNotEmpty() }?.let {
@@ -174,10 +174,11 @@ private fun packedCbzVolumeOf(
         cbzBaseSug = cbzBaseSug,
         seriesDir = collection.seriesName,
     )
-    // 已有文件就叫这个名字 —— 不能由 title 推（推出来的是「Title 第N卷.cbz」）。
-    // `included = false`：不参与「打包」（它已经打了；pages 为空，拿去打包会产出空包）；
-    // 「更新元数据」不看 included，照常可用。
-    val withName = volume.copy(cbzFileName = cbz.fileName, included = false)
+    val targetCbzName = if (collection.isPackedCbz) archive.fileName else volume.cbzFileName
+    val withName = volume.copy(
+        cbzFileName = targetCbzName,
+        included = collection.images.isNotEmpty(),
+    )
     return withName.copy(outputExists = outputExists.exists(withName))
 }
 /**

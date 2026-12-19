@@ -23,7 +23,7 @@ enum class DeliveryEndpoint {
  * 根据集合来源与系列归属给出默认交付终点（建议 ≠ 事实，用户可随时切换）。
  */
 fun defaultDeliveryEndpointFor(collection: ImageCollection): DeliveryEndpoint =
-    if (collection.isPackedCbz || collection.seriesKey.isNotEmpty()) {
+    if (collection.isPackedCbz || collection.isZipArchive || collection.seriesKey.isNotEmpty()) {
         DeliveryEndpoint.PackToCbz
     } else {
         DeliveryEndpoint.OrganizeToFolder
