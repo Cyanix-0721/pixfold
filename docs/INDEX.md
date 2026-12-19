@@ -79,10 +79,11 @@
 | [`superpowers/plans/2026-11-24-live-ui-preview.md`](superpowers/plans/2026-11-24-live-ui-preview.md) | 已执行计划（实时 UI 预览画廊） | 仅溯源时读 |
 | [`superpowers/specs/2026-11-25-live-device-showcase-design.md`](superpowers/specs/2026-11-25-live-device-showcase-design.md) | 已实施规格（真机 scrcpy 与 Debug 15 场景直达） | 改 `DebugShowcaseScreen` / `scripts/live_device.py` 或多态入口时读 |
 | [`superpowers/plans/2026-11-25-live-device-showcase.md`](superpowers/plans/2026-11-25-live-device-showcase.md) | 已执行计划（真机 scrcpy 与 Debug 15 场景直达） | 仅溯源时读 |
-| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S2 已离线收口，待进 S3**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
+| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S3 进行中**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
 | [`superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md`](superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md) | **已完成（S0 静态稿确认）** | 已确认 S0（6 屏 × 纯黑深色/浅色静态视觉稿与无障碍守卫） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md`](superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md) | **已提交离线收口（待真机核对）** | S1 工作区处理台 + 待整理目录树 + 3 列书架 + 图集工作台三段壳（已合入并提交 `79cb7e5`） |
-| [`superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md`](superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md) | **已提交离线收口（待真机核对）** | 执行 S2（统一导入 `SourceProbe`、ZIP/CBZ 中央目录探测与只读归档预览）时读 |
+| [`superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md`](superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md) | **已提交离线收口（待真机核对）** | S2 统一导入 `SourceProbe`、ZIP/CBZ 中央目录探测与只读归档预览（已合入并提交 `d5d6c6b`） |
+| [`superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md`](superpowers/plans/2026-12-19-ui-redesign-s3-dual-endpoints.md) | **进行中（S3 实施计划）** | 执行 S3（两种终点彻底拆分：整理到文件夹原地终态 ↔ 打包成 CBZ 分组信息页与摘要）时读 |
 
 ### 附：项目级 skill（`.agents/skills/`）
 
