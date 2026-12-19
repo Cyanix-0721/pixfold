@@ -47,8 +47,6 @@
 
     <!-- ============ Triage section ============ -->
     <string name="triage_tab_label">To review (%1$d)</string>
-    <string name="triage_view_tree">Tree</string>
-    <string name="triage_view_cover">Covers</string>
     <string name="triage_group_by_dir">By folder</string>
     <string name="triage_group_by_prefix">By prefix</string>
     <string name="triage_grouping_hint">Grouping only changes how items are recognized here; no folders are moved.</string>

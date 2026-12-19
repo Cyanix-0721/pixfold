@@ -70,7 +70,6 @@ class WorkspaceBenchStateTest {
         val state = buildInitialBenchState("ws-empty", emptyList())
         assertEquals("ws-empty", state.workspaceKey)
         assertEquals(BenchSection.Triage, state.section)
-        assertEquals(TriageViewMode.Tree, state.viewMode)
         assertEquals(TriageGroupingMode.ByDirectory, state.groupingMode)
         assertEquals(emptyList(), state.candidates)
         assertEquals(emptySet(), state.expandedFolders)
@@ -166,7 +165,6 @@ class WorkspaceBenchStateTest {
         val col2 = folder("B", listOf("01.jpg"))
         val col3 = folder("C", listOf("01.jpg"))
         var state = buildInitialBenchState("ws-1", listOf(col1, col2, col3))
-        state = switchTriageViewMode(state, TriageViewMode.Cover)
         state = markRecentCollection(state, col1.id)
         state = toggleFolderExpanded(state, "custom")
         state = confirmCandidate(state, state.candidates[0].id)
@@ -175,7 +173,6 @@ class WorkspaceBenchStateTest {
 
         val col4 = folder("D", listOf("01.jpg"))
         val reconciled = reconcileBenchState(state, "ws-1", listOf(col1, col3, col4))
-        assertEquals(TriageViewMode.Cover, reconciled.viewMode)
         assertEquals(col1.id, reconciled.recentCollectionId)
         assertTrue("custom" in reconciled.expandedFolders)
         // col2 已消失，剔除；col1 保持 Confirmed；col3 保持手工覆盖 Series；col4 新增 Unconfirmed
@@ -188,7 +185,6 @@ class WorkspaceBenchStateTest {
         val reset = reconcileBenchState(reconciled, "ws-2", listOf(col4))
         assertEquals("ws-2", reset.workspaceKey)
         assertEquals(BenchSection.Triage, reset.section)
-        assertEquals(TriageViewMode.Tree, reset.viewMode)
         assertNull(reset.recentCollectionId)
         assertEquals(1, reset.candidates.size)
     }
@@ -221,7 +217,7 @@ class WorkspaceBenchStateTest {
     }
 
     @Test
-    fun `恢复候选与更改类型以及切换页签和视图模式`() {
+    fun `恢复候选与更改类型以及切换页签`() {
         val collections = listOf(folder("A", listOf("01.jpg")))
         var state = buildInitialBenchState("ws-1", collections)
         val id = state.candidates.single().id
@@ -236,8 +232,6 @@ class WorkspaceBenchStateTest {
         assertTrue(state.candidates.single().isManualOverride)
         state = switchSection(state, BenchSection.Shelf)
         assertEquals(BenchSection.Shelf, state.section)
-        state = switchTriageViewMode(state, TriageViewMode.Cover)
-        assertEquals(TriageViewMode.Cover, state.viewMode)
     }
 
     @Test

@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,16 +28,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -69,7 +78,6 @@ import com.cyanix.pixfold.domain.bench.ShelfStatusKind
 import com.cyanix.pixfold.domain.bench.TriageCandidate
 import com.cyanix.pixfold.domain.bench.TriageGroupingMode
 import com.cyanix.pixfold.domain.bench.TriageTreeNode
-import com.cyanix.pixfold.domain.bench.TriageViewMode
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
 import com.cyanix.pixfold.domain.bench.buildShelfGroups
 import com.cyanix.pixfold.domain.bench.buildTriageTree
@@ -85,12 +93,13 @@ import com.cyanix.pixfold.domain.bench.restoreCandidate
 import com.cyanix.pixfold.domain.bench.splitCandidate
 import com.cyanix.pixfold.domain.bench.switchGroupingMode
 import com.cyanix.pixfold.domain.bench.switchSection
-import com.cyanix.pixfold.domain.bench.switchTriageViewMode
 import com.cyanix.pixfold.domain.bench.toggleFolderExpanded
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.source.WorkspaceListing
+import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
 
 const val TAG_BENCH_ROOT = "bench-root"
@@ -103,8 +112,6 @@ const val TAG_BENCH_SWITCH_WORKSPACE = "bench-switch-workspace"
 const val TAG_BENCH_MANAGE_ALL = "bench-manage-all"
 const val TAG_BENCH_TAB_TRIAGE = "bench-tab-triage"
 const val TAG_BENCH_TAB_SHELF = "bench-tab-shelf"
-const val TAG_TRIAGE_VIEW_TREE = "triage-view-tree"
-const val TAG_TRIAGE_VIEW_COVER = "triage-view-cover"
 const val TAG_TRIAGE_GROUP_DIR = "triage-group-dir"
 const val TAG_TRIAGE_GROUP_PREFIX = "triage-group-prefix"
 const val TAG_TRIAGE_CONFIRM_ALL = "triage-confirm-all"
@@ -279,87 +286,103 @@ private fun EmptyWorkspaceContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+            .padding(horizontal = 16.dp),
     ) {
-        QuietSection {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Spacer(Modifier.height(16.dp))
+
+        // 藏书票风格克制引导：直接落于画布上，无大卡包裹（对齐 S0 空态稿）。
+        Surface(
+            modifier = Modifier.size(48.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = pixFoldSurfaceBorder(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_folder_open),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(28.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
                 )
-                Text(
-                    text = stringResource(R.string.bench_empty_title),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.bench_empty_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = onPickWorkspace,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BENCH_PICK_FOLDER),
-                ) {
-                    Text(
-                        text = stringResource(R.string.bench_pick_folder),
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        maxLines = 1,
-                    )
-                }
             }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.bench_empty_title),
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.bench_empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onPickWorkspace,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag(TAG_BENCH_PICK_FOLDER),
+        ) {
+            Text(
+                text = stringResource(R.string.bench_pick_folder),
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                maxLines = 1,
+            )
         }
 
         if (recentWorkspaces.isNotEmpty()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+            Spacer(Modifier.height(28.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.bench_recent_workspaces),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(
+                    onClick = onOpenWorkspaceList,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag(TAG_BENCH_MANAGE_ALL),
                 ) {
                     Text(
-                        text = stringResource(R.string.bench_recent_workspaces),
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                        text = stringResource(R.string.bench_manage_all_workspaces),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
                     )
-                    TextButton(
-                        onClick = onOpenWorkspaceList,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag(TAG_BENCH_MANAGE_ALL),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bench_manage_all_workspaces),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                HairlineDivider()
-                recentWorkspaces.forEach { listing ->
+            }
+            Spacer(Modifier.height(4.dp))
+            QuietSection(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                recentWorkspaces.forEachIndexed { index, listing ->
                     RecentWorkspaceRow(
                         listing = listing,
                         onClick = { onOpenRecentWorkspace(listing) },
                     )
-                    HairlineDivider()
+                    if (index < recentWorkspaces.lastIndex) {
+                        HairlineDivider()
+                    }
                 }
             }
         }
 
+        Spacer(Modifier.height(20.dp))
         Text(
             text = stringResource(R.string.bench_empty_share_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -379,7 +402,7 @@ private fun RecentWorkspaceRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 52.dp)
             .clickable(onClick = onClick)
             .testTag(recentWorkspaceTag(listing.entry.handle.treeUri))
             .padding(vertical = 8.dp),
@@ -389,7 +412,11 @@ private fun RecentWorkspaceRow(
         Icon(
             painter = painterResource(R.drawable.ic_folder_open),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (listing.granted) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
             modifier = Modifier.size(18.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -880,7 +907,10 @@ private fun TriageSectionContent(
         ) {
             item(key = "triage-header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -891,42 +921,6 @@ private fun TriageSectionContent(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(
-                        onClick = {
-                            onBenchStateChange(switchTriageViewMode(benchState, TriageViewMode.Cover))
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag(TAG_TRIAGE_VIEW_COVER),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.triage_view_cover),
-                            color = if (benchState.viewMode == TriageViewMode.Cover) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            onBenchStateChange(switchTriageViewMode(benchState, TriageViewMode.Tree))
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag(TAG_TRIAGE_VIEW_TREE),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.triage_view_tree),
-                            color = if (benchState.viewMode == TriageViewMode.Tree) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
                 }
             }
 
@@ -979,94 +973,54 @@ private fun TriageSectionContent(
                 }
             }
 
-            item(key = "triage-top-divider") {
-                HairlineDivider()
-            }
-
-            if (benchState.viewMode == TriageViewMode.Tree) {
-                items(
-                    items = treeNodes,
-                    key = { node ->
-                        when (node) {
-                            is TriageTreeNode.FolderHeader -> "dir:${node.path}"
-                            is TriageTreeNode.CandidateRow -> "cand:${node.candidate.id}"
-                        }
-                    },
-                ) { node ->
+            val treeCount = treeNodes.size.coerceAtLeast(1)
+            itemsIndexed(
+                items = treeNodes,
+                key = { _, node ->
                     when (node) {
-                        is TriageTreeNode.FolderHeader -> {
-                            TriageFolderRow(
-                                node = node,
-                                onToggle = {
-                                    onBenchStateChange(toggleFolderExpanded(benchState, node.path))
-                                },
-                            )
-                            HairlineDivider()
-                        }
+                        is TriageTreeNode.FolderHeader -> "dir:${node.path}"
+                        is TriageTreeNode.CandidateRow -> "cand:${node.candidate.id}"
+                    }
+                },
+            ) { index, node ->
+                val shapes = ListItemDefaults.segmentedShapes(index = index, count = treeCount)
+                when (node) {
+                    is TriageTreeNode.FolderHeader -> {
+                        TriageFolderRow(
+                            node = node,
+                            shapes = shapes,
+                            onToggle = {
+                                onBenchStateChange(toggleFolderExpanded(benchState, node.path))
+                            },
+                        )
+                    }
 
-                        is TriageTreeNode.CandidateRow -> {
-                            TriageCandidateRow(
-                                candidate = node.candidate,
-                                depth = node.depth,
-                                mergeMode = mergeMode,
-                                mergeSelected = node.candidate.id in mergeSelection,
-                                onToggleMergeSelect = { toggleMergeCandidate(node.candidate.id) },
-                                onConfirm = {
-                                    onBenchStateChange(confirmCandidate(benchState, node.candidate.id))
-                                },
-                                onIgnore = {
-                                    onBenchStateChange(ignoreCandidate(benchState, node.candidate.id))
-                                },
-                                onRequestChangeKind = { kindDialogTarget = node.candidate },
-                                onSplit = {
-                                    onBenchStateChange(
-                                        splitAndReveal(benchState, node.candidate.id, collections),
-                                    )
-                                },
-                                onStartMerge = { startMerge(node.candidate.id) },
-                            )
-                            HairlineDivider()
-                        }
+                    is TriageTreeNode.CandidateRow -> {
+                        TriageCandidateRow(
+                            candidate = node.candidate,
+                            depth = node.depth,
+                            shapes = shapes,
+                            mergeMode = mergeMode,
+                            mergeSelected = node.candidate.id in mergeSelection,
+                            onToggleMergeSelect = { toggleMergeCandidate(node.candidate.id) },
+                            onConfirm = {
+                                onBenchStateChange(confirmCandidate(benchState, node.candidate.id))
+                            },
+                            onIgnore = {
+                                onBenchStateChange(ignoreCandidate(benchState, node.candidate.id))
+                            },
+                            onRequestChangeKind = { kindDialogTarget = node.candidate },
+                            onSplit = {
+                                onBenchStateChange(
+                                    splitAndReveal(benchState, node.candidate.id, collections),
+                                )
+                            },
+                            onStartMerge = { startMerge(node.candidate.id) },
+                        )
                     }
                 }
-            } else {
-                val coverRows = activeCandidates.chunked(SHELF_GRID_COLUMNS)
-                items(
-                    items = coverRows,
-                    key = { row -> "cover-row:${row.first().id}" },
-                ) { rowCandidates ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowCandidates.forEach { candidate ->
-                            TriageCoverCell(
-                                candidate = candidate,
-                                mergeMode = mergeMode,
-                                mergeSelected = candidate.id in mergeSelection,
-                                onToggleMergeSelect = { toggleMergeCandidate(candidate.id) },
-                                onConfirm = {
-                                    onBenchStateChange(confirmCandidate(benchState, candidate.id))
-                                },
-                                onIgnore = {
-                                    onBenchStateChange(ignoreCandidate(benchState, candidate.id))
-                                },
-                                onRequestChangeKind = { kindDialogTarget = candidate },
-                                onSplit = {
-                                    onBenchStateChange(
-                                        splitAndReveal(benchState, candidate.id, collections),
-                                    )
-                                },
-                                onStartMerge = { startMerge(candidate.id) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(SHELF_GRID_COLUMNS - rowCandidates.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
+                if (index < treeNodes.lastIndex) {
+                    Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
                 }
             }
 
@@ -1082,12 +1036,12 @@ private fun TriageSectionContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painter = painterResource(
-                                if (ignoredExpanded) R.drawable.ic_arrow_drop_down else R.drawable.ic_chevron_right,
-                            ),
+                            painter = painterResource(R.drawable.ic_chevron_right),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier
+                                .size(18.dp)
+                                .rotate(if (ignoredExpanded) 90f else 0f),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -1100,39 +1054,41 @@ private fun TriageSectionContent(
                     HairlineDivider()
                 }
                 if (ignoredExpanded) {
-                    items(
+                    val ignoredCount = ignoredCandidates.size.coerceAtLeast(1)
+                    itemsIndexed(
                         items = ignoredCandidates,
-                        key = { "ignored:${it.id}" },
-                    ) { candidate ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = truncateMiddle(candidate.displayName, maxChars = 22),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            TextButton(
-                                onClick = {
-                                    onBenchStateChange(restoreCandidate(benchState, candidate.id))
-                                },
-                                modifier = Modifier.testTag(triageRestoreTag(candidate.id)),
-                            ) {
+                        key = { _, it -> "ignored:${it.id}" },
+                    ) { index, candidate ->
+                        PixFoldSegmentedItem(
+                            shapes = ListItemDefaults.segmentedShapes(index = index, count = ignoredCount),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            trailingContent = {
+                                TextButton(
+                                    onClick = {
+                                        onBenchStateChange(restoreCandidate(benchState, candidate.id))
+                                    },
+                                    modifier = Modifier.testTag(triageRestoreTag(candidate.id)),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.triage_action_restore),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            },
+                            content = {
                                 Text(
-                                    text = stringResource(R.string.triage_action_restore),
+                                    text = truncateMiddle(candidate.displayName, maxChars = 22),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            }
+                            },
+                        )
+                        if (index < ignoredCandidates.lastIndex) {
+                            Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
                         }
-                        HairlineDivider()
                     }
                 }
             }
@@ -1193,60 +1149,32 @@ private fun TriageSectionContent(
                     )
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = {
-                            onBenchStateChange(
-                                switchGroupingMode(
-                                    benchState,
-                                    collections,
-                                    TriageGroupingMode.ByDirectory,
-                                ),
-                            )
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag(TAG_TRIAGE_GROUP_DIR),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.triage_group_by_dir),
-                            color = if (benchState.groupingMode == TriageGroupingMode.ByDirectory) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
+                ConnectedTogglePair(
+                    firstLabel = stringResource(R.string.triage_group_by_dir),
+                    secondLabel = stringResource(R.string.triage_group_by_prefix),
+                    firstSelected = benchState.groupingMode == TriageGroupingMode.ByDirectory,
+                    onSelectFirst = {
+                        onBenchStateChange(
+                            switchGroupingMode(
+                                benchState,
+                                collections,
+                                TriageGroupingMode.ByDirectory,
+                            ),
                         )
-                    }
-                    TextButton(
-                        onClick = {
-                            onBenchStateChange(
-                                switchGroupingMode(
-                                    benchState,
-                                    collections,
-                                    TriageGroupingMode.ByFilenamePrefix,
-                                ),
-                            )
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag(TAG_TRIAGE_GROUP_PREFIX),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.triage_group_by_prefix),
-                            color = if (benchState.groupingMode == TriageGroupingMode.ByFilenamePrefix) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
+                    },
+                    onSelectSecond = {
+                        onBenchStateChange(
+                            switchGroupingMode(
+                                benchState,
+                                collections,
+                                TriageGroupingMode.ByFilenamePrefix,
+                            ),
                         )
-                    }
-                }
+                    },
+                    firstTag = TAG_TRIAGE_GROUP_DIR,
+                    secondTag = TAG_TRIAGE_GROUP_PREFIX,
+                    horizontalPadding = 12.dp,
+                )
                 Button(
                     onClick = { onBenchStateChange(confirmAllHighConfidence(benchState)) },
                     enabled = highConfidenceCount > 0,
@@ -1280,8 +1208,70 @@ private fun TriageSectionContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun ConnectedTogglePair(
+    firstLabel: String,
+    secondLabel: String,
+    firstSelected: Boolean,
+    onSelectFirst: () -> Unit,
+    onSelectSecond: () -> Unit,
+    firstTag: String,
+    secondTag: String,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 12.dp,
+) {
+    val colors = FilledTonalToggleButtonDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+    Row(
+        modifier = modifier.height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val options = listOf(
+            Triple(firstLabel, firstSelected, firstTag to onSelectFirst),
+            Triple(secondLabel, !firstSelected, secondTag to onSelectSecond),
+        )
+        options.forEachIndexed { index, (label, checked, tagAndClick) ->
+            val shapes = if (index == 0) {
+                ButtonGroupDefaults.connectedLeadingButtonShapes()
+            } else {
+                ButtonGroupDefaults.connectedTrailingButtonShapes()
+            }
+            FilledTonalToggleButton(
+                checked = checked,
+                onCheckedChange = { tagAndClick.second() },
+                shapes = shapes,
+                colors = colors,
+                border = if (!checked) pixFoldSurfaceBorder() else null,
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .testTag(tagAndClick.first),
+            ) {
+                Text(
+                    text = label,
+                    style = if (checked) {
+                        MaterialTheme.typography.labelLargeEmphasized
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun TriageFolderRow(
     node: TriageTreeNode.FolderHeader,
+    shapes: ListItemShapes,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1307,36 +1297,30 @@ private fun TriageFolderRow(
                 ),
             )
         }
-        append(" · ")
-        append(stringResource(R.string.triage_suggestion_folder))
+        if (node.subDirCount == 0) {
+            append(" · ")
+            append(stringResource(R.string.triage_suggestion_folder))
+        }
     }
-    Row(
+    PixFoldSegmentedItem(
+        onClick = onToggle,
+        shapes = shapes,
+        contentPadding = PaddingValues(start = 12.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClick = onToggle)
             .testTag(triageFolderTag(node.path))
-            .semantics { contentDescription = toggleCd }
-            .padding(start = indent, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(
-                if (node.isExpanded) R.drawable.ic_arrow_drop_down else R.drawable.ic_chevron_right,
-            ),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = truncateMiddle(node.name, maxChars = 24),
-                style = MaterialTheme.typography.bodyMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            .semantics { contentDescription = toggleCd },
+        leadingContent = {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(if (node.isExpanded) 90f else 0f),
             )
+        },
+        supportingContent = {
             Text(
                 text = meta,
                 style = MaterialTheme.typography.bodySmall.withTnum(),
@@ -1344,8 +1328,17 @@ private fun TriageFolderRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
+        },
+        content = {
+            Text(
+                text = truncateMiddle(node.name, maxChars = 24),
+                style = MaterialTheme.typography.bodyMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1353,6 +1346,7 @@ private fun TriageFolderRow(
 private fun TriageCandidateRow(
     candidate: TriageCandidate,
     depth: Int,
+    shapes: ListItemShapes,
     mergeMode: Boolean,
     mergeSelected: Boolean,
     onToggleMergeSelect: () -> Unit,
@@ -1367,168 +1361,127 @@ private fun TriageCandidateRow(
     val indent = (depth * 16).dp
     val detail = candidateDetailText(candidate)
     val moreCd = stringResource(R.string.triage_more_actions_cd, candidate.displayName)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .then(if (mergeMode) Modifier.clickable(onClick = onToggleMergeSelect) else Modifier)
-            .testTag(triageCandidateTag(candidate.id))
-            .padding(start = indent, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val leadingIconRes = when (candidate.kind) {
+        CandidateKind.Series, CandidateKind.PackedCbz -> R.drawable.ic_auto_stories
+        CandidateKind.LooseImages, CandidateKind.Pending -> R.drawable.ic_photo_library
+    }
+    val rowPadding = PaddingValues(
+        start = 12.dp + indent,
+        end = 4.dp,
+        top = 8.dp,
+        bottom = 8.dp,
+    )
+    val leading: @Composable () -> Unit = {
         if (mergeMode) {
             Checkbox(
                 checked = mergeSelected,
                 onCheckedChange = { onToggleMergeSelect() },
             )
         } else {
-            Spacer(Modifier.width(4.dp))
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = truncateMiddle(candidate.displayName, maxChars = 22),
-                style = MaterialTheme.typography.bodyMediumEmphasized,
-                color = if (candidate.disposition == CandidateDisposition.Confirmed) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall.withTnum(),
-                color = if (candidate.kind == CandidateKind.Pending) {
+            Icon(
+                painter = painterResource(leadingIconRes),
+                contentDescription = null,
+                tint = if (candidate.kind == CandidateKind.Pending) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.size(18.dp),
             )
         }
-
-        if (!mergeMode) {
-            if (candidate.disposition == CandidateDisposition.Unconfirmed) {
-                TextButton(
-                    onClick = onConfirm,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag(triageConfirmTag(candidate.id)),
-                ) {
-                    Text(
-                        text = stringResource(R.string.triage_action_confirm),
-                        maxLines = 1,
-                        softWrap = false,
+    }
+    val supporting: @Composable () -> Unit = {
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.bodySmall.withTnum(),
+            color = if (candidate.kind == CandidateKind.Pending) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    val titleContent: @Composable () -> Unit = {
+        Text(
+            text = truncateMiddle(candidate.displayName, maxChars = 22),
+            style = MaterialTheme.typography.bodyMediumEmphasized,
+            color = if (candidate.disposition == CandidateDisposition.Confirmed) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    val trailing: (@Composable () -> Unit)? = if (mergeMode) {
+        null
+    } else {
+        {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (candidate.disposition == CandidateDisposition.Unconfirmed) {
+                    TextButton(
+                        onClick = onConfirm,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag(triageConfirmTag(candidate.id)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.triage_action_confirm),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier
+                            .testTag(triageMenuTag(candidate.id))
+                            .semantics { contentDescription = moreCd },
+                    ) {
+                        OverflowMoreIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    CandidateActionMenu(
+                        expanded = menuExpanded,
+                        candidate = candidate,
+                        onDismiss = { menuExpanded = false },
+                        onConfirm = onConfirm,
+                        onIgnore = onIgnore,
+                        onRequestChangeKind = onRequestChangeKind,
+                        onSplit = onSplit,
+                        onStartMerge = onStartMerge,
                     )
                 }
             }
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier
-                        .testTag(triageMenuTag(candidate.id))
-                        .semantics { contentDescription = moreCd },
-                ) {
-                    OverflowMoreIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                CandidateActionMenu(
-                    expanded = menuExpanded,
-                    candidate = candidate,
-                    onDismiss = { menuExpanded = false },
-                    onConfirm = onConfirm,
-                    onIgnore = onIgnore,
-                    onRequestChangeKind = onRequestChangeKind,
-                    onSplit = onSplit,
-                    onStartMerge = onStartMerge,
-                )
-            }
         }
     }
-}
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun TriageCoverCell(
-    candidate: TriageCandidate,
-    mergeMode: Boolean,
-    mergeSelected: Boolean,
-    onToggleMergeSelect: () -> Unit,
-    onConfirm: () -> Unit,
-    onIgnore: () -> Unit,
-    onRequestChangeKind: () -> Unit,
-    onSplit: () -> Unit,
-    onStartMerge: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val sourceBadge = if (candidate.kind == CandidateKind.PackedCbz) {
-        stringResource(R.string.bench_source_cbz)
-    } else {
-        stringResource(R.string.bench_source_folder)
-    }
-
-    Box(modifier = modifier) {
-        Column(
-            modifier = Modifier
+    if (mergeMode) {
+        PixFoldSegmentedItem(
+            selected = mergeSelected,
+            onClick = onToggleMergeSelect,
+            shapes = shapes,
+            contentPadding = rowPadding,
+            modifier = modifier
                 .fillMaxWidth()
-                .clickable {
-                    if (mergeMode) onToggleMergeSelect() else menuExpanded = true
-                }
                 .testTag(triageCandidateTag(candidate.id)),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                BookplateCover(
-                    title = candidate.displayName,
-                    coverWidth = maxWidth,
-                    coverItem = candidate.coverItem,
-                    sourceBadge = sourceBadge,
-                    volumeMark = if (candidate.volumeCount > 1) {
-                        candidate.volumeCount.toString().padStart(2, '0')
-                    } else {
-                        null
-                    },
-                    cornerOverlay = if (mergeMode) {
-                        {
-                            Checkbox(
-                                checked = mergeSelected,
-                                onCheckedChange = { onToggleMergeSelect() },
-                                modifier = Modifier.align(Alignment.TopEnd),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                )
-            }
-            Text(
-                text = truncateMiddle(candidate.displayName, maxChars = 12),
-                style = MaterialTheme.typography.bodySmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = candidateDetailText(candidate),
-                style = MaterialTheme.typography.labelSmall.withTnum(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        CandidateActionMenu(
-            expanded = menuExpanded,
-            candidate = candidate,
-            onDismiss = { menuExpanded = false },
-            onConfirm = onConfirm,
-            onIgnore = onIgnore,
-            onRequestChangeKind = onRequestChangeKind,
-            onSplit = onSplit,
-            onStartMerge = onStartMerge,
+            leadingContent = leading,
+            supportingContent = supporting,
+            content = titleContent,
+        )
+    } else {
+        PixFoldSegmentedItem(
+            shapes = shapes,
+            contentPadding = rowPadding,
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag(triageCandidateTag(candidate.id)),
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = trailing,
+            content = titleContent,
         )
     }
 }
@@ -1689,7 +1642,7 @@ private fun candidateDetailText(candidate: TriageCandidate): String {
     val hint = when (candidate.kind) {
         CandidateKind.Series -> stringResource(R.string.triage_suggestion_series)
         CandidateKind.LooseImages -> stringResource(R.string.triage_suggestion_loose)
-        CandidateKind.PackedCbz -> stringResource(R.string.bench_source_cbz)
+        CandidateKind.PackedCbz -> return countText
         CandidateKind.Pending -> stringResource(R.string.triage_kind_pending)
     }
     return "$countText · $hint"
@@ -1921,10 +1874,11 @@ private fun ShelfGridCard(
                 )
             }
             Text(
-                text = truncateMiddle(card.title, maxChars = 12),
+                text = truncateMiddleVisual(card.title, maxVisualUnits = 184),
                 style = MaterialTheme.typography.bodySmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                minLines = 2,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(

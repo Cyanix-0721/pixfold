@@ -1,6 +1,9 @@
 package com.cyanix.pixfold.ui.bench
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,6 +39,8 @@ import com.cyanix.pixfold.ui.PixFoldUiTestDefaults
 import com.cyanix.pixfold.ui.assertAccessibleTargets
 import com.cyanix.pixfold.ui.assertAllNodesFitViewport
 import com.cyanix.pixfold.ui.components.TAG_ITEM_THUMB
+import com.cyanix.pixfold.ui.components.pixFoldSharedBounds
+import com.cyanix.pixfold.ui.components.pixFoldSharedElement
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +92,40 @@ class BookplateTokensTest {
         assertTrue(truncated.startsWith("ようこそシ"))
         assertTrue(truncated.contains('…'))
         assertTrue(truncated.endsWith("ープ283"))
+    }
+
+    @Test
+    fun truncateMiddleVisual_handles_cjk_mixed_and_ascii_with_single_ellipsis() {
+        assertEquals("download-2024", truncateMiddleVisual("download-2024", maxVisualUnits = 94))
+        val cjk = truncateMiddleVisual("お気に入りのスケッチ集", maxVisualUnits = 94)
+        assertEquals(1, cjk.count { it == '…' })
+        assertTrue(cjk.startsWith("お気"))
+        assertTrue(cjk.endsWith("ッチ集") || cjk.endsWith("チ集"))
+        val mixed = truncateMiddleVisual("[青水庵] 海辺の記録 番外", maxVisualUnits = 94)
+        assertEquals(1, mixed.count { it == '…' })
+        assertTrue(mixed.startsWith("[青水庵"))
+        assertTrue(mixed.endsWith("番外"))
+    }
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Test
+    fun sharedElementModifiers_do_not_throw_without_nav_host_scope() {
+        rule.setContent {
+            PixFoldNativeTestHost(settings = pureBlackSettings) {
+                SharedTransitionLayout {
+                    Column {
+                        Box(Modifier.pixFoldSharedElement(this@SharedTransitionLayout, "k1")) {
+                            Text("shared-element-ok")
+                        }
+                        Box(Modifier.pixFoldSharedBounds(this@SharedTransitionLayout, "k2")) {
+                            Text("shared-bounds-ok")
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("shared-element-ok").assertIsDisplayed()
+        rule.onNodeWithText("shared-bounds-ok").assertIsDisplayed()
     }
 
     @Test

@@ -44,8 +44,6 @@
 
     <!-- ============ 待整理 ============ -->
     <string name="triage_tab_label">待整理 (%1$d)</string>
-    <string name="triage_view_tree">目录树</string>
-    <string name="triage_view_cover">封面</string>
     <string name="triage_group_by_dir">按目录分组</string>
     <string name="triage_group_by_prefix">按前缀分组</string>
     <string name="triage_grouping_hint">分组仅调整识别与显示，不会移动或新建文件夹。</string>

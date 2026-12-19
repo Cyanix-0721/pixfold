@@ -22,7 +22,6 @@ fun buildInitialBenchState(
         return WorkspaceBenchState(
             workspaceKey = workspaceKey,
             section = BenchSection.Triage,
-            viewMode = TriageViewMode.Tree,
             groupingMode = groupingMode,
             candidates = emptyList(),
             expandedFolders = emptySet(),
@@ -34,7 +33,6 @@ fun buildInitialBenchState(
     return WorkspaceBenchState(
         workspaceKey = workspaceKey,
         section = BenchSection.Triage,
-        viewMode = TriageViewMode.Tree,
         groupingMode = groupingMode,
         candidates = candidates,
         expandedFolders = topLevelFoldersOf(candidates),
@@ -46,7 +44,7 @@ fun buildInitialBenchState(
 /**
  * 当工作区重新扫描或切换工作区时对账：
  * - [workspaceKey] 不同时重置为初始状态；
- * - 相同时保留已有已确认/已忽略/手工覆盖项、展开态、分段、视图模式、分组模式与最近打开记录，
+ * - 相同时保留已有已确认/已忽略/手工覆盖项、展开态、分段、分组模式与最近打开记录，
  *   剔除已消失的集合，并为新出现的集合生成未确认候选。
  */
 fun reconcileBenchState(
@@ -93,9 +91,6 @@ fun reconcileBenchState(
 
 fun switchSection(state: WorkspaceBenchState, section: BenchSection): WorkspaceBenchState =
     state.copy(section = section)
-
-fun switchTriageViewMode(state: WorkspaceBenchState, viewMode: TriageViewMode): WorkspaceBenchState =
-    state.copy(viewMode = viewMode)
 
 /**
  * 切换候选分组模式：仅重分未确认且非手工覆盖的候选，保留已确认/已忽略及手工项。

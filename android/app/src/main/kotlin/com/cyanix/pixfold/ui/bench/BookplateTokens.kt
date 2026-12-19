@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +65,52 @@ fun truncateMiddle(text: String, maxChars: Int): String {
         append('…')
         if (tail > 0) append(text.takeLast(tail))
     }
+}
+
+/**
+ * 按视觉宽度估算的长名称「首尾省略」：区分 ASCII/全角字符宽度，避免 3 列窄卡出现双省略。
+ */
+fun truncateMiddleVisual(text: String, maxVisualUnits: Int): String {
+    if (text.isEmpty() || maxVisualUnits <= 0) return text
+    if (visualWidthOf(text) <= maxVisualUnits) return text
+    val ellipsisUnits = 9
+    val budget = maxVisualUnits - ellipsisUnits
+    if (budget <= 0) return "…"
+    val headBudget = (budget * 55) / 100
+    val tailBudget = budget - headBudget
+
+    val head = StringBuilder()
+    var usedHead = 0
+    for (ch in text) {
+        val w = charVisualUnit(ch)
+        if (head.isNotEmpty() && usedHead + w > headBudget) break
+        if (usedHead + w > headBudget && head.isEmpty()) break
+        head.append(ch)
+        usedHead += w
+    }
+
+    val tailChars = StringBuilder()
+    var usedTail = 0
+    for (i in text.length - 1 downTo head.length) {
+        val ch = text[i]
+        val w = charVisualUnit(ch)
+        if (usedTail + w > tailBudget) break
+        tailChars.append(ch)
+        usedTail += w
+    }
+    return buildString {
+        append(head)
+        append('…')
+        append(tailChars.reverse())
+    }
+}
+
+private fun visualWidthOf(text: String): Int = text.sumOf { charVisualUnit(it) }
+
+private fun charVisualUnit(ch: Char): Int = when {
+    ch in '\u0020'..'\u007E' || ch == '·' -> 6
+    ch == '…' -> 9
+    else -> 12
 }
 
 /**
@@ -432,6 +479,7 @@ private fun CoverCornerChip(
 @Composable
 fun QuietSection(
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -441,7 +489,7 @@ fun QuietSection(
         border = pixFoldSurfaceBorder(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(contentPadding),
             content = content,
         )
     }

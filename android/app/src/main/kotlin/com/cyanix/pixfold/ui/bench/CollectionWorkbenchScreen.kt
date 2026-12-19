@@ -1,8 +1,13 @@
 package com.cyanix.pixfold.ui.bench
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -51,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.parseVolumeNumber
@@ -279,30 +286,37 @@ fun CollectionWorkbenchScreen(
         // SharedTransitionLayout 位于 contentInsets 之外，确保全屏大图背景直达屏幕边缘且无双倍 inset。
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             val sharedScope = this
-            val activePreview = previewIndex
-            if (activePreview != null) {
-                val proposals = remember(pageOrder, namingState, collection) {
-                    buildProposals(
-                        pageOrder,
-                        effectiveScheme(namingState, collection),
-                        overrides = namingState.overrides,
-                    ).associateBy { it.image.id }
-                }
-                ImagePreview(
-                    items = pageOrder,
-                    initialIndex = activePreview,
-                    onClose = { previewIndex = null },
-                    imageSource = previewImageSource,
-                    rename = PreviewRename(
-                        overrides = namingState.overrides,
-                        finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
-                        onRename = { item, name ->
-                            onNamingStateChange(setOverride(namingState, item.id, name))
-                        },
-                    ),
-                    sharedTransitionScope = sharedScope,
-                )
-            } else {
+            AnimatedContent(
+                targetState = previewIndex,
+                transitionSpec = {
+                    fadeIn(tween(durationMillis = 180)) togetherWith fadeOut(tween(durationMillis = 180))
+                },
+                label = "workbench-preview",
+            ) { activePreview ->
+                CompositionLocalProvider(LocalPixFoldAnimatedVisibilityScope provides this) {
+                    if (activePreview != null) {
+                        val proposals = remember(pageOrder, namingState, collection) {
+                            buildProposals(
+                                pageOrder,
+                                effectiveScheme(namingState, collection),
+                                overrides = namingState.overrides,
+                            ).associateBy { it.image.id }
+                        }
+                        ImagePreview(
+                            items = pageOrder,
+                            initialIndex = activePreview,
+                            onClose = { previewIndex = null },
+                            imageSource = previewImageSource,
+                            rename = PreviewRename(
+                                overrides = namingState.overrides,
+                                finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
+                                onRename = { item, name ->
+                                    onNamingStateChange(setOverride(namingState, item.id, name))
+                                },
+                            ),
+                            sharedTransitionScope = sharedScope,
+                        )
+                    } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -338,7 +352,7 @@ fun CollectionWorkbenchScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = truncateMiddle(collection.name, maxChars = 14),
+                                text = truncateMiddle(collection.name, maxChars = 12),
                                 style = MaterialTheme.typography.titleLargeEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -873,8 +887,10 @@ fun CollectionWorkbenchScreen(
                             }
                         }
                     }
+                    }
                 }
             }
+        }
         }
     }
 }

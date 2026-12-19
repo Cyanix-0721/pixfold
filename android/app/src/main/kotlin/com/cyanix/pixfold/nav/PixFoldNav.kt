@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,7 +30,9 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
+import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import kotlin.reflect.KClass
 
 /**
@@ -152,7 +155,11 @@ fun PixFoldNavHost(
                     val graph = PixFoldNavGraphBuilder().also { latestBuilder.value(it) }
                     val content = graph.entries[k::class]
                         ?: error("No destination registered for ${k::class.qualifiedName}")
-                    content(k)
+                    CompositionLocalProvider(
+                        LocalPixFoldAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current,
+                    ) {
+                        content(k)
+                    }
                 },
             )
         },

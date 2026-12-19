@@ -11,14 +11,6 @@ enum class BenchSection {
 }
 
 /**
- * 「待整理」区的两种浏览视图：目录树 / 封面。
- */
-enum class TriageViewMode {
-    Tree,
-    Cover,
-}
-
-/**
  * 「待整理」区的候选分组假设方式；切换时仅改识别与显示，绝不改文件系统。
  */
 enum class TriageGroupingMode {
@@ -142,7 +134,6 @@ data class ShelfSeriesGroup(
 data class WorkspaceBenchState(
     val workspaceKey: String?,
     val section: BenchSection,
-    val viewMode: TriageViewMode,
     val groupingMode: TriageGroupingMode,
     val candidates: List<TriageCandidate>,
     val expandedFolders: Set<String>,
