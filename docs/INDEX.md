@@ -79,7 +79,8 @@
 | [`superpowers/plans/2026-11-24-live-ui-preview.md`](superpowers/plans/2026-11-24-live-ui-preview.md) | 已执行计划（实时 UI 预览画廊） | 仅溯源时读 |
 | [`superpowers/specs/2026-11-25-live-device-showcase-design.md`](superpowers/specs/2026-11-25-live-device-showcase-design.md) | 已实施规格（真机 scrcpy 与 Debug 15 场景直达） | 改 `DebugShowcaseScreen` / `scripts/live_device.py` 或多态入口时读 |
 | [`superpowers/plans/2026-11-25-live-device-showcase.md`](superpowers/plans/2026-11-25-live-device-showcase.md) | 已执行计划（真机 scrcpy 与 Debug 15 场景直达） | 仅溯源时读 |
-| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **提案，未实施**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**执行排在核心迁移之后** |
+| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S1 进行中**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
+| [`superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md`](superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md) | **已完成（S0 静态稿确认）** | 已确认 S0（6 屏 × 纯黑深色/浅色静态视觉稿与无障碍守卫） |
 
 ### 附：项目级 skill（`.agents/skills/`）
 

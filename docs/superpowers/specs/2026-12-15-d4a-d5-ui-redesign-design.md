@@ -1,11 +1,11 @@
 # PixFold D4a + D5 交互与 UI 重设计 —— 设计规格
 
-> **状态**：**提案，未实施**（零代码）。经用户多轮修订后的当前版本。
+> **状态**：**已拍板，分阶段实施中（S0 静态稿已确认，进入 S1）**（2026-12-19 用户确认按本规格推进，分支 `d4/ui-redesign`；S0 裁决：书架默认 3 列、未选工作区空态隐藏无效分段并展示最近工作区、封面默认取自然序第 1 张）。
 > **日期**：2026-12-15
 > **产物类型**：设计规格（brainstorming 的 Architectural 路径产物；spec 之后才进 `writing-plans`）
 > **产品权威**：[`docs/product/HANDBOOK.md`](../../product/HANDBOOK.md)（本文件只是设计级规格，与 HANDBOOK 冲突时以 HANDBOOK 为准）
 > **关联**：`docs/notes/2026-12-15-handoff-rust-core-and-ui-redesign.md`（交接与执行顺序）、`docs/notes/d4-m3e-ui-polish.md`（D4a 现有 UI 实证）
-> **基线**：`dev @ cecd747`。
+> **基线**：原草案 `dev @ cecd747`；实施起点 `dev @ ccef94b`（已完成 Rust 核心迁移审查收口与 12-16 已打包 `.cbz` 扫描 `ImageCollection.packedCbz` / `PackedPageCountProbe`，S2/S7 直接复用）。
 > **前提（用户 2026-12-15）：D4a 与 D5 同轮一起做，UI 按最终形态一次设计到位**，不再为 D5 二次返工。
 > 功能范围：`batch_rename_images.py` / `batch_pack_cbz.py` 已有能力 + D5 全套（HANDBOOK §9.8）+ 你点名的：高清图替换 / 添加进本子、重打包 CBZ、分享 CBZ 进来编辑。
 > **使用权重（用户 2026-12-15）**：主战场是「一个工作区里一堆没处理的系列」的批处理。单独只改 1 本很少，遇到了主要是从系统分享直接进入，不是先进应用再挑。**只是图片整理的话，不会去打包 CBZ——结果就是整理好的图片文件夹。**
