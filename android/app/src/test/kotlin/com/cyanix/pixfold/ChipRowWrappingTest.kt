@@ -104,8 +104,8 @@ class ChipRowWrappingTest {
             // 改写后集合芯片整体搬去 CollectionChipRows(自身也不再有 FlowRow)
             "ui/organize/SortAndPreviewPage.kt" to 0,
             "ui/organize/SortRuleEditor.kt" to 1, // 每级排序字段芯片
-            // 2026-10-18:卷切换行已上移到共享组件,本文件只剩批量字段芯片
-            "ui/library/MetadataPage.kt" to 1,
+            // 2026-10-18:卷切换行已上移到共享组件,批量字段芯片 1 处；S3 分组信息页顶部动作条追加 FlowRow（窄屏/大字号自动换行）
+            "ui/library/MetadataPage.kt" to 2,
             // 2026-10-18:冲突策略 + 源处置策略；D4a 打磨追加 PackHeader 状态胶囊 FlowRow（361dp @ 1.3x 自动换行）
             "ui/library/PackPreviewPage.kt" to 3,
             // 2026-10-18:卷切换芯片行(工作流 B 步骤 2/3 共用)现在是薄壳,容器在底层
