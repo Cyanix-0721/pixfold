@@ -160,6 +160,43 @@
     <string name="workbench_missing_title">Collection unavailable</string>
     <string name="workbench_missing_body">It may have changed after rescanning the workspace. Return to the shelf to continue.</string>
 
+    <!-- ============ Collection workbench S3 dual endpoints ============ -->
+    <string name="workbench_header_folder_inplace" tools:ignore="UnusedResources">In-place</string>
+    <plurals name="workbench_header_rename_conflicts" tools:ignore="UnusedResources">
+        <item quantity="one">%1$d conflict</item>
+        <item quantity="other">%1$d conflicts</item>
+    </plurals>
+    <string name="workbench_meta_group_identity" tools:ignore="UnusedResources">Identity</string>
+    <string name="workbench_meta_group_numbering" tools:ignore="UnusedResources">Numbering</string>
+    <string name="workbench_meta_group_output" tools:ignore="UnusedResources">Output</string>
+    <string name="workbench_meta_accept_all_suggestions" tools:ignore="UnusedResources">Accept all suggestions</string>
+    <string name="workbench_meta_from_dir" tools:ignore="UnusedResources">From folder structure</string>
+    <string name="workbench_meta_extended_title" tools:ignore="UnusedResources">Extended fields</string>
+    <string name="workbench_meta_extended_summary" tools:ignore="UnusedResources">ComicInfo.xml currently writes only the 5 core tags above. No additional editable extended fields are available yet.</string>
+    <string name="workbench_folder_summary_counts" tools:ignore="UnusedResources,PluralsCandidate">%1$d to rename · %2$d conflicts</string>
+    <string name="workbench_folder_summary_no_changes" tools:ignore="UnusedResources">No files need renaming</string>
+    <string name="workbench_folder_generate_preview" tools:ignore="UnusedResources">Generate preview</string>
+    <string name="workbench_folder_back_to_rules" tools:ignore="UnusedResources">Edit rules</string>
+    <string name="workbench_folder_result_title" tools:ignore="UnusedResources,PluralsCandidate">Organized %1$d images → %2$s</string>
+    <string name="workbench_folder_result_unsealed_hint" tools:ignore="UnusedResources">This collection stays open; you can return to Pages to keep adjusting.</string>
+    <string name="workbench_open_in_file_manager" tools:ignore="UnusedResources">Open in file manager</string>
+    <string name="workbench_open_file_manager_failed" tools:ignore="UnusedResources">No file manager available to open this folder</string>
+    <string name="workbench_back_to_pages" tools:ignore="UnusedResources">Back to Pages</string>
+    <string name="workbench_archive_no_inplace_title" tools:ignore="UnusedResources">Archives cannot be organized in place</string>
+    <string name="workbench_archive_no_inplace_body" tools:ignore="UnusedResources">In-place renaming only works on loose image folders. Switch to Pack as CBZ to rebuild or update this archive safely.</string>
+    <string name="workbench_cbz_summary_target" tools:ignore="UnusedResources">Will write 1 file: %1$s</string>
+    <plurals name="workbench_cbz_summary_meta_changes" tools:ignore="UnusedResources">
+        <item quantity="one">%1$d metadata field changed</item>
+        <item quantity="other">%1$d metadata fields changed</item>
+    </plurals>
+    <string name="workbench_cbz_summary_meta_default" tools:ignore="UnusedResources">Using default metadata suggestions</string>
+    <string name="workbench_cbz_summary_conflict" tools:ignore="UnusedResources">Output conflict detected. Review the plan before packing.</string>
+    <plurals name="workbench_cbz_summary_pending" tools:ignore="UnusedResources">
+        <item quantity="one">%1$d pending issue</item>
+        <item quantity="other">%1$d pending issues</item>
+    </plurals>
+    <string name="workbench_cbz_go_info" tools:ignore="UnusedResources">Go to Info</string>
+
     <!-- ============ Activity placeholder (S6) ============ -->
     <string name="activity_title">Activity</string>
     <string name="activity_back_cd" tools:ignore="UnusedResources">Back</string>

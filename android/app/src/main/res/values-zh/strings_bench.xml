@@ -145,6 +145,40 @@
     <string name="workbench_missing_title">找不到该图集</string>
     <string name="workbench_missing_body">工作区重新扫描后该图集可能已变化，请返回书架。</string>
 
+    <!-- ============ 图集工作台 S3 双终点 ============ -->
+    <string name="workbench_header_folder_inplace">原地整理</string>
+    <plurals name="workbench_header_rename_conflicts">
+        <item quantity="other">%1$d 冲突</item>
+    </plurals>
+    <string name="workbench_meta_group_identity">身份</string>
+    <string name="workbench_meta_group_numbering">编号</string>
+    <string name="workbench_meta_group_output">输出</string>
+    <string name="workbench_meta_accept_all_suggestions">全部接受建议</string>
+    <string name="workbench_meta_from_dir">按目录结构获取</string>
+    <string name="workbench_meta_extended_title">扩展字段</string>
+    <string name="workbench_meta_extended_summary">当前 ComicInfo.xml 写入仅包含上述 5 个核心标签，暂无更多可编辑扩展字段。</string>
+    <string name="workbench_folder_summary_counts">将改名 %1$d 项 · %2$d 冲突</string>
+    <string name="workbench_folder_summary_no_changes">无需改名</string>
+    <string name="workbench_folder_generate_preview">生成预览</string>
+    <string name="workbench_folder_back_to_rules">修改规则</string>
+    <string name="workbench_folder_result_title">已整理 %1$d 张 → 当前工作区 %2$s</string>
+    <string name="workbench_folder_result_unsealed_hint">该图集不会封存，可返回页面继续调整。</string>
+    <string name="workbench_open_in_file_manager">在文件管理器中打开</string>
+    <string name="workbench_open_file_manager_failed">无法打开文件管理器，请手动前往工作区目录查看</string>
+    <string name="workbench_back_to_pages">回页面继续调整</string>
+    <string name="workbench_archive_no_inplace_title">归档文件不支持原地整理</string>
+    <string name="workbench_archive_no_inplace_body">原地改名仅适用于普通图片目录。请改用「打包成 CBZ」以安全重建或更新该归档。</string>
+    <string name="workbench_cbz_summary_target">将写入 1 个文件：%1$s</string>
+    <plurals name="workbench_cbz_summary_meta_changes">
+        <item quantity="other">%1$d 个元数据字段已变更</item>
+    </plurals>
+    <string name="workbench_cbz_summary_meta_default">使用默认元数据建议</string>
+    <string name="workbench_cbz_summary_conflict">检测到输出冲突，请先在预览中确认。</string>
+    <plurals name="workbench_cbz_summary_pending">
+        <item quantity="other">%1$d 项待确认</item>
+    </plurals>
+    <string name="workbench_cbz_go_info">去信息页</string>
+
     <!-- ============ 活动中心占位页（S6） ============ -->
     <string name="activity_title">活动</string>
     <string name="activity_back_cd">返回</string>
