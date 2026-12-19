@@ -335,4 +335,34 @@
     <string name="activity_snackbar_undo">Undo</string>
     <string name="activity_retry_unavailable">Retry targets are unavailable in the current workspace; re-run from the shelf.</string>
 
+    <!-- ============ Book editing: add / replace / delete pages (S7) ============ -->
+    <string name="book_edit_enter">Edit pages</string>
+    <string name="book_edit_exit">Done editing</string>
+    <string name="book_edit_filter_changed" tools:ignore="PluralsCandidate">Changed only (%1$d)</string>
+    <string name="book_edit_add_btn">+ Add pages</string>
+    <string name="book_edit_replace_btn">Replace</string>
+    <string name="book_edit_delete_btn">Delete</string>
+    <string name="book_edit_reset_btn">Reset edits</string>
+    <string name="book_edit_badge_added">Added</string>
+    <string name="book_edit_badge_replaced">Replaced</string>
+    <string name="book_edit_go_delivery">Go to delivery</string>
+    <string name="book_edit_summary_line" tools:ignore="PluralsCandidate">%1$d pages · +%2$d added · %3$d replaced · -%4$d deleted</string>
+    <string name="book_edit_selected_count" tools:ignore="PluralsCandidate">%1$d selected</string>
+    <string name="book_edit_replace_title">Replace selected pages</string>
+    <string name="book_edit_replace_mode_order">By page order</string>
+    <string name="book_edit_replace_mode_number">By trailing number</string>
+    <string name="book_edit_replace_matched" tools:ignore="PluralsCandidate">Matched %1$d / %2$d pages</string>
+    <string name="book_edit_replace_unmatched">Unmatched (keep original)</string>
+    <string name="book_edit_replace_change_cd">Adjust match for page %1$d</string>
+    <string name="book_edit_replace_keep_orig">Keep original</string>
+    <string name="book_edit_replace_confirm" tools:ignore="PluralsCandidate">Replace %1$d pages</string>
+    <string name="book_edit_add_title">Add pages</string>
+    <string name="book_edit_add_after">Insert after selected</string>
+    <string name="book_edit_add_end">Append to end</string>
+    <string name="book_edit_add_name">Insert by filename</string>
+    <string name="book_edit_add_renumber_hint">All pages will be renumbered from 001…</string>
+    <string name="book_edit_add_confirm" tools:ignore="PluralsCandidate">Add %1$d pages</string>
+    <string name="book_edit_delivery_diff" tools:ignore="PluralsCandidate">Edited: %1$d pages (+%2$d added · %3$d replaced · -%4$d deleted)</string>
+    <string name="book_edit_pick_images_hint">Pick images to add or replace</string>
+
 </resources>

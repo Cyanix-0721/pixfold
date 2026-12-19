@@ -308,4 +308,34 @@
     <string name="activity_snackbar_undo">撤销</string>
     <string name="activity_retry_unavailable">当前无法定位可重试目标，请返回书架重新执行。</string>
 
+    <!-- ============ 改书：页面替换 / 添加 / 删除（S7） ============ -->
+    <string name="book_edit_enter">改书 / 增删替换页</string>
+    <string name="book_edit_exit">完成编辑</string>
+    <string name="book_edit_filter_changed">只看已改的 (%1$d)</string>
+    <string name="book_edit_add_btn">＋ 添加页面</string>
+    <string name="book_edit_replace_btn">替换所选</string>
+    <string name="book_edit_delete_btn">删除所选</string>
+    <string name="book_edit_reset_btn">还原页改动</string>
+    <string name="book_edit_badge_added">新增</string>
+    <string name="book_edit_badge_replaced">替换</string>
+    <string name="book_edit_go_delivery">去交付重打包</string>
+    <string name="book_edit_summary_line">共 %1$d 张 · +%2$d 新增 · %3$d 替换 · -%4$d 删除</string>
+    <string name="book_edit_selected_count">已选 %1$d 页</string>
+    <string name="book_edit_replace_title">替换所选页面</string>
+    <string name="book_edit_replace_mode_order">按页序</string>
+    <string name="book_edit_replace_mode_number">按文件名尾号</string>
+    <string name="book_edit_replace_matched">已匹配 %1$d / %2$d 页</string>
+    <string name="book_edit_replace_unmatched">未匹配（保持原页）</string>
+    <string name="book_edit_replace_change_cd">手动调整第 %1$d 页匹配</string>
+    <string name="book_edit_replace_keep_orig">不替换（保留原页）</string>
+    <string name="book_edit_replace_confirm">替换 %1$d 页</string>
+    <string name="book_edit_add_title">添加页面</string>
+    <string name="book_edit_add_after">插在当前所选之后</string>
+    <string name="book_edit_add_end">插到末尾</string>
+    <string name="book_edit_add_name">按名称顺序插入</string>
+    <string name="book_edit_add_renumber_hint">全部页码将按新顺序重新编号为 001…</string>
+    <string name="book_edit_add_confirm">添加 %1$d 页</string>
+    <string name="book_edit_delivery_diff">已改页：%1$d 张（+%2$d 新增 · %3$d 替换 · -%4$d 删除）</string>
+    <string name="book_edit_pick_images_hint">选择要用于替换或添加的图片</string>
+
 </resources>

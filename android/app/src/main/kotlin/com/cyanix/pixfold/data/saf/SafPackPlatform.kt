@@ -19,7 +19,9 @@ import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.pack.CbzOutputSink
 import com.cyanix.pixfold.domain.plan.VolumePackPlan
+import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -186,9 +188,15 @@ class SafOutputExistsProbe(
 class SafPageBytes(context: Context) : PageBytes {
 
     private val resolver: ContentResolver = context.applicationContext.contentResolver
+    private val archiveReader by lazy { SafArchiveReader(context.applicationContext) }
 
     override fun bytesOf(documentUri: String): ByteArray? = try {
-        resolver.openInputStream(documentUri.toUri())?.use { it.readBytes() }
+        if (ArchiveEntryUri.isArchiveEntryUri(documentUri)) {
+            val ref = ArchiveEntryUri.parse(documentUri) ?: return null
+            archiveReader.readEntryBytes(ref.archiveUri.toUri(), ref.entryPath)
+        } else {
+            resolver.openInputStream(documentUri.toUri())?.use { it.readBytes() }
+        }
     } catch (e: Exception) {
         Log.w(TAG, "读取页字节失败: $documentUri", e)
         null
@@ -207,7 +215,13 @@ class SafPageBytes(context: Context) : PageBytes {
      * 调用方会按 64 KiB 分块读两遍（算 CRC / 写出），峰值内存与页大小无关。
      */
     fun openStream(documentUri: String): InputStream? = try {
-        resolver.openInputStream(documentUri.toUri())
+        if (ArchiveEntryUri.isArchiveEntryUri(documentUri)) {
+            val ref = ArchiveEntryUri.parse(documentUri) ?: return null
+            val bytes = archiveReader.readEntryBytes(ref.archiveUri.toUri(), ref.entryPath) ?: return null
+            ByteArrayInputStream(bytes)
+        } else {
+            resolver.openInputStream(documentUri.toUri())
+        }
     } catch (e: Exception) {
         Log.w(TAG, "打开页流失败: $documentUri", e)
         null

@@ -1,6 +1,11 @@
 package com.cyanix.pixfold.ui.bench
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -69,15 +74,21 @@ import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import com.cyanix.pixfold.ui.organize.SortRuleEditor
 import com.cyanix.pixfold.domain.bench.CbzDeliverySummary
 import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.BookEditDraft
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
 import com.cyanix.pixfold.domain.bench.NamingTemplate
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
+import com.cyanix.pixfold.domain.bench.applyAddPages
+import com.cyanix.pixfold.domain.bench.applyBookEditToVolume
+import com.cyanix.pixfold.domain.bench.applyDeletePages
 import com.cyanix.pixfold.domain.bench.applyNamingTemplate
+import com.cyanix.pixfold.domain.bench.applyReplacePairs
 import com.cyanix.pixfold.domain.bench.createUserNamingTemplate
 import com.cyanix.pixfold.domain.bench.deleteUserTemplate
+import com.cyanix.pixfold.domain.bench.initialBookEditDraft
 import com.cyanix.pixfold.domain.bench.isRenameRuleModified
 import com.cyanix.pixfold.domain.bench.markTemplateUsed
 import com.cyanix.pixfold.domain.bench.resetNamingRule
@@ -90,6 +101,7 @@ import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.model.defaultRule
 import com.cyanix.pixfold.domain.model.effectiveScheme
 import com.cyanix.pixfold.domain.naming.buildProposals
@@ -214,14 +226,19 @@ fun CollectionWorkbenchScreen(
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     namingTemplateStore: NamingTemplateStore? = null,
+    /** S7 改书注入缝：仅用于单测/预览直达编辑态或提供外部图片列表。 */
+    initialBookEditMode: Boolean = false,
+    initialBookEditDraft: BookEditDraft? = null,
+    onPickExternalImages: ((onPicked: (List<SourceItem>) -> Unit) -> Unit)? = null,
     /** 仅用于单测/预览直达文件夹整理终态。 */
     initialRenameReport: ExecutionReport? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
-    var activeTab by remember(collection?.id, initialTab) { mutableStateOf(initialTab) }
-    var previewIndex by remember(collection?.id) { mutableStateOf<Int?>(null) }
+    val colId = collection?.id
+    var activeTab by remember(colId, initialTab) { mutableStateOf(initialTab) }
+    var previewIndex by remember(colId) { mutableStateOf<Int?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var resetEpoch by remember(collection?.id) { mutableIntStateOf(0) }
+    var resetEpoch by remember(colId) { mutableIntStateOf(0) }
 
     // S5 命名模板与排序弹层（工作台整理到文件夹内复用）
     val effectiveTemplateStore = remember(namingTemplateStore) {
@@ -230,51 +247,88 @@ fun CollectionWorkbenchScreen(
     var userTemplates by remember(effectiveTemplateStore) {
         mutableStateOf(effectiveTemplateStore.loadUserTemplates())
     }
-    var folderSortSheetOpen by remember(collection?.id) { mutableStateOf(false) }
-    var folderTemplateSheetOpen by remember(collection?.id) { mutableStateOf(false) }
+    var folderSortSheetOpen by remember(colId) { mutableStateOf(false) }
+    var folderTemplateSheetOpen by remember(colId) { mutableStateOf(false) }
 
     // 整理到文件夹的本地执行态
-    var folderPlanMode by remember(collection?.id) { mutableStateOf(false) }
-    var folderSummaryExpanded by remember(collection?.id) { mutableStateOf(false) }
-    var renameCleanEmptyDirs by remember(collection?.id) { mutableStateOf(false) }
-    var renameConfirmFlow by remember(collection?.id) { mutableStateOf(ConfirmFlowState()) }
-    var renameReport by remember(collection?.id) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
-    var renameUndoMessage by remember(collection?.id) { mutableStateOf<Msg?>(null) }
-    var openFileManagerFailed by remember(collection?.id, renameReport) { mutableStateOf(false) }
-    var renameExecuting by remember(collection?.id) { mutableStateOf(false) }
-    var renameUndoing by remember(collection?.id) { mutableStateOf(false) }
-    var renameProgress by remember(collection?.id) { mutableStateOf<TaskProgress?>(null) }
-    var renameCancelToken by remember(collection?.id) { mutableStateOf<CancellationToken?>(null) }
+    var folderPlanMode by remember(colId) { mutableStateOf(false) }
+    var folderSummaryExpanded by remember(colId) { mutableStateOf(false) }
+    var renameCleanEmptyDirs by remember(colId) { mutableStateOf(false) }
+    var renameConfirmFlow by remember(colId) { mutableStateOf(ConfirmFlowState()) }
+    var renameReport by remember(colId) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
+    var renameUndoMessage by remember(colId) { mutableStateOf<Msg?>(null) }
+    var openFileManagerFailed by remember(colId, renameReport) { mutableStateOf(false) }
+    var renameExecuting by remember(colId) { mutableStateOf(false) }
+    var renameUndoing by remember(colId) { mutableStateOf(false) }
+    var renameProgress by remember(colId) { mutableStateOf<TaskProgress?>(null) }
+    var renameCancelToken by remember(colId) { mutableStateOf<CancellationToken?>(null) }
 
     // 打包成 CBZ 的本地执行态
-    var packConflictPolicy by remember(collection?.id) { mutableStateOf(OutputConflictPolicy.Rename) }
-    var packSourcePolicy by remember(collection?.id) { mutableStateOf(SourcePolicy.Keep) }
-    var packCleanEmptyDirs by remember(collection?.id) { mutableStateOf(false) }
-    var packConfirmFlow by remember(collection?.id) { mutableStateOf(ConfirmFlowState()) }
-    var packReport by remember(collection?.id) { mutableStateOf<ExecutionReport?>(null) }
-    var packUndoMessage by remember(collection?.id) { mutableStateOf<Msg?>(null) }
-    var packExecuting by remember(collection?.id) { mutableStateOf(false) }
-    var packCancelling by remember(collection?.id) { mutableStateOf(false) }
-    var packProgress by remember(collection?.id) { mutableStateOf<TaskProgress?>(null) }
-    var packError by remember(collection?.id) { mutableStateOf<String?>(null) }
-    var packCancelToken by remember(collection?.id) { mutableStateOf<CancellationToken?>(null) }
-    var packPreflight by remember(collection?.id) { mutableStateOf<PackUiPreflight?>(null) }
+    var packConflictPolicy by remember(colId) { mutableStateOf(OutputConflictPolicy.Rename) }
+    var packSourcePolicy by remember(colId) { mutableStateOf(SourcePolicy.Keep) }
+    var packCleanEmptyDirs by remember(colId) { mutableStateOf(false) }
+    var packConfirmFlow by remember(colId) { mutableStateOf(ConfirmFlowState()) }
+    var packReport by remember(colId) { mutableStateOf<ExecutionReport?>(null) }
+    var packUndoMessage by remember(colId) { mutableStateOf<Msg?>(null) }
+    var packExecuting by remember(colId) { mutableStateOf(false) }
+    var packCancelling by remember(colId) { mutableStateOf(false) }
+    var packProgress by remember(colId) { mutableStateOf<TaskProgress?>(null) }
+    var packError by remember(colId) { mutableStateOf<String?>(null) }
+    var packCancelToken by remember(colId) { mutableStateOf<CancellationToken?>(null) }
+    var packPreflight by remember(colId) { mutableStateOf<PackUiPreflight?>(null) }
 
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val context = LocalContext.current
     val currentPackExecutor by rememberUpdatedState(packExecutor)
+
+    // S7 改书草稿与弹层状态（抽出纯函数避免超长 Composable 内 FIR safe-call DFA 爆炸）
+    val baseBookPages = remember(collection, probedSource) {
+        baseBookPagesOf(collection, probedSource)
+    }
+    var bookEditMode by remember(colId, initialBookEditMode) { mutableStateOf(initialBookEditMode) }
+    var bookEditDraft by remember(colId, baseBookPages, initialBookEditDraft) {
+        mutableStateOf(initialBookEditDraft ?: initialBookEditDraft(baseBookPages))
+    }
+    var bookEditSelectedIds by remember(colId) { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingAddItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
+    var pendingReplaceItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
+    var pendingPickCallback by remember { mutableStateOf<((List<SourceItem>) -> Unit)?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        val cb = pendingPickCallback
+        pendingPickCallback = null
+        if (cb != null && uris.isNotEmpty() && colId != null) {
+            val picked = uris.mapIndexed { idx, uri ->
+                resolvePickedImageItem(context, colId, uri, idx)
+            }
+            cb(picked)
+        }
+    }
+    fun pickImagesForEdit(onPicked: (List<SourceItem>) -> Unit) {
+        if (onPickExternalImages != null) {
+            onPickExternalImages(onPicked)
+        } else {
+            pendingPickCallback = onPicked
+            imagePicker.launch(arrayOf("image/*"))
+        }
+    }
+    val effectiveVolume = remember(volume, bookEditDraft) {
+        volume?.let { if (bookEditDraft.hasChanges) applyBookEditToVolume(it, bookEditDraft) else it }
+    }
 
     // 大图预览打开时拦截返回键，优先关预览而不退工作台。
     BackHandler(enabled = previewIndex != null) {
         previewIndex = null
     }
 
-    val scopedLibraryState = remember(rootPath, volume) {
-        if (volume != null) {
+    val scopedLibraryState = remember(rootPath, effectiveVolume) {
+        if (effectiveVolume != null) {
             LibraryState(
                 rootPath = rootPath,
-                volumes = listOf(volume),
-                activeVolumeId = volume.id,
+                volumes = listOf(effectiveVolume),
+                activeVolumeId = effectiveVolume.id,
             )
         } else {
             LibraryState(rootPath = rootPath, volumes = emptyList(), activeVolumeId = "")
@@ -282,12 +336,12 @@ fun CollectionWorkbenchScreen(
     }
 
     // 切入交付 + 打包成 CBZ 时按需跑只读预检
-    LaunchedEffect(activeTab, endpoint, volume, packConflictPolicy, packSourcePolicy) {
+    LaunchedEffect(activeTab, endpoint, effectiveVolume, packConflictPolicy, packSourcePolicy) {
         if (activeTab != WorkbenchTab.Delivery || endpoint != DeliveryEndpoint.PackToCbz) {
             return@LaunchedEffect
         }
         val executor = currentPackExecutor ?: return@LaunchedEffect
-        val targetVolume = volume ?: return@LaunchedEffect
+        val targetVolume = effectiveVolume ?: return@LaunchedEffect
         packPreflight = null
         val plans = buildPackagePlans(listOf(targetVolume), packConflictPolicy, packSourcePolicy)
         packPreflight = runCatching { executor.preflight(plans) }.getOrElse { err ->
@@ -367,8 +421,8 @@ fun CollectionWorkbenchScreen(
         val folderSummary = remember(collection, pageOrderState, namingState, rootPath) {
             summarizeFolderDelivery(collection, pageOrderState, namingState, rootPath)
         }
-        val cbzSummary = remember(collection, volume, probedSource) {
-            volume?.let { summarizeCbzDelivery(collection, it, probedSource) }
+        val cbzSummary = remember(collection, effectiveVolume, probedSource) {
+            effectiveVolume?.let { summarizeCbzDelivery(collection, it, probedSource) }
         }
         val summaryLine = buildWorkbenchSummary(
             collection = collection,
@@ -510,6 +564,9 @@ fun CollectionWorkbenchScreen(
                                         packReport = null
                                         packUndoMessage = null
                                         packError = null
+                                        bookEditMode = false
+                                        bookEditDraft = initialBookEditDraft(baseBookPages)
+                                        bookEditSelectedIds = emptySet()
                                         onResetCollection()
                                         resetEpoch++
                                     },
@@ -545,7 +602,42 @@ fun CollectionWorkbenchScreen(
 
                     when (activeTab) {
                         WorkbenchTab.Pages -> {
-                            if (collection.isArchive) {
+                            if (bookEditMode && (!collection.isArchive || probedSource != null)) {
+                                BookEditPagesPanel(
+                                    draft = bookEditDraft,
+                                    selectedIds = bookEditSelectedIds,
+                                    onSelectedIdsChange = { bookEditSelectedIds = it },
+                                    onRequestAdd = {
+                                        pickImagesForEdit { picked ->
+                                            if (picked.isNotEmpty()) pendingAddItems = picked
+                                        }
+                                    },
+                                    onRequestReplace = {
+                                        if (bookEditSelectedIds.isNotEmpty()) {
+                                            pickImagesForEdit { picked ->
+                                                if (picked.isNotEmpty()) pendingReplaceItems = picked
+                                            }
+                                        }
+                                    },
+                                    onDeleteSelected = {
+                                        bookEditDraft = applyDeletePages(bookEditDraft, bookEditSelectedIds)
+                                        bookEditSelectedIds = emptySet()
+                                    },
+                                    onResetEdits = {
+                                        bookEditDraft = initialBookEditDraft(baseBookPages)
+                                        bookEditSelectedIds = emptySet()
+                                    },
+                                    onExitEdit = { bookEditMode = false },
+                                    onGoToDelivery = {
+                                        bookEditMode = false
+                                        onEndpointChange(DeliveryEndpoint.PackToCbz)
+                                        activeTab = WorkbenchTab.Delivery
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                )
+                            } else if (collection.isArchive) {
                                 when {
                                     isProbingArchive && probedSource == null -> {
                                         Column(
@@ -591,6 +683,14 @@ fun CollectionWorkbenchScreen(
                                                         .fillMaxWidth()
                                                         .testTag(TAG_WORKBENCH_ARCHIVE_READONLY_HINT),
                                                 )
+                                                TextButton(
+                                                    onClick = { bookEditMode = true },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag(TAG_BOOK_EDIT_TOGGLE),
+                                                ) {
+                                                    Text(stringResource(R.string.book_edit_enter))
+                                                }
                                                 if (probedSource.isMissingComicInfo) {
                                                     QuietSection(
                                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -677,34 +777,71 @@ fun CollectionWorkbenchScreen(
                                     }
                                 }
                             } else {
-                                key(resetEpoch) {
-                                    SortAndPreviewPage(
-                                        collections = listOf(collection),
-                                        initialMode = initialSortMode,
-                                        contentInsets = WindowInsets(0),
-                                        onOpenPreview = { index -> previewIndex = index },
-                                        initialCollectionId = collection.id,
-                                        externalState = organizeState,
-                                        onStateChange = { updated ->
-                                            val merged = organizeState.copy(
-                                                orders = organizeState.orders + (collection.id to (updated.orders[collection.id] ?: pageOrderState)),
-                                                batchRule = updated.batchRule,
-                                                customRuleCollections = if (collection.id in updated.customRuleCollections) {
-                                                    organizeState.customRuleCollections + collection.id
-                                                } else {
-                                                    organizeState.customRuleCollections - collection.id
-                                                },
-                                            )
-                                            onOrganizeStateChange(merged)
-                                        },
-                                        portraitDefaultColumns = portraitDefaultColumns,
-                                        landscapeDefaultColumns = landscapeDefaultColumns,
-                                        onModeChange = onSortModeChange,
-                                        sharedScope = sharedScope,
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                ) {
+                                    Row(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth(),
-                                    )
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(
+                                            onClick = { bookEditMode = true },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag(TAG_BOOK_EDIT_TOGGLE),
+                                        ) {
+                                            Text(stringResource(R.string.book_edit_enter))
+                                        }
+                                        if (bookEditDraft.hasChanges) {
+                                            Spacer(Modifier.weight(1f))
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.book_edit_delivery_diff,
+                                                    bookEditDraft.workingPages.size,
+                                                    bookEditDraft.addedCount,
+                                                    bookEditDraft.replacedCount,
+                                                    bookEditDraft.deletedCount,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall.withTnum(),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    key(resetEpoch) {
+                                        SortAndPreviewPage(
+                                            collections = listOf(collection),
+                                            initialMode = initialSortMode,
+                                            contentInsets = WindowInsets(0),
+                                            onOpenPreview = { index -> previewIndex = index },
+                                            initialCollectionId = collection.id,
+                                            externalState = organizeState,
+                                            onStateChange = { updated ->
+                                                val merged = organizeState.copy(
+                                                    orders = organizeState.orders + (collection.id to (updated.orders[collection.id] ?: pageOrderState)),
+                                                    batchRule = updated.batchRule,
+                                                    customRuleCollections = if (collection.id in updated.customRuleCollections) {
+                                                        organizeState.customRuleCollections + collection.id
+                                                    } else {
+                                                        organizeState.customRuleCollections - collection.id
+                                                    },
+                                                )
+                                                onOrganizeStateChange(merged)
+                                            },
+                                            portraitDefaultColumns = portraitDefaultColumns,
+                                            landscapeDefaultColumns = landscapeDefaultColumns,
+                                            onModeChange = onSortModeChange,
+                                            sharedScope = sharedScope,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth(),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1063,7 +1200,7 @@ fun CollectionWorkbenchScreen(
                                                 onCleanEmptyDirsChange = { packCleanEmptyDirs = it },
                                                 confirmFlow = packConfirmFlow,
                                                 onStartConfirm = {
-                                                    val targetVol = volume ?: return@PackPreviewPage
+                                                    val targetVol = effectiveVolume ?: return@PackPreviewPage
                                                     val plans = buildPackagePlans(
                                                         listOf(targetVol),
                                                         packConflictPolicy,
@@ -1081,7 +1218,7 @@ fun CollectionWorkbenchScreen(
                                                     val (next, done) = packConfirmFlow.confirmCurrent()
                                                     packConfirmFlow = next
                                                     if (done) {
-                                                        val targetVol = volume ?: return@PackPreviewPage
+                                                        val targetVol = effectiveVolume ?: return@PackPreviewPage
                                                         val plans = buildPackagePlans(
                                                             listOf(targetVol),
                                                             packConflictPolicy,
@@ -1149,11 +1286,12 @@ fun CollectionWorkbenchScreen(
                                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                                     ) {
                                                         endpointSwitch()
-                                                        if (volume != null && cbzSummary != null) {
+                                                        if (effectiveVolume != null && cbzSummary != null) {
                                                             CbzDeliverySummaryCard(
                                                                 collectionName = collection.name,
-                                                                volume = volume,
+                                                                volume = effectiveVolume,
                                                                 summary = cbzSummary,
+                                                                bookEditDraft = bookEditDraft.takeIf { it.hasChanges },
                                                                 onGoToInfo = { activeTab = WorkbenchTab.Info },
                                                             )
                                                         }
@@ -1223,6 +1361,39 @@ fun CollectionWorkbenchScreen(
                 effectiveTemplateStore.saveUserTemplates(updated)
             },
             onDismiss = { folderTemplateSheetOpen = false },
+        )
+    }
+
+    val addItems = pendingAddItems
+    if (addItems != null && collection != null) {
+        val anchorId = bookEditSelectedIds.lastOrNull()
+        AddPagesSheet(
+            newItems = addItems,
+            hasSelection = anchorId != null,
+            onConfirm = { placement ->
+                bookEditDraft = applyAddPages(bookEditDraft, addItems, placement, anchorPageId = anchorId)
+                pendingAddItems = null
+                bookEditSelectedIds = emptySet()
+            },
+            onDismiss = { pendingAddItems = null },
+        )
+    }
+
+    val replaceItems = pendingReplaceItems
+    if (replaceItems != null && collection != null) {
+        val targets = bookEditDraft.workingPages
+            .withIndex()
+            .filter { it.value.item.id in bookEditSelectedIds }
+            .map { IndexedValue(it.index, it.value.item) }
+        ReplacePagesSheet(
+            targets = targets,
+            replacements = replaceItems,
+            onConfirm = { pairs ->
+                bookEditDraft = applyReplacePairs(bookEditDraft, pairs)
+                pendingReplaceItems = null
+                bookEditSelectedIds = emptySet()
+            },
+            onDismiss = { pendingReplaceItems = null },
         )
     }
 }
@@ -1378,6 +1549,7 @@ private fun CbzDeliverySummaryCard(
     volume: ComicVolume,
     summary: CbzDeliverySummary,
     onGoToInfo: () -> Unit,
+    bookEditDraft: BookEditDraft? = null,
 ) {
     val pagePart = pluralStringResource(
         R.plurals.shelf_image_count,
@@ -1434,6 +1606,20 @@ private fun CbzDeliverySummaryCard(
                 style = MaterialTheme.typography.bodySmall.withTnum(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (bookEditDraft != null) {
+                Text(
+                    text = stringResource(
+                        R.string.book_edit_delivery_diff,
+                        bookEditDraft.workingPages.size,
+                        bookEditDraft.addedCount,
+                        bookEditDraft.replacedCount,
+                        bookEditDraft.deletedCount,
+                    ),
+                    style = MaterialTheme.typography.labelMediumEmphasized.withTnum(),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag(TAG_WORKBENCH_BOOK_DIFF_SUMMARY),
+                )
+            }
             if (summary.hasOutputConflict) {
                 Text(
                     text = stringResource(R.string.workbench_cbz_summary_conflict),
@@ -1599,5 +1785,56 @@ internal fun resetSingleCollectionOrganize(
     return state.copy(
         orders = state.orders + (collection.id to defaultOrder),
         customRuleCollections = state.customRuleCollections - collection.id,
+    )
+}
+
+private fun baseBookPagesOf(
+    collection: ImageCollection?,
+    probedSource: ProbedSource?,
+): List<SourceItem> = when {
+    collection == null -> emptyList()
+    collection.isArchive -> probedSource?.entries.orEmpty()
+    else -> collection.images
+}
+
+private fun resolvePickedImageItem(
+    context: android.content.Context,
+    collectionId: String,
+    uri: Uri,
+    index: Int,
+): SourceItem {
+    var displayName: String? = null
+    var sizeBytes = 0L
+    runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameCol = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameCol >= 0) displayName = cursor.getString(nameCol)
+                if (sizeCol >= 0 && !cursor.isNull(sizeCol)) sizeBytes = cursor.getLong(sizeCol)
+            }
+        }
+    }
+    val rawName = displayName?.takeIf { it.isNotBlank() } ?: "picked_${index + 1}.jpg"
+    val dot = rawName.lastIndexOf('.')
+    val base = if (dot > 0) rawName.substring(0, dot) else rawName
+    val ext = if (dot > 0 && dot < rawName.lastIndex) rawName.substring(dot + 1) else "jpg"
+    return SourceItem(
+        id = "picked:${uri}:$index",
+        collectionId = collectionId,
+        dir = "",
+        baseName = base,
+        ext = ext,
+        sizeBytes = sizeBytes,
+        modifiedEpochMillis = System.currentTimeMillis(),
+        createdEpochMillis = null,
+        seed = rawName.hashCode() + index,
+        uri = uri.toString(),
     )
 }
