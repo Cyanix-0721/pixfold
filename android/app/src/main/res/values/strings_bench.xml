@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S1 Workspace Bench & Collection Workbench strings (English, default / fallback).
+  Wave 1 staging: remove tools:ignore="UnusedResources" once Wave 2 ui-screens wires all keys.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedResources">
+
+    <!-- ============ Workspace bench chrome ============ -->
+    <string name="bench_activity_cd">Activity</string>
+    <string name="bench_settings_cd">Settings</string>
+    <string name="bench_current_workspace">Workspace: %1$s</string>
+    <string name="bench_switch_workspace">Switch workspace</string>
+
+    <!-- ============ Workspace empty state (None) ============ -->
+    <string name="bench_empty_title">Choose a comic or image folder</string>
+    <string name="bench_empty_body">Images, ZIP archives, and CBZ files stay untouched while you organize. You decide what to rename or pack.</string>
+    <string name="bench_pick_folder">Choose folder</string>
+    <string name="bench_recent_workspaces">Recent workspaces</string>
+    <string name="bench_manage_all_workspaces">Manage all</string>
+    <string name="bench_workspace_granted">Granted</string>
+    <string name="bench_workspace_granted_detail">Granted · %1$s</string>
+    <string name="bench_workspace_needs_reauth">Needs permission again</string>
+    <string name="bench_empty_share_hint">To edit a single CBZ, share it directly to PixFold.</string>
+
+    <!-- ============ Workspace lazy idle / scanning / errors ============ -->
+    <string name="bench_idle_title">Folder ready to scan</string>
+    <string name="bench_idle_body">No automatic scan runs on launch. Tap Start scan to inspect folders and build grouping suggestions.</string>
+    <string name="bench_start_scan">Start scan</string>
+    <string name="bench_scanning_title">Scanning workspace…</string>
+    <plurals name="bench_scanning_remaining_dirs">
+        <item quantity="one">%1$d folder remaining</item>
+        <item quantity="other">%1$d folders remaining</item>
+    </plurals>
+    <string name="bench_denied_title">Folder access expired</string>
+    <string name="bench_denied_body">Access to %1$s is no longer available. Choose the folder again to continue.</string>
+    <string name="bench_failed_title">Could not read workspace</string>
+    <string name="bench_failed_body">Something went wrong while reading this folder. Try again or pick another folder.</string>
+    <string name="bench_repick_folder">Choose folder again</string>
+    <string name="bench_retry_scan">Retry</string>
+    <string name="bench_ready_empty_title">No images found</string>
+    <string name="bench_ready_empty_body">This folder contains no supported images or CBZ files. Switch to another folder.</string>
+
+    <!-- ============ Source badges ============ -->
+    <string name="bench_source_folder">Folder</string>
+    <string name="bench_source_zip" translatable="false">ZIP</string>
+    <string name="bench_source_cbz" translatable="false">CBZ</string>
+
+    <!-- ============ Triage section ============ -->
+    <string name="triage_tab_label">To review (%1$d)</string>
+    <string name="triage_view_tree">Tree</string>
+    <string name="triage_view_cover">Covers</string>
+    <string name="triage_group_by_dir">By folder</string>
+    <string name="triage_group_by_prefix">By prefix</string>
+    <string name="triage_grouping_hint">Grouping only changes how items are recognized here; no folders are moved.</string>
+    <plurals name="triage_summary_dirs">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="triage_summary_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <plurals name="triage_summary_empty_dirs">
+        <item quantity="one">%1$d empty folder</item>
+        <item quantity="other">%1$d empty folders</item>
+    </plurals>
+    <plurals name="triage_nested_warning">
+        <item quantity="one">%1$d nested level found. Folder names stay as-is; PixFold does not guess authors.</item>
+        <item quantity="other">%1$d nested levels found. Folder names stay as-is; PixFold does not guess authors.</item>
+    </plurals>
+    <plurals name="triage_child_dirs_count">
+        <item quantity="one">%1$d subfolder</item>
+        <item quantity="other">%1$d subfolders</item>
+    </plurals>
+    <plurals name="triage_volume_count">
+        <item quantity="one">%1$d vol.</item>
+        <item quantity="other">%1$d vols.</item>
+    </plurals>
+    <plurals name="triage_image_count">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="triage_empty_dir_note">No images</string>
+    <string name="triage_action_confirm">Confirm</string>
+    <string name="triage_action_confirm_all_high">Confirm likely (%1$d)</string>
+    <string name="triage_action_ignore">Ignore</string>
+    <string name="triage_action_restore">Restore</string>
+    <string name="triage_action_change_kind">Change type</string>
+    <string name="triage_action_split">Split</string>
+    <string name="triage_action_merge">Merge</string>
+    <string name="triage_merge_cancel">Cancel merge</string>
+    <string name="triage_merge_confirm">Merge selected (%1$d)</string>
+    <string name="triage_expand_cd">Expand %1$s</string>
+    <string name="triage_collapse_cd">Collapse %1$s</string>
+    <string name="triage_more_actions_cd">Actions for %1$s</string>
+    <string name="triage_kind_pending">Pending</string>
+    <string name="triage_kind_series">Series</string>
+    <string name="triage_kind_loose">Loose images</string>
+    <string name="triage_kind_cbz" translatable="false">CBZ</string>
+    <string name="triage_suggestion_series">Looks like series</string>
+    <string name="triage_suggestion_loose">Looks like loose images</string>
+    <string name="triage_suggestion_folder">Folder</string>
+    <string name="triage_ignored_section">Ignored (%1$d)</string>
+    <string name="triage_all_done_title">Everything reviewed</string>
+    <string name="triage_all_done_body">All items are now on the shelf.</string>
+
+    <!-- ============ Shelf section ============ -->
+    <string name="shelf_tab_label">Shelf (%1$d)</string>
+    <string name="shelf_continue_last">Continue last</string>
+    <plurals name="shelf_volume_count">
+        <item quantity="one">%1$d vol.</item>
+        <item quantity="other">%1$d vols.</item>
+    </plurals>
+    <plurals name="shelf_image_count">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="shelf_volume_label">Vol. %1$s</string>
+    <string name="shelf_volume_missing">Vol. missing</string>
+    <plurals name="shelf_status_pending_issues">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <string name="shelf_status_ready">Ready</string>
+    <string name="shelf_status_packed_cbz">Packed CBZ</string>
+    <string name="shelf_loose_group_title">Loose images</string>
+    <string name="shelf_empty_title">Nothing confirmed yet</string>
+    <string name="shelf_empty_body">Confirm items in To review to show them on the shelf.</string>
+    <string name="shelf_cover_cd">Open %1$s</string>
+    <string name="shelf_menu_open_workbench">Open workbench</string>
+    <string name="shelf_menu_rename">Batch rename</string>
+    <string name="shelf_menu_pack">Pack as CBZ</string>
+    <string name="shelf_menu_repack">Repack CBZ</string>
+    <string name="shelf_menu_move_to_triage">Send back to review</string>
+
+    <!-- ============ Collection workbench ============ -->
+    <string name="workbench_tab_pages">Pages</string>
+    <string name="workbench_tab_info">Info</string>
+    <string name="workbench_tab_delivery">Deliver</string>
+    <string name="workbench_back_cd">Back to shelf</string>
+    <string name="workbench_more_cd">More options</string>
+    <string name="workbench_no_metadata_title">No book metadata needed</string>
+    <string name="workbench_no_metadata_body">Organize to folder only sorts and renames images in place inside the current workspace.</string>
+    <string name="workbench_switch_to_cbz">Switch to Pack as CBZ</string>
+    <string name="workbench_packed_cbz_title">Packed CBZ preview arrives in S2</string>
+    <string name="workbench_packed_cbz_body">You can switch to Info or Deliver now to edit metadata and pack settings.</string>
+    <string name="workbench_endpoint_folder">Organize to folder</string>
+    <string name="workbench_endpoint_cbz">Pack as CBZ</string>
+    <string name="workbench_inplace_output_title">Output: current workspace</string>
+    <string name="workbench_inplace_output_body">Files are renamed in place. No new folders are created and no directory hierarchy changes.</string>
+    <string name="workbench_folder_mode_rules">Naming rules</string>
+    <string name="workbench_folder_mode_plan">Rename plan</string>
+    <string name="workbench_menu_switch_to_folder">Deliver to folder</string>
+    <string name="workbench_menu_switch_to_cbz">Deliver as CBZ</string>
+    <string name="workbench_menu_back_to_shelf">Back to shelf</string>
+    <string name="workbench_missing_title">Collection unavailable</string>
+    <string name="workbench_missing_body">It may have changed after rescanning the workspace. Return to the shelf to continue.</string>
+
+    <!-- ============ Activity placeholder (S6) ============ -->
+    <string name="activity_title">Activity</string>
+    <string name="activity_back_cd">Back</string>
+    <string name="activity_placeholder_title">Activity history arrives in S6</string>
+    <string name="activity_placeholder_body">Run history, undo entries, and retry for failed items will live here.</string>
+
+</resources>
