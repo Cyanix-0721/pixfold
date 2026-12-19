@@ -1,0 +1,329 @@
+package com.cyanix.pixfold.domain.bench
+
+import com.cyanix.pixfold.domain.comic.comicVolumeOf
+import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.model.Suggestion
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class WorkspaceBenchStateTest {
+
+    private fun image(collectionId: String, name: String): SourceItem = SourceItem(
+        id = "content://doc/$collectionId/$name",
+        collectionId = collectionId,
+        dir = "",
+        baseName = name.substringBeforeLast('.'),
+        ext = name.substringAfterLast('.', "jpg"),
+        sizeBytes = 1024L,
+        modifiedEpochMillis = 0L,
+        createdEpochMillis = null,
+        seed = 0,
+        uri = "content://doc/$collectionId/$name",
+    )
+
+    private fun folder(
+        id: String,
+        imageNames: List<String>,
+        seriesKey: String = "",
+        seriesName: String = if (seriesKey.isEmpty()) "" else seriesKey.substringAfterLast('/'),
+        name: String = id.substringAfterLast('/').ifEmpty { id },
+    ): ImageCollection = ImageCollection(
+        id = id,
+        name = name,
+        rootDirName = name,
+        images = imageNames.map { image(id, it) },
+        seriesKey = seriesKey,
+        seriesName = seriesName,
+    )
+
+    private fun packedCbz(
+        id: String,
+        stem: String,
+        seriesKey: String = "",
+    ): ImageCollection = ImageCollection(
+        id = id,
+        name = stem,
+        rootDirName = stem,
+        images = emptyList(),
+        seriesKey = seriesKey,
+        seriesName = if (seriesKey.isEmpty()) "" else seriesKey.substringAfterLast('/'),
+        packedCbz = SourceItem(
+            id = "content://doc/$id",
+            collectionId = id,
+            dir = seriesKey,
+            baseName = stem,
+            ext = "cbz",
+            sizeBytes = 4096L,
+            modifiedEpochMillis = 0L,
+            createdEpochMillis = null,
+            seed = 0,
+            uri = "content://doc/$id",
+        ),
+    )
+
+    @Test
+    fun `空集合初始状态进待整理且无候选`() {
+        val state = buildInitialBenchState("ws-empty", emptyList())
+        assertEquals("ws-empty", state.workspaceKey)
+        assertEquals(BenchSection.Triage, state.section)
+        assertEquals(TriageViewMode.Tree, state.viewMode)
+        assertEquals(TriageGroupingMode.ByDirectory, state.groupingMode)
+        assertEquals(emptyList(), state.candidates)
+        assertEquals(emptySet(), state.expandedFolders)
+        assertEquals(0, state.nestedWarningCount)
+    }
+
+    @Test
+    fun `非空集合默认展开顶层目录并记录嵌套警告数`() {
+        val collections = listOf(
+            folder("作者A/作品B/第01卷", listOf("01.jpg"), seriesKey = "作者A/作品B"),
+            folder("散图", listOf("01.jpg")),
+        )
+        val state = buildInitialBenchState("ws-1", collections)
+        assertEquals(BenchSection.Triage, state.section)
+        assertEquals(setOf("作者A"), state.expandedFolders)
+        assertEquals(1, state.nestedWarningCount)
+    }
+
+    @Test
+    fun `全部非忽略候选确认后自动切至书架`() {
+        val collections = listOf(
+            folder("A/第01卷", listOf("01.jpg"), seriesKey = "A"),
+            folder("B", listOf("01.jpg")),
+            folder("ignored", listOf("01.jpg")),
+        )
+        var state = buildInitialBenchState("ws-1", collections)
+        val idA = state.candidates[0].id
+        val idB = state.candidates[1].id
+        val idIgnored = state.candidates[2].id
+
+        state = ignoreCandidate(state, idIgnored)
+        assertEquals(BenchSection.Triage, state.section)
+
+        state = confirmCandidate(state, idA)
+        assertEquals(BenchSection.Triage, state.section)
+
+        state = confirmCandidate(state, idB)
+        assertEquals(BenchSection.Shelf, state.section)
+    }
+
+    @Test
+    fun `批量确认高置信项存在低置信待定项时不自动切书架`() {
+        val collections = listOf(
+            folder("good", listOf("01.jpg")),
+            folder("empty", emptyList()),
+        )
+        var state = buildInitialBenchState("ws-1", collections)
+        state = confirmAllHighConfidence(state)
+        assertEquals(BenchSection.Triage, state.section)
+        assertEquals(CandidateDisposition.Confirmed, state.candidates[0].disposition)
+        assertEquals(CandidateDisposition.Unconfirmed, state.candidates[1].disposition)
+    }
+
+    @Test
+    fun `批量确认高置信项全部确认后自动切至书架`() {
+        val collections = listOf(
+            folder("good1", listOf("01.jpg")),
+            folder("good2", listOf("02.jpg")),
+        )
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-1", collections))
+        assertEquals(BenchSection.Shelf, state.section)
+        assertTrue(state.candidates.all { it.disposition == CandidateDisposition.Confirmed })
+    }
+
+    @Test
+    fun `切换分组模式只重分未确认且非手工覆盖的候选`() {
+        val collections = listOf(
+            folder("foo_01", listOf("01.jpg")),
+            folder("foo_02", listOf("02.jpg")),
+            folder("bar_01", listOf("01.jpg")),
+            folder("bar_02", listOf("02.jpg")),
+        )
+        var state = buildInitialBenchState("ws-1", collections)
+        val confirmedId = state.candidates.first { it.collectionIds == listOf("foo_01") }.id
+        val ignoredId = state.candidates.first { it.collectionIds == listOf("foo_02") }.id
+        state = confirmCandidate(state, confirmedId)
+        state = ignoreCandidate(state, ignoredId)
+
+        state = switchGroupingMode(state, collections, TriageGroupingMode.ByFilenamePrefix)
+        assertEquals(TriageGroupingMode.ByFilenamePrefix, state.groupingMode)
+        assertEquals(CandidateDisposition.Confirmed, state.candidates.single { it.id == confirmedId }.disposition)
+        assertEquals(CandidateDisposition.Ignored, state.candidates.single { it.id == ignoredId }.disposition)
+
+        val barGroup = state.candidates.single { it.displayName == "bar" }
+        assertEquals(CandidateKind.Series, barGroup.kind)
+        assertEquals(listOf("bar_01", "bar_02"), barGroup.collectionIds)
+        assertEquals(CandidateDisposition.Unconfirmed, barGroup.disposition)
+    }
+
+    @Test
+    fun `对账在 workspaceKey 变化时重置并在同键时保留确认忽略手工项与新增剔除`() {
+        val col1 = folder("A/1", listOf("01.jpg"), seriesKey = "A")
+        val col2 = folder("B", listOf("01.jpg"))
+        val col3 = folder("C", listOf("01.jpg"))
+        var state = buildInitialBenchState("ws-1", listOf(col1, col2, col3))
+        state = switchTriageViewMode(state, TriageViewMode.Cover)
+        state = markRecentCollection(state, col1.id)
+        state = toggleFolderExpanded(state, "custom")
+        state = confirmCandidate(state, state.candidates[0].id)
+        state = ignoreCandidate(state, state.candidates[1].id)
+        state = changeCandidateKind(state, state.candidates[2].id, CandidateKind.Series)
+
+        val col4 = folder("D", listOf("01.jpg"))
+        val reconciled = reconcileBenchState(state, "ws-1", listOf(col1, col3, col4))
+        assertEquals(TriageViewMode.Cover, reconciled.viewMode)
+        assertEquals(col1.id, reconciled.recentCollectionId)
+        assertTrue("custom" in reconciled.expandedFolders)
+        // col2 已消失，剔除；col1 保持 Confirmed；col3 保持手工覆盖 Series；col4 新增 Unconfirmed
+        assertEquals(3, reconciled.candidates.size)
+        assertTrue(reconciled.candidates.any { it.collectionIds == listOf(col1.id) && it.disposition == CandidateDisposition.Confirmed })
+        assertTrue(reconciled.candidates.any { it.collectionIds == listOf(col3.id) && it.isManualOverride && it.kind == CandidateKind.Series })
+        assertTrue(reconciled.candidates.any { it.collectionIds == listOf(col4.id) && it.disposition == CandidateDisposition.Unconfirmed })
+
+        // workspaceKey 改变 → 重置
+        val reset = reconcileBenchState(reconciled, "ws-2", listOf(col4))
+        assertEquals("ws-2", reset.workspaceKey)
+        assertEquals(BenchSection.Triage, reset.section)
+        assertEquals(TriageViewMode.Tree, reset.viewMode)
+        assertNull(reset.recentCollectionId)
+        assertEquals(1, reset.candidates.size)
+    }
+
+    @Test
+    fun `拆分与合并标记 isManualOverride 并重置为未确认`() {
+        val collections = listOf(
+            folder("S/第01卷", listOf("01.jpg"), seriesKey = "S"),
+            folder("S/第02卷", listOf("01.jpg", "02.jpg"), seriesKey = "S"),
+            folder("loose", listOf("x.jpg")),
+        )
+        var state = buildInitialBenchState("ws-1", collections)
+        val seriesId = state.candidates.first { it.kind == CandidateKind.Series }.id
+        state = confirmCandidate(state, seriesId)
+
+        val split = splitCandidate(state, seriesId, collections)
+        assertEquals(3, split.candidates.size)
+        val splitParts = split.candidates.take(2)
+        assertTrue(splitParts.all { it.isManualOverride && it.disposition == CandidateDisposition.Unconfirmed && it.volumeCount == 1 })
+        assertEquals(listOf("S/第01卷"), splitParts[0].collectionIds)
+        assertEquals(listOf("S/第02卷"), splitParts[1].collectionIds)
+
+        val merged = mergeCandidates(split, setOf(splitParts[0].id, split.candidates[2].id), displayName = "自定义组")
+        assertEquals(2, merged.candidates.size)
+        val mergedItem = merged.candidates.single { it.displayName == "自定义组" }
+        assertTrue(mergedItem.isManualOverride)
+        assertEquals(CandidateDisposition.Unconfirmed, mergedItem.disposition)
+        assertEquals(listOf("S/第01卷", "loose"), mergedItem.collectionIds)
+        assertEquals(2, mergedItem.imageCount)
+    }
+
+    @Test
+    fun `恢复候选与更改类型以及切换页签和视图模式`() {
+        val collections = listOf(folder("A", listOf("01.jpg")))
+        var state = buildInitialBenchState("ws-1", collections)
+        val id = state.candidates.single().id
+
+        state = ignoreCandidate(state, id)
+        assertEquals(CandidateDisposition.Ignored, state.candidates.single().disposition)
+        state = restoreCandidate(state, id)
+        assertEquals(CandidateDisposition.Unconfirmed, state.candidates.single().disposition)
+        state = changeCandidateKind(state, id, CandidateKind.Pending)
+        assertEquals(CandidateKind.Pending, state.candidates.single().kind)
+        assertFalse(state.candidates.single().isHighConfidence)
+        assertTrue(state.candidates.single().isManualOverride)
+        state = switchSection(state, BenchSection.Shelf)
+        assertEquals(BenchSection.Shelf, state.section)
+        state = switchTriageViewMode(state, TriageViewMode.Cover)
+        assertEquals(TriageViewMode.Cover, state.viewMode)
+    }
+
+    @Test
+    fun `书架投影仅含已确认项并正确处理封面覆盖卷号缺失待确认数与已打包 CBZ`() {
+        val coverOverride = image("override", "custom.jpg")
+        val volReady = folder("S/第01卷", listOf("01.jpg", "02.jpg"), seriesKey = "S")
+        val volMissingNum = folder("S/外传", listOf("01.jpg"), seriesKey = "S")
+        val volIssues = folder("S/第02卷", listOf("01.jpg"), seriesKey = "S")
+        val loose = folder("散图", listOf("a.jpg"))
+        val cbz = packedCbz("旧书.cbz", "旧书")
+        val unconfirmed = folder("未确认", listOf("z.jpg"))
+        val collections = listOf(volReady, volMissingNum, volIssues, loose, cbz, unconfirmed)
+
+        var state = buildInitialBenchState("ws-1", collections)
+        val seriesCand = state.candidates.first { it.kind == CandidateKind.Series }
+        val looseCand = state.candidates.first { it.collectionIds == listOf("散图") }
+        val cbzCand = state.candidates.first { it.collectionIds == listOf("旧书.cbz") }
+        state = confirmCandidate(state, seriesCand.id)
+        state = confirmCandidate(state, looseCand.id)
+        state = confirmCandidate(state, cbzCand.id)
+
+        val cvReady = comicVolumeOf(
+            id = volReady.id,
+            dirPath = volReady.id,
+            pages = volReady.images,
+            titleSug = Suggestion("第01卷", "test"),
+            seriesSug = Suggestion("S", "test"),
+            writerSug = Suggestion("作者", "test"),
+            volumeSug = Suggestion(1, "test"),
+            langSug = Suggestion(null, ""),
+            outputDirSug = "S",
+            outputExists = false,
+        )
+        val cvMissingNum = cvReady.copy(
+            id = volMissingNum.id,
+            dirPath = volMissingNum.id,
+            pages = volMissingNum.images,
+            volumeSug = Suggestion(null, ""),
+            volume = null,
+        )
+        val cvTwoIssues = cvReady.copy(
+            id = volIssues.id,
+            dirPath = volIssues.id,
+            pages = volIssues.images,
+            writer = "",
+            volume = null,
+        )
+
+        val groups = buildShelfGroups(
+            state = state,
+            collections = collections,
+            volumeByCollectionId = mapOf(
+                volReady.id to cvReady,
+                volMissingNum.id to cvMissingNum,
+                volIssues.id to cvTwoIssues,
+            ),
+            coverOverrideByCollectionId = mapOf(
+                volReady.id to coverOverride,
+                loose.id to null,
+            ),
+        )
+        assertEquals(2, groups.size)
+
+        val seriesGroup = groups[0]
+        assertFalse(seriesGroup.isLooseGroup)
+        assertEquals("S", seriesGroup.name)
+        assertEquals(3, seriesGroup.cards.size)
+
+        assertEquals(ShelfStatusKind.Ready, seriesGroup.cards[0].status)
+        assertEquals("01", seriesGroup.cards[0].volumeMark)
+        assertEquals(coverOverride, seriesGroup.cards[0].coverItem)
+        assertEquals(CollectionSourceKind.Folder, seriesGroup.cards[0].sourceKind)
+
+        assertEquals(ShelfStatusKind.MissingVolumeNumber, seriesGroup.cards[1].status)
+        assertNull(seriesGroup.cards[1].volumeMark)
+        assertEquals(volMissingNum.images.first(), seriesGroup.cards[1].coverItem)
+
+        assertEquals(ShelfStatusKind.PendingIssues(2), seriesGroup.cards[2].status)
+
+        val looseGroup = groups[1]
+        assertTrue(looseGroup.isLooseGroup)
+        assertEquals(2, looseGroup.cards.size)
+        // 显式覆写为 null 应被保留
+        assertNull(looseGroup.cards[0].coverItem)
+        assertEquals(ShelfStatusKind.Ready, looseGroup.cards[0].status)
+        assertEquals(CollectionSourceKind.Cbz, looseGroup.cards[1].sourceKind)
+        assertEquals(ShelfStatusKind.PackedCbz, looseGroup.cards[1].status)
+    }
+}
