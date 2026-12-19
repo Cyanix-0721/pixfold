@@ -365,4 +365,22 @@
     <string name="book_edit_delivery_diff" tools:ignore="PluralsCandidate">Edited: %1$d pages (+%2$d added · %3$d replaced · -%4$d deleted)</string>
     <string name="book_edit_pick_images_hint">Pick images to add or replace</string>
 
+    <!-- ============ Share entry (S8) ============ -->
+    <string name="share_banner_from_app">From “%1$s” · Copied to temp workspace</string>
+    <string name="share_banner_unknown_source">From external share · Copied to temp workspace</string>
+    <string name="share_banner_save_dir_selected">Read-only share · Save to: %1$s</string>
+    <string name="share_banner_save_dir_needed">Read-only · Pick SAF folder</string>
+    <string name="share_banner_ignored_count" tools:ignore="PluralsCandidate">Ignored %1$d unsupported files</string>
+    <string name="share_pick_save_dir">Choose folder</string>
+    <string name="share_change_save_dir">Change</string>
+    <string name="share_landing_multi_title" tools:ignore="PluralsCandidate">Received %1$d books</string>
+    <string name="share_landing_multi_hint">Tap any book to open workbench (read-only copy)</string>
+    <string name="share_landing_book_subtitle">%1$s · %2$s</string>
+    <string name="share_landing_book_pages" tools:ignore="PluralsCandidate">%1$s · %2$d pages</string>
+    <string name="share_landing_unsupported_title">Cannot import shared items</string>
+    <string name="share_landing_unsupported_body" tools:ignore="PluralsCandidate">None of the %1$d shared items are CBZ, ZIP, or supported images. To organize a folder, pick it via Workspace SAF access on Home.</string>
+    <string name="share_landing_open_home">Open workspace</string>
+    <string name="share_loose_collection_name">Shared images</string>
+    <string name="share_delivery_pick_dir_hint">Shared files are temporary read-only copies and cannot overwrite originals. Pick a SAF folder to export.</string>
+
 </resources>

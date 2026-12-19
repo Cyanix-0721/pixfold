@@ -80,6 +80,7 @@ import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
 import com.cyanix.pixfold.domain.bench.NamingTemplate
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
+import com.cyanix.pixfold.domain.bench.ShareSourceInfo
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.bench.applyAddPages
 import com.cyanix.pixfold.domain.bench.applyBookEditToVolume
@@ -232,6 +233,10 @@ fun CollectionWorkbenchScreen(
     onPickExternalImages: ((onPicked: (List<SourceItem>) -> Unit) -> Unit)? = null,
     /** 仅用于单测/预览直达文件夹整理终态。 */
     initialRenameReport: ExecutionReport? = null,
+    /** S8 分享入口只读副本提示与另存目录选择缝（默认 null，不改变常规工作区行为）。 */
+    shareSource: ShareSourceInfo? = null,
+    saveDestinationName: String? = null,
+    onPickSaveDestination: (() -> Unit)? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     val colId = collection?.id
@@ -580,6 +585,15 @@ fun CollectionWorkbenchScreen(
                                 )
                             }
                         }
+                    }
+
+                    if (shareSource != null) {
+                        ShareSourceBanner(
+                            source = shareSource,
+                            saveDestinationName = saveDestinationName,
+                            onPickSaveDestination = onPickSaveDestination,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
 
                     BookplateSegmentedSwitch(
@@ -1286,6 +1300,29 @@ fun CollectionWorkbenchScreen(
                                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                                     ) {
                                                         endpointSwitch()
+                                                        if (shareSource != null && packExecutor == null && onPickSaveDestination != null) {
+                                                            QuietSection(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                                                contentPadding = PaddingValues(14.dp),
+                                                            ) {
+                                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                    Text(
+                                                                        text = stringResource(R.string.share_delivery_pick_dir_hint),
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    )
+                                                                    FilledTonalButton(
+                                                                        onClick = onPickSaveDestination,
+                                                                        shapes = ButtonDefaults.shapes(),
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .heightIn(min = 48.dp),
+                                                                    ) {
+                                                                        Text(stringResource(R.string.share_pick_save_dir))
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                         if (effectiveVolume != null && cbzSummary != null) {
                                                             CbzDeliverySummaryCard(
                                                                 collectionName = collection.name,

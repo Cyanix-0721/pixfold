@@ -3,9 +3,11 @@ package com.cyanix.pixfold.data.saf
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -421,7 +423,7 @@ class SafArchiveReader(context: Context) {
     }
 
     private fun readIndexViaSeekableFd(uri: Uri): SeekableIndexResult = try {
-        val pfd = resolver.openFileDescriptor(uri, "r") ?: return SeekableIndexResult.Unavailable
+        val pfd = openReadPfd(uri) ?: return SeekableIndexResult.Unavailable
         pfd.use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
                 val size = resolveChannelSize(descriptor.statSize, channel)
@@ -445,7 +447,7 @@ class SafArchiveReader(context: Context) {
         entry: ZipEntryDescriptor,
         maxBytes: Int,
     ): SeekableBytesResult = try {
-        val pfd = resolver.openFileDescriptor(uri, "r") ?: return SeekableBytesResult.Unavailable
+        val pfd = openReadPfd(uri) ?: return SeekableBytesResult.Unavailable
         pfd.use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
                 val size = resolveChannelSize(descriptor.statSize, channel)
@@ -465,7 +467,7 @@ class SafArchiveReader(context: Context) {
     }
 
     private fun readIndexViaStream(uri: Uri): ZipArchiveIndex? = try {
-        resolver.openInputStream(uri)?.use { stream ->
+        openReadStream(uri)?.use { stream ->
             readIndexFromZipInputStream(stream)
         }
     } catch (e: Exception) {
@@ -474,13 +476,27 @@ class SafArchiveReader(context: Context) {
     }
 
     private fun readEntryViaStream(uri: Uri, entryPath: String, maxBytes: Int): ByteArray? = try {
-        resolver.openInputStream(uri)?.use { stream ->
+        openReadStream(uri)?.use { stream ->
             readZipEntryBytesFromStream(stream, entryPath, maxBytes)
         }
     } catch (e: Exception) {
         Log.w(TAG, "流式读取归档条目失败: $uri ($entryPath)", e)
         null
     }
+
+    private fun openReadPfd(uri: Uri): ParcelFileDescriptor? =
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            uri.path?.let { ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY) }
+        } else {
+            resolver.openFileDescriptor(uri, "r")
+        }
+
+    private fun openReadStream(uri: Uri): InputStream? =
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            uri.path?.let { FileInputStream(File(it)) }
+        } else {
+            resolver.openInputStream(uri)
+        }
 
     private fun resolveChannelSize(statSize: Long, channel: FileChannel): Long =
         if (statSize > 0L) {

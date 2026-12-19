@@ -22,6 +22,7 @@ import com.cyanix.pixfold.domain.plan.VolumePackPlan
 import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -195,7 +196,12 @@ class SafPageBytes(context: Context) : PageBytes {
             val ref = ArchiveEntryUri.parse(documentUri) ?: return null
             archiveReader.readEntryBytes(ref.archiveUri.toUri(), ref.entryPath)
         } else {
-            resolver.openInputStream(documentUri.toUri())?.use { it.readBytes() }
+            val parsed = documentUri.toUri()
+            if (parsed.scheme == ContentResolver.SCHEME_FILE) {
+                parsed.path?.let { File(it).readBytes() }
+            } else {
+                resolver.openInputStream(parsed)?.use { it.readBytes() }
+            }
         }
     } catch (e: Exception) {
         Log.w(TAG, "读取页字节失败: $documentUri", e)
@@ -220,7 +226,12 @@ class SafPageBytes(context: Context) : PageBytes {
             val bytes = archiveReader.readEntryBytes(ref.archiveUri.toUri(), ref.entryPath) ?: return null
             ByteArrayInputStream(bytes)
         } else {
-            resolver.openInputStream(documentUri.toUri())
+            val parsed = documentUri.toUri()
+            if (parsed.scheme == ContentResolver.SCHEME_FILE) {
+                parsed.path?.let { FileInputStream(File(it)) }
+            } else {
+                resolver.openInputStream(parsed)
+            }
         }
     } catch (e: Exception) {
         Log.w(TAG, "打开页流失败: $documentUri", e)

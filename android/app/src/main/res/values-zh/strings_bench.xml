@@ -338,4 +338,22 @@
     <string name="book_edit_delivery_diff">已改页：%1$d 张（+%2$d 新增 · %3$d 替换 · -%4$d 删除）</string>
     <string name="book_edit_pick_images_hint">选择要用于替换或添加的图片</string>
 
+    <!-- ============ 分享入口（S8） ============ -->
+    <string name="share_banner_from_app">来自「%1$s」· 已复制到临时工作区</string>
+    <string name="share_banner_unknown_source">来自外部分享 · 已复制到临时工作区</string>
+    <string name="share_banner_save_dir_selected">分享仅只读 · 另存至：%1$s</string>
+    <string name="share_banner_save_dir_needed">分享仅只读 · 另存需选 SAF</string>
+    <string name="share_banner_ignored_count">已忽略 %1$d 个不支持的文件</string>
+    <string name="share_pick_save_dir">选择另存目录</string>
+    <string name="share_change_save_dir">更换目录</string>
+    <string name="share_landing_multi_title">收到 %1$d 本</string>
+    <string name="share_landing_multi_hint">点选任意一本直达工作台（只读副本，不改原文件）</string>
+    <string name="share_landing_book_subtitle">%1$s · %2$s</string>
+    <string name="share_landing_book_pages">%1$s · %2$d 张</string>
+    <string name="share_landing_unsupported_title">无法导入分享内容</string>
+    <string name="share_landing_unsupported_body">本次收到的 %1$d 项均不是 CBZ、ZIP 或常见图片。若要整理整个文件夹，请回到首页通过「选择工作区」授权 SAF 目录。</string>
+    <string name="share_landing_open_home">进入工作区处理台</string>
+    <string name="share_loose_collection_name">分享散图</string>
+    <string name="share_delivery_pick_dir_hint">分享文件为只读临时副本，不能覆盖原文件；请先选择另存目录（SAF 文件夹）再打包导出。</string>
+
 </resources>

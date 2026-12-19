@@ -80,7 +80,7 @@
 | [`superpowers/plans/2026-11-24-live-ui-preview.md`](superpowers/plans/2026-11-24-live-ui-preview.md) | 已执行计划（实时 UI 预览画廊） | 仅溯源时读 |
 | [`superpowers/specs/2026-11-25-live-device-showcase-design.md`](superpowers/specs/2026-11-25-live-device-showcase-design.md) | 已实施规格（真机 scrcpy 与 Debug 15 场景直达） | 改 `DebugShowcaseScreen` / `scripts/live_device.py` 或多态入口时读 |
 | [`superpowers/plans/2026-11-25-live-device-showcase.md`](superpowers/plans/2026-11-25-live-device-showcase.md) | 已执行计划（真机 scrcpy 与 Debug 15 场景直达） | 仅溯源时读 |
-| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S7 已离线收口，S8 待启动**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
+| [`superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) | **已拍板，S8 已离线收口，S9 待启动**（D4a + D5 同轮的 UI/UX 重设计） | 做 UI 重构时读。图集（≠书）两条终点、工作区处理台/图集工作台/活动三块、S0–S9 落地顺序。**核心迁移已完成** |
 | [`superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md`](superpowers/plans/2026-12-19-ui-redesign-s0-static-mockups.md) | **已完成（S0 静态稿确认）** | 已确认 S0（6 屏 × 纯黑深色/浅色静态视觉稿与无障碍守卫） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md`](superpowers/plans/2026-12-19-ui-redesign-s1-bench-and-workbench.md) | **已提交离线收口（待真机核对）** | S1 工作区处理台 + 待整理目录树 + 3 列书架 + 图集工作台三段壳（已合入并提交 `79cb7e5`） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md`](superpowers/plans/2026-12-19-ui-redesign-s2-source-probe.md) | **已提交离线收口（待真机核对）** | S2 统一导入 `SourceProbe`、ZIP/CBZ 中央目录探测与只读归档预览（已合入并提交 `d5d6c6b`） |
@@ -88,7 +88,8 @@
 | [`superpowers/plans/2026-12-19-ui-redesign-s4-batch-operations.md`](superpowers/plans/2026-12-19-ui-redesign-s4-batch-operations.md) | **已提交离线收口（待真机核对）** | S4 多系列批处理（书架多选 + 系列全选 + 底部批量操作条 + 批量设置变更预览 + 批量打包 + 批量更新 CBZ 元数据；已提交 `84f0708`） |
 | [`superpowers/plans/2026-12-19-ui-redesign-s5-rename-desk-and-templates.md`](superpowers/plans/2026-12-19-ui-redesign-s5-rename-desk-and-templates.md) | **已提交离线收口（`44aedde`，待真机核对）** | S5 批量重命名规则台 + 命名模板（`默认 / 收藏 / 最近 / 自定义` 跨工作区共享）+ 工作台文件夹交付区模板与排序整合（含 r1–r6 视觉打磨、单测与 M1/M2 变异验证） |
 | [`superpowers/plans/2026-12-20-ui-redesign-s6-activity-center.md`](superpowers/plans/2026-12-20-ui-redesign-s6-activity-center.md) | **已提交离线收口（`542147d`，待真机核对）** | S6 活动中心（按日分组执行历史、三档筛选、复用报告页、撤销、仅重试失败项、完成 Snackbar 与持久化；含 6 张离线截图自检与 M1/M2 变异验证） |
-| [`superpowers/plans/2026-12-20-ui-redesign-s7-book-editing.md`](superpowers/plans/2026-12-20-ui-redesign-s7-book-editing.md) | **已提交离线收口（待真机核对）** | S7 改书（页面替换 / 添加 / 删除、差异预览、`ArchiveEntryUri` 重打包支持；含 r2 截图自检、`pageOrder` 真缺陷修复与 M1/M2 变异验证） |
+| [`superpowers/plans/2026-12-20-ui-redesign-s7-book-editing.md`](superpowers/plans/2026-12-20-ui-redesign-s7-book-editing.md) | **已提交离线收口（`2254da3`，待真机核对）** | S7 改书（页面替换 / 添加 / 删除、差异预览、`ArchiveEntryUri` 重打包支持；含 r2 截图自检、`pageOrder` 真缺陷修复与 M1/M2 变异验证） |
+| [`superpowers/plans/2026-12-20-ui-redesign-s8-share-entry.md`](superpowers/plans/2026-12-20-ui-redesign-s8-share-entry.md) | **已提交离线收口（待真机核对）** | S8 分享入口（`ACTION_SEND`/`ACTION_SEND_MULTIPLE`、`.cbz` 扩展名优先判定、单/多本 CBZ/ZIP 与多图直达工作台、临时副本只读提示与 SAF 另存目录选择；含 r3 截图自检与 M1/M2 变异验证） |
 
 ### 附：项目级 skill（`.agents/skills/`）
 

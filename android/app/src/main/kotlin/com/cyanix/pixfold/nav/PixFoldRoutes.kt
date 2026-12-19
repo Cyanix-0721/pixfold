@@ -52,6 +52,10 @@ data class BatchPackRoute(val collectionIds: List<String>) : NavKey
 @Serializable
 data class BatchRenameRoute(val collectionIds: List<String>) : NavKey
 
+/** 分享入口落地页(S8):多本归档列表「收到 N 本」与不支持载荷说明。 */
+@Serializable
+data object ShareImportRoute : NavKey
+
 /** 工作流 A:图片整理与命名。 */
 @Serializable
 data object OrganizeRoute : NavKey

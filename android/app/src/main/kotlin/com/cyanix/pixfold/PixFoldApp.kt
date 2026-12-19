@@ -57,16 +57,20 @@ import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
+import com.cyanix.pixfold.data.RawShareRequest
 import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
 import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
+import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.appendActivityRecord
 import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
+import com.cyanix.pixfold.domain.bench.buildShareImportPlan
 import com.cyanix.pixfold.domain.bench.createActivityRecord
 import com.cyanix.pixfold.domain.bench.failedEntriesOf
 import com.cyanix.pixfold.domain.bench.markActivityUndone
@@ -90,6 +94,7 @@ import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.domain.text.TextKey
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.domain.source.WorkspaceSource
+import com.cyanix.pixfold.data.saf.AndroidSafSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.SafMetaUpdater
@@ -120,6 +125,7 @@ import com.cyanix.pixfold.nav.rootFadePop
 import com.cyanix.pixfold.nav.settingsSlidePop
 import com.cyanix.pixfold.nav.PreviewRoute
 import com.cyanix.pixfold.nav.SettingsRoute
+import com.cyanix.pixfold.nav.ShareImportRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
@@ -127,6 +133,7 @@ import com.cyanix.pixfold.ui.bench.ActivityCenterScreen
 import com.cyanix.pixfold.ui.bench.BatchPackScreen
 import com.cyanix.pixfold.ui.bench.BatchRenameScreen
 import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
+import com.cyanix.pixfold.ui.bench.ShareLandingScreen
 import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
 import com.cyanix.pixfold.ui.bench.activityKindLabel
@@ -249,6 +256,16 @@ fun PixFoldApp(
      * S6 活动历史持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsActivityHistoryStore]。
      */
     activityHistoryStore: ActivityHistoryStore? = null,
+    /**
+     * S8 外部 `ACTION_SEND` / `ACTION_SEND_MULTIPLE` 分享请求（由 [MainActivity] 传入）。
+     */
+    incomingShare: RawShareRequest? = null,
+    onIncomingShareHandled: () -> Unit = {},
+    /**
+     * S8 测试注入缝：跳过缓存复制，直接注入已解析好的分享路由计划。
+     */
+    incomingSharePlan: ShareImportPlan? = null,
+    onIncomingSharePlanHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -337,6 +354,32 @@ fun PixFoldApp(
     // 等扫到非空内容才真正导航；失败/空目录就留在首页，用户能直接换目录。
     var pendingWorkflow by remember { mutableStateOf<NavKey?>(null) }
     var pendingWorkbenchTab by remember { mutableStateOf(WorkbenchTab.Pages) }
+    // S8 分享入口状态（独立于常规工作区，支持未授权工作区时直接打开分享 CBZ/ZIP/多图）
+    var activeSharePlan by remember { mutableStateOf<ShareImportPlan?>(null) }
+    var shareVolumesById by remember {
+        mutableStateOf<Map<String, com.cyanix.pixfold.domain.model.ComicVolume>>(emptyMap())
+    }
+    var shareExportTreeUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var shareExportDisplayName by remember { mutableStateOf<String?>(null) }
+    val shareLooseName = stringResource(R.string.share_loose_collection_name)
+    val pickShareSaveDir = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            val treeStr = uri.toString()
+            val label = AndroidSafSource(context)
+                .displayNameOf(treeStr)
+                .ifBlank { uri.lastPathSegment?.substringAfterLast(':').orEmpty().ifBlank { treeStr } }
+            shareExportTreeUri = uri
+            shareExportDisplayName = label
+            shareVolumesById = shareVolumesById.mapValues { (_, vol) -> vol.copy(outputDir = label) }
+        }
+    }
     // 冷启动：生产走懒启动（只恢复句柄，扫描推迟到用户点进工作流）。
     // 经 `ensureWorkspaceStarted` 幂等守护：配置变更重建 Activity 复用同一会话时不再重跑，
     // 避免把已 Ready 的工作区打回 Idle/Loading。
@@ -512,6 +555,81 @@ fun PixFoldApp(
                 onPackRouteHandled()
             }
 
+            // S8 分享入口：直达单本 CBZ/ZIP、多图散图工作台，或多本落地页「收到 N 本」
+            LaunchedEffect(incomingShare, incomingSharePlan, resolvedArchiveIndexProbe, shareLooseName) {
+                val resolvedPlan: ShareImportPlan = when {
+                    incomingSharePlan != null -> incomingSharePlan
+                    incomingShare != null -> {
+                        val batchId = UUID.randomUUID().toString()
+                        val staged = withContext(Dispatchers.IO) {
+                            stageSharedRequestToCache(context, incomingShare, batchId)
+                        }
+                        buildShareImportPlan(
+                            items = staged,
+                            sourceAppLabel = incomingShare.sourceAppLabel,
+                            batchId = batchId,
+                            looseCollectionName = shareLooseName,
+                        )
+                    }
+                    else -> return@LaunchedEffect
+                }
+                activeSharePlan = resolvedPlan
+                val shareCollections = when (resolvedPlan) {
+                    is ShareImportPlan.DirectArchiveWorkbench -> listOf(resolvedPlan.collection)
+                    is ShareImportPlan.MultiArchivePicker -> resolvedPlan.collections
+                    is ShareImportPlan.LooseImagesWorkbench -> listOf(resolvedPlan.collection)
+                    is ShareImportPlan.UnsupportedPayload -> emptyList()
+                }
+                val rootLabel = shareExportDisplayName.orEmpty()
+                shareVolumesById = if (shareCollections.isEmpty()) {
+                    emptyMap()
+                } else {
+                    comicVolumesFrom(
+                        collections = shareCollections,
+                        rootDisplayName = rootLabel,
+                        outputExists = OutputExistsProbe { false },
+                    ).associateBy { it.id }
+                }
+                when (resolvedPlan) {
+                    is ShareImportPlan.DirectArchiveWorkbench -> {
+                        val col = resolvedPlan.collection
+                        activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
+                        pendingWorkbenchTab = WorkbenchTab.Pages
+                        archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        val route = CollectionWorkbenchRoute(col.id)
+                        if (backStack.lastOrNull() != route) {
+                            backStack.add(route)
+                        }
+                    }
+                    is ShareImportPlan.LooseImagesWorkbench -> {
+                        val col = resolvedPlan.collection
+                        pendingWorkbenchTab = WorkbenchTab.Pages
+                        val route = CollectionWorkbenchRoute(col.id)
+                        if (backStack.lastOrNull() != route) {
+                            backStack.add(route)
+                        }
+                    }
+                    is ShareImportPlan.MultiArchivePicker -> {
+                        resolvedPlan.collections.forEach { col ->
+                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        }
+                        if (backStack.lastOrNull() != ShareImportRoute) {
+                            backStack.add(ShareImportRoute)
+                        }
+                    }
+                    is ShareImportPlan.UnsupportedPayload -> {
+                        if (backStack.lastOrNull() != ShareImportRoute) {
+                            backStack.add(ShareImportRoute)
+                        }
+                    }
+                }
+                if (incomingSharePlan != null) {
+                    onIncomingSharePlanHandled()
+                } else {
+                    onIncomingShareHandled()
+                }
+            }
+
             // 工作流 A 的数据源（D2a）：只有真实扫描成功（Ready）才有集合，其余一律空表。
             // 规则写在 `collectionsOr` 里并单独单测过；2026-12-07 起运行时不再回退演示数据。
             val collections = remember(workspaceState) {
@@ -671,7 +789,8 @@ fun PixFoldApp(
                             CollectionWorkbenchRoute::class in involvedKeys ||
                             BatchPackRoute::class in involvedKeys ||
                             BatchRenameRoute::class in involvedKeys ||
-                            ActivityRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
+                            ActivityRoute::class in involvedKeys ||
+                            ShareImportRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
                     }
                 },
@@ -1086,14 +1205,65 @@ fun PixFoldApp(
                     }
                 }
 
+                composable<ShareImportRoute> {
+                    val currentPlan = activeSharePlan
+                    DestinationSurface {
+                        if (currentPlan == null) {
+                            LaunchedEffect(Unit) { backStack.popOne() }
+                        } else {
+                            ShareLandingScreen(
+                                plan = currentPlan,
+                                probedByCollectionId = archiveProbeLoader.probedByCollectionId,
+                                saveDestinationName = shareExportDisplayName ?: workspaceHandle?.displayName,
+                                onPickSaveDestination = { pickShareSaveDir.launch(null) },
+                                onOpenCollection = { colId ->
+                                    val col = when (currentPlan) {
+                                        is ShareImportPlan.MultiArchivePicker ->
+                                            currentPlan.collections.firstOrNull { it.id == colId }
+                                        is ShareImportPlan.DirectArchiveWorkbench ->
+                                            currentPlan.collection.takeIf { it.id == colId }
+                                        is ShareImportPlan.LooseImagesWorkbench ->
+                                            currentPlan.collection.takeIf { it.id == colId }
+                                        is ShareImportPlan.UnsupportedPayload -> null
+                                    }
+                                    if (col != null && col.isArchive) {
+                                        activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
+                                        archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                                    }
+                                    pendingWorkbenchTab = WorkbenchTab.Pages
+                                    backStack.add(CollectionWorkbenchRoute(colId))
+                                },
+                                onBackToHome = {
+                                    activeSharePlan = null
+                                    shareVolumesById = emptyMap()
+                                    backStack.popOne()
+                                },
+                            )
+                        }
+                    }
+                }
+
                 composable<CollectionWorkbenchRoute> { route ->
+                    val shareCollections = remember(activeSharePlan) {
+                        when (val plan = activeSharePlan) {
+                            is ShareImportPlan.DirectArchiveWorkbench -> listOf(plan.collection)
+                            is ShareImportPlan.MultiArchivePicker -> plan.collections
+                            is ShareImportPlan.LooseImagesWorkbench -> listOf(plan.collection)
+                            is ShareImportPlan.UnsupportedPayload, null -> emptyList()
+                        }
+                    }
+                    val workspaceCollection = collections.firstOrNull { it.id == route.collectionId }
+                    val sharedCollection = shareCollections.firstOrNull { it.id == route.collectionId }
+                    val isSharedTarget = workspaceCollection == null && sharedCollection != null
                     // 与 LibraryRoute 复用同一条按需异步卷探测路径，离场即取消在途探测。
                     LaunchedEffect(
                         readyWorkspaceHandle,
                         baseVolumes,
                         outputExistsProbe,
                         existingComicInfoProbe,
+                        isSharedTarget,
                     ) {
+                        if (isSharedTarget) return@LaunchedEffect
                         val handle = readyWorkspaceHandle ?: return@LaunchedEffect
                         val uri = handle.treeUri.toUri()
                         val rootName = handle.displayName
@@ -1124,12 +1294,19 @@ fun PixFoldApp(
                     DisposableEffect(volumeLoader) {
                         onDispose { volumeLoader.cancelProbe() }
                     }
-                    val targetCollection = collections.firstOrNull { it.id == route.collectionId }
-                    val targetVolume = libraryVolumes.firstOrNull { it.id == route.collectionId }
-                    LaunchedEffect(readyWorkspaceHandle?.treeUri, targetCollection, resolvedArchiveIndexProbe) {
-                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                    val targetCollection = workspaceCollection ?: sharedCollection
+                    val targetVolume = if (isSharedTarget) {
+                        shareVolumesById[route.collectionId]
+                    } else {
+                        libraryVolumes.firstOrNull { it.id == route.collectionId }
+                    }
+                    LaunchedEffect(readyWorkspaceHandle?.treeUri, targetCollection, isSharedTarget, resolvedArchiveIndexProbe) {
                         val col = targetCollection ?: return@LaunchedEffect
-                        if (col.isArchive) {
+                        if (!col.isArchive) return@LaunchedEffect
+                        if (isSharedTarget) {
+                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        } else {
+                            val handle = readyWorkspaceHandle ?: return@LaunchedEffect
                             archiveProbeLoader.syncWorkspace(handle.treeUri)
                             archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
                         }
@@ -1138,18 +1315,28 @@ fun PixFoldApp(
                     val isProbingTargetArchive = targetCollection != null &&
                         targetCollection.isArchive &&
                         archiveProbeLoader.isProbing(targetCollection.id)
-                    val renameActions = remember(packTreeUri) {
-                        packTreeUri?.let { SafRenameActions(context) }
+                    val targetPackTreeUri = if (isSharedTarget) {
+                        shareExportTreeUri ?: packTreeUri
+                    } else {
+                        packTreeUri
                     }
-                    val undoActions = remember(packTreeUri) {
-                        packTreeUri?.let { SafUndoActions(context) }
+                    val targetRootLabel = if (isSharedTarget) {
+                        shareExportDisplayName ?: workspaceHandle?.displayName.orEmpty()
+                    } else {
+                        workspaceHandle?.displayName.orEmpty()
                     }
-                    val workbenchPackExecutor = remember(packTreeUri, workspaceHandle?.displayName) {
-                        packTreeUri?.let { uri ->
+                    val renameActions = remember(isSharedTarget, packTreeUri) {
+                        if (isSharedTarget) null else packTreeUri?.let { SafRenameActions(context) }
+                    }
+                    val undoActions = remember(isSharedTarget, packTreeUri) {
+                        if (isSharedTarget) null else packTreeUri?.let { SafUndoActions(context) }
+                    }
+                    val workbenchPackExecutor = remember(targetPackTreeUri, targetRootLabel) {
+                        targetPackTreeUri?.let { uri ->
                             SafPackExecutor(
                                 context = context,
                                 treeUri = uri,
-                                rootDisplayName = workspaceHandle.displayName,
+                                rootDisplayName = targetRootLabel,
                             )
                         }
                     }
@@ -1157,7 +1344,7 @@ fun PixFoldApp(
                         CollectionWorkbenchScreen(
                             collection = targetCollection,
                             volume = targetVolume,
-                            rootPath = libraryRootPath,
+                            rootPath = if (isSharedTarget) targetRootLabel else libraryRootPath,
                             organizeState = activeSession.organizeState,
                             onOrganizeStateChange = { activeSession.organizeState = it },
                             namingState = activeSession.namingState,
@@ -1170,9 +1357,13 @@ fun PixFoldApp(
                                 }
                             },
                             onVolumeChange = { updated ->
-                                volumeLoader.applyUserEdit(
-                                    libraryVolumes.map { if (it.id == updated.id) updated else it },
-                                )
+                                if (isSharedTarget) {
+                                    shareVolumesById = shareVolumesById + (updated.id to updated)
+                                } else {
+                                    volumeLoader.applyUserEdit(
+                                        libraryVolumes.map { if (it.id == updated.id) updated else it },
+                                    )
+                                }
                             },
                             onBack = { backStack.popOne() },
                             initialTab = pendingWorkbenchTab,
@@ -1204,16 +1395,22 @@ fun PixFoldApp(
                                     }
                                 }
                             },
-                            onOpenInFileManager = packTreeUri?.let { uri ->
+                            onOpenInFileManager = targetPackTreeUri?.let { uri ->
                                 { openWorkspaceInFileManager(context, uri) }
                             },
-                            onWorkspaceMutated = { workspaceController.refresh() },
+                            onWorkspaceMutated = {
+                                if (!isSharedTarget) workspaceController.refresh()
+                            },
                             onActivityRecorded = { kind, report ->
                                 val rec = createActivityRecord(
                                     id = "act:${UUID.randomUUID()}",
                                     kind = kind,
                                     timestampEpochMs = System.currentTimeMillis(),
-                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                    workspaceName = if (isSharedTarget) {
+                                        targetRootLabel
+                                    } else {
+                                        workspaceHandle?.displayName.orEmpty()
+                                    },
                                     report = report,
                                 )
                                 val next = appendActivityRecord(activityRecords, rec)
@@ -1222,6 +1419,13 @@ fun PixFoldApp(
                                 activitySnackbarRecord = rec
                             },
                             namingTemplateStore = resolvedTemplateStore,
+                            shareSource = if (isSharedTarget) activeSharePlan?.source else null,
+                            saveDestinationName = if (isSharedTarget) targetRootLabel.ifBlank { null } else null,
+                            onPickSaveDestination = if (isSharedTarget) {
+                                { pickShareSaveDir.launch(null) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
