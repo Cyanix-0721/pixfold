@@ -84,6 +84,7 @@
     <string name="triage_kind_pending">待定</string>
     <string name="triage_kind_series">系列</string>
     <string name="triage_kind_loose">散图</string>
+    <string name="triage_kind_zip">ZIP 归档</string>
     <string name="triage_suggestion_series">像系列</string>
     <string name="triage_suggestion_loose">像散图</string>
     <string name="triage_suggestion_folder">目录</string>
@@ -107,6 +108,7 @@
     </plurals>
     <string name="shelf_status_ready">可交付</string>
     <string name="shelf_status_packed_cbz">已打包 CBZ</string>
+    <string name="shelf_status_missing_comicinfo">缺元数据</string>
     <string name="shelf_loose_group_title">散图</string>
     <string name="shelf_empty_title">书架还是空的</string>
     <string name="shelf_empty_body">在「待整理」中确认后，图集会出现在这里。</string>
@@ -128,6 +130,12 @@
     <string name="workbench_switch_to_cbz">改用打包成 CBZ</string>
     <string name="workbench_packed_cbz_title">已打包 CBZ 页面预览将在 S2 接入</string>
     <string name="workbench_packed_cbz_body">现在可直接切到「信息」或「交付」编辑元数据与打包设置。</string>
+    <string name="workbench_archive_loading">正在读取归档内容…</string>
+    <string name="workbench_archive_empty_title">归档中没有图片</string>
+    <string name="workbench_archive_empty_body">该归档内未找到受支持的图片文件，或无法读取目录结构。</string>
+    <string name="workbench_archive_readonly_hint">只读预览，不会改动原始归档文件。</string>
+    <string name="workbench_missing_comicinfo_banner">归档中缺少 ComicInfo.xml 元数据。</string>
+    <string name="workbench_go_fill_metadata">去补全</string>
     <string name="workbench_endpoint_folder">整理到文件夹</string>
     <string name="workbench_endpoint_cbz">打包成 CBZ</string>
     <string name="workbench_inplace_output_title">输出：当前工作区</string>
