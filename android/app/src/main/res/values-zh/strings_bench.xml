@@ -113,7 +113,7 @@
     <string name="shelf_empty_body">在「待整理」中确认后，图集会出现在这里。</string>
     <string name="shelf_cover_cd">打开 %1$s</string>
     <string name="shelf_menu_open_workbench">打开工作台</string>
-    <string name="shelf_menu_rename">批量改名</string>
+    <string name="shelf_menu_rename">批量重命名</string>
     <string name="shelf_menu_pack">打包成 CBZ</string>
     <string name="shelf_menu_repack">重新打包</string>
     <string name="shelf_menu_move_to_triage">退回待整理</string>
@@ -234,6 +234,50 @@
         <item quantity="other">%1$d 项待确认</item>
     </plurals>
     <string name="workbench_cbz_go_info">去信息页</string>
+
+    <!-- ============ 批量重命名规则台与命名模板（S5） ============ -->
+    <string name="shelf_batch_rename">批量重命名</string>
+    <string name="rename_desk_title">批量重命名 · %1$d 张</string>
+    <string name="rename_desk_template_btn">模板</string>
+    <string name="rename_desk_template_tooltip">命名模板</string>
+    <string name="rename_desk_reset_tooltip">重置规则</string>
+    <string name="rename_desk_scope_box_title">范围</string>
+    <string name="rename_desk_scope_single">本集合（%1$d 张）</string>
+    <string name="rename_desk_scope_multi">全部 %1$d 组（%2$d 张）</string>
+    <string name="rename_desk_sort_box_title">排序</string>
+    <string name="rename_desk_rule_box_title">规则</string>
+    <string name="rename_desk_sort_edit_cd">编辑排序规则：%1$s</string>
+    <string name="rename_desk_status_summary">%1$d 张中 %2$d 张有变化 · %3$d 冲突</string>
+    <string name="rename_desk_zero_state_title">先写一条命名规则</string>
+    <string name="rename_desk_zero_state_body">当前未启用任何命名组件。打开命名规则或套用模板后即可实时预览新文件名。</string>
+    <string name="rename_desk_open_rules">打开命名规则</string>
+    <string name="rename_desk_preview_changes">预览变更</string>
+    <string name="rename_desk_back_to_desk">返回规则台</string>
+    <string name="rename_desk_empty_title">没有可改名的图片文件夹</string>
+    <string name="rename_desk_empty_body">归档文件（ZIP/CBZ）不支持原地批量重命名，请返回书架选择普通图片文件夹。</string>
+    <string name="rename_desk_applied_template">已应用模板：%1$s</string>
+    <string name="rename_desk_saved_template">已保存模板：%1$s</string>
+    <string name="rename_desk_reset_done">已重置规则</string>
+    <string name="template_sheet_title">我的模板</string>
+    <string name="template_save_current">把当前规则另存为模板…</string>
+    <string name="template_section_defaults">默认</string>
+    <string name="template_section_favorites">收藏</string>
+    <string name="template_section_recent">最近</string>
+    <string name="template_section_others">自定义</string>
+    <string name="template_builtin_root_index_3">根目录_三位序号</string>
+    <string name="template_builtin_index_3">三位序号</string>
+    <string name="template_builtin_root_index_2">根目录_两位序号</string>
+    <string name="template_builtin_root_orig">根目录_原文件名</string>
+    <string name="template_save_dialog_title">另存为命名模板</string>
+    <string name="template_save_dialog_hint">仅保存规则（组件、补零、分隔符等），不保存具体目录名。</string>
+    <string name="template_save_name_label">模板名称</string>
+    <string name="template_save_name_placeholder">例如：漫画三位数标准</string>
+    <string name="template_save_confirm">保存</string>
+    <string name="template_favorite_add_cd">收藏模板 %1$s</string>
+    <string name="template_favorite_remove_cd">取消收藏模板 %1$s</string>
+    <string name="template_delete_cd">删除模板 %1$s</string>
+    <string name="template_summary_padding">补零 %1$d 位</string>
+    <string name="template_summary_empty">未启用组件</string>
 
     <!-- ============ 活动中心占位页（S6） ============ -->
     <string name="activity_title">活动</string>

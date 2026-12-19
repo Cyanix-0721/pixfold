@@ -141,6 +141,7 @@ const val TAG_SHELF_BATCH_EDIT = "shelf-batch-edit"
 const val TAG_SHELF_BATCH_PACK = "shelf-batch-pack"
 const val TAG_SHELF_BATCH_UPDATE_META = "shelf-batch-update-meta"
 const val TAG_SHELF_BATCH_MORE = "shelf-batch-more"
+const val TAG_SHELF_BATCH_RENAME = "shelf-batch-rename"
 const val TAG_SHELF_BATCH_MOVE_TO_TRIAGE = "shelf-batch-move-to-triage"
 
 fun recentWorkspaceTag(treeUri: String): String = "bench-recent-$treeUri"
@@ -183,6 +184,7 @@ fun WorkspaceBenchScreen(
     onOpenCollectionPack: (String) -> Unit = onOpenCollection,
     onBatchVolumesUpdated: (List<ComicVolume>) -> Unit = {},
     onOpenBatchPack: (List<String>) -> Unit = {},
+    onOpenBatchRename: (List<String>) -> Unit = {},
     metaUpdater: CbzMetaUpdater? = null,
     onWorkspaceMutated: () -> Unit = {},
     /** 仅用于单测/预览直达书架多选态。 */
@@ -370,6 +372,18 @@ fun WorkspaceBenchScreen(
                                         if (ids.isNotEmpty()) {
                                             selectedShelfIds = emptySet()
                                             onOpenBatchPack(ids)
+                                        }
+                                    },
+                                    canBatchRename = batchCapabilities.selectedVolumeIds.any { id ->
+                                        collectionsById[id]?.isArchive == false
+                                    },
+                                    onBatchRename = {
+                                        val folderIds = batchCapabilities.selectedVolumeIds.filter { id ->
+                                            collectionsById[id]?.isArchive == false
+                                        }
+                                        if (folderIds.isNotEmpty()) {
+                                            selectedShelfIds = emptySet()
+                                            onOpenBatchRename(folderIds)
                                         }
                                     },
                                     onBatchUpdateMeta = { showBatchCbzPanel = true },
@@ -959,6 +973,8 @@ private fun ReadyWorkspaceContent(
     onToggleShelfSeries: (ShelfSeriesGroup) -> Unit,
     onBatchEdit: () -> Unit,
     onBatchPack: () -> Unit,
+    canBatchRename: Boolean,
+    onBatchRename: () -> Unit,
     onBatchUpdateMeta: () -> Unit,
     onBatchMoveToTriage: () -> Unit,
     onBenchStateChange: (WorkspaceBenchState) -> Unit,
@@ -1023,8 +1039,10 @@ private fun ReadyWorkspaceContent(
                 if (selectedShelfIds.isNotEmpty()) {
                     ShelfBatchActionBar(
                         capabilities = batchCapabilities,
+                        canBatchRename = canBatchRename,
                         onBatchEdit = onBatchEdit,
                         onBatchPack = onBatchPack,
+                        onBatchRename = onBatchRename,
                         onBatchUpdateMeta = onBatchUpdateMeta,
                         onMoveToTriage = onBatchMoveToTriage,
                     )
@@ -2111,8 +2129,10 @@ private fun ShelfSelectionTopBar(
 @Composable
 private fun ShelfBatchActionBar(
     capabilities: ShelfBatchCapabilities,
+    canBatchRename: Boolean,
     onBatchEdit: () -> Unit,
     onBatchPack: () -> Unit,
+    onBatchRename: () -> Unit,
     onBatchUpdateMeta: () -> Unit,
     onMoveToTriage: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2169,6 +2189,16 @@ private fun ShelfBatchActionBar(
                         expanded = moreExpanded,
                         onDismissRequest = { moreExpanded = false },
                     ) {
+                        if (canBatchRename) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.shelf_batch_rename)) },
+                                onClick = {
+                                    moreExpanded = false
+                                    onBatchRename()
+                                },
+                                modifier = Modifier.testTag(TAG_SHELF_BATCH_RENAME),
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.shelf_batch_move_to_triage)) },
                             onClick = {

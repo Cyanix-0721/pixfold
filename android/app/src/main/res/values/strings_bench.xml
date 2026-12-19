@@ -262,6 +262,50 @@
     </plurals>
     <string name="workbench_cbz_go_info">Go to Info</string>
 
+    <!-- ============ Batch rename desk & templates (S5) ============ -->
+    <string name="shelf_batch_rename">Batch rename</string>
+    <string name="rename_desk_title" tools:ignore="PluralsCandidate">Batch rename · %1$d</string>
+    <string name="rename_desk_template_btn">Templates</string>
+    <string name="rename_desk_template_tooltip">Naming templates</string>
+    <string name="rename_desk_reset_tooltip">Reset rules</string>
+    <string name="rename_desk_scope_box_title">Scope</string>
+    <string name="rename_desk_scope_single" tools:ignore="PluralsCandidate">This set (%1$d)</string>
+    <string name="rename_desk_scope_multi" tools:ignore="PluralsCandidate">All %1$d sets (%2$d)</string>
+    <string name="rename_desk_sort_box_title">Sort</string>
+    <string name="rename_desk_rule_box_title">Rule</string>
+    <string name="rename_desk_sort_edit_cd">Edit sort rules: %1$s</string>
+    <string name="rename_desk_status_summary" tools:ignore="PluralsCandidate">%1$d total · %2$d changed · %3$d conflicts</string>
+    <string name="rename_desk_zero_state_title">Add a naming rule first</string>
+    <string name="rename_desk_zero_state_body">No naming components are enabled. Open the naming rule or apply a template to preview new filenames.</string>
+    <string name="rename_desk_open_rules">Open naming rule</string>
+    <string name="rename_desk_preview_changes">Preview changes</string>
+    <string name="rename_desk_back_to_desk">Back to rules</string>
+    <string name="rename_desk_empty_title">No image folders to rename</string>
+    <string name="rename_desk_empty_body">Archives (ZIP/CBZ) cannot be renamed in place. Return to the shelf and select image folders.</string>
+    <string name="rename_desk_applied_template">Applied template: %1$s</string>
+    <string name="rename_desk_saved_template">Saved template: %1$s</string>
+    <string name="rename_desk_reset_done">Rule reset</string>
+    <string name="template_sheet_title">My templates</string>
+    <string name="template_save_current">Save current rule as template…</string>
+    <string name="template_section_defaults">Defaults</string>
+    <string name="template_section_favorites">Favorites</string>
+    <string name="template_section_recent">Recent</string>
+    <string name="template_section_others">Custom</string>
+    <string name="template_builtin_root_index_3">Folder_001</string>
+    <string name="template_builtin_index_3">001 only</string>
+    <string name="template_builtin_root_index_2">Folder_01</string>
+    <string name="template_builtin_root_orig">Folder_original</string>
+    <string name="template_save_dialog_title">Save naming template</string>
+    <string name="template_save_dialog_hint">Saves rules only (components, padding, separators), never folder names.</string>
+    <string name="template_save_name_label">Template name</string>
+    <string name="template_save_name_placeholder">e.g. Standard 3-digit</string>
+    <string name="template_save_confirm">Save</string>
+    <string name="template_favorite_add_cd">Favorite %1$s</string>
+    <string name="template_favorite_remove_cd">Unfavorite %1$s</string>
+    <string name="template_delete_cd">Delete %1$s</string>
+    <string name="template_summary_padding">Pad %1$d</string>
+    <string name="template_summary_empty">No active components</string>
+
     <!-- ============ Activity placeholder (S6) ============ -->
     <string name="activity_title">Activity</string>
     <string name="activity_back_cd" tools:ignore="UnusedResources">Back</string>

@@ -46,7 +46,9 @@ import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
+import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
@@ -64,6 +66,7 @@ import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
 import com.cyanix.pixfold.nav.ActivityRoute
 import com.cyanix.pixfold.nav.BatchPackRoute
+import com.cyanix.pixfold.nav.BatchRenameRoute
 import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
 import com.cyanix.pixfold.nav.DestinationSurface
 import com.cyanix.pixfold.nav.HomeRoute
@@ -82,6 +85,7 @@ import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
 import com.cyanix.pixfold.ui.bench.ActivityPlaceholderScreen
 import com.cyanix.pixfold.ui.bench.BatchPackScreen
+import com.cyanix.pixfold.ui.bench.BatchRenameScreen
 import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
 import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
@@ -191,6 +195,10 @@ fun PixFoldApp(
      * S2 归档中央目录探针测试注入缝。默认 `null` = 走 [PixFoldSession.archiveIndexProbe]。
      */
     archiveIndexProbe: ArchiveIndexProbe? = null,
+    /**
+     * S5 命名模板持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsNamingTemplateStore]。
+     */
+    namingTemplateStore: NamingTemplateStore? = null,
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -198,6 +206,10 @@ fun PixFoldApp(
         if (store == null) SharedPrefsSettingsStore(context) else null
     }
     val settingsStore = store ?: requireNotNull(defaultStore)
+    val defaultTemplateStore = remember(context, namingTemplateStore) {
+        if (namingTemplateStore == null) SharedPrefsNamingTemplateStore(context) else null
+    }
+    val resolvedTemplateStore = namingTemplateStore ?: requireNotNull(defaultTemplateStore)
     // 设置在**应用根**持有:主题、语言、各页面都要读它,提上层是唯一合理位置。
     var settings by remember { mutableStateOf(settingsStore.load()) }
     // 包 remember:避免每次重组都产生新 lambda 身份,设置写入是稳定的引用。
@@ -592,6 +604,7 @@ fun PixFoldApp(
                             LibraryRoute::class in involvedKeys ||
                             CollectionWorkbenchRoute::class in involvedKeys ||
                             BatchPackRoute::class in involvedKeys ||
+                            BatchRenameRoute::class in involvedKeys ||
                             ActivityRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
                     }
@@ -681,9 +694,7 @@ fun PixFoldApp(
                                     backStack.add(CollectionWorkbenchRoute(id))
                                 },
                                 onOpenCollectionRename = { id ->
-                                    activeSession.setEndpoint(id, DeliveryEndpoint.OrganizeToFolder)
-                                    pendingWorkbenchTab = WorkbenchTab.Delivery
-                                    backStack.add(CollectionWorkbenchRoute(id))
+                                    backStack.add(BatchRenameRoute(listOf(id)))
                                 },
                                 onOpenCollectionPack = { id ->
                                     activeSession.setEndpoint(id, DeliveryEndpoint.PackToCbz)
@@ -698,6 +709,9 @@ fun PixFoldApp(
                                 },
                                 onOpenBatchPack = { ids ->
                                     backStack.add(BatchPackRoute(ids))
+                                },
+                                onOpenBatchRename = { ids ->
+                                    backStack.add(BatchRenameRoute(ids))
                                 },
                                 metaUpdater = resolvedMetaUpdater,
                                 onWorkspaceMutated = { workspaceController.refresh() },
@@ -768,6 +782,34 @@ fun PixFoldApp(
                                 volumeLoader.applyUserEdit(
                                     libraryVolumes.map { byId[it.id] ?: it },
                                 )
+                            },
+                            onWorkspaceMutated = { workspaceController.refresh() },
+                            onBack = { backStack.popOne() },
+                        )
+                    }
+                }
+
+                composable<BatchRenameRoute> { route ->
+                    val renameActions = remember(packTreeUri) {
+                        packTreeUri?.let { SafRenameActions(context) }
+                    }
+                    val undoActions = remember(packTreeUri) {
+                        packTreeUri?.let { SafUndoActions(context) }
+                    }
+                    DestinationSurface {
+                        BatchRenameScreen(
+                            allFolderCollections = organizeCollections,
+                            initialCollectionIds = route.collectionIds,
+                            rootPath = libraryRootPath,
+                            organizeState = activeSession.organizeState,
+                            onOrganizeStateChange = { activeSession.organizeState = it },
+                            namingState = activeSession.namingState,
+                            onNamingStateChange = { activeSession.namingState = it },
+                            templateStore = resolvedTemplateStore,
+                            renameActions = renameActions,
+                            undoActions = undoActions,
+                            onOpenInFileManager = packTreeUri?.let { uri ->
+                                { openWorkspaceInFileManager(context, uri) }
                             },
                             onWorkspaceMutated = { workspaceController.refresh() },
                             onBack = { backStack.popOne() },
@@ -906,6 +948,7 @@ fun PixFoldApp(
                                 { openWorkspaceInFileManager(context, uri) }
                             },
                             onWorkspaceMutated = { workspaceController.refresh() },
+                            namingTemplateStore = resolvedTemplateStore,
                         )
                     }
                 }

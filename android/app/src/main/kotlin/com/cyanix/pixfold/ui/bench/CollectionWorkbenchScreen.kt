@@ -64,23 +64,37 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.ui.components.BottomUpSheet
 import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
+import com.cyanix.pixfold.ui.organize.SortRuleEditor
 import com.cyanix.pixfold.domain.bench.CbzDeliverySummary
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
+import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
+import com.cyanix.pixfold.domain.bench.NamingTemplate
+import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
+import com.cyanix.pixfold.domain.bench.applyNamingTemplate
+import com.cyanix.pixfold.domain.bench.createUserNamingTemplate
+import com.cyanix.pixfold.domain.bench.deleteUserTemplate
+import com.cyanix.pixfold.domain.bench.isRenameRuleModified
+import com.cyanix.pixfold.domain.bench.markTemplateUsed
+import com.cyanix.pixfold.domain.bench.resetNamingRule
 import com.cyanix.pixfold.domain.bench.summarizeCbzDelivery
 import com.cyanix.pixfold.domain.bench.summarizeFolderDelivery
+import com.cyanix.pixfold.domain.bench.toggleTemplateFavorite
 import com.cyanix.pixfold.domain.comic.parseVolumeNumber
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.model.defaultRule
 import com.cyanix.pixfold.domain.model.effectiveScheme
 import com.cyanix.pixfold.domain.naming.buildProposals
 import com.cyanix.pixfold.domain.naming.setOverride
 import com.cyanix.pixfold.domain.organize.OrganizeState
+import com.cyanix.pixfold.domain.organize.applyRuleToCollection
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.domain.pack.PackBlocker
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
@@ -134,6 +148,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
 
 const val TAG_WORKBENCH_ROOT = "workbench-root"
 const val TAG_WORKBENCH_BACK = "workbench-back"
@@ -196,6 +211,7 @@ fun CollectionWorkbenchScreen(
     onResetCollection: () -> Unit = {},
     onOpenInFileManager: (() -> Boolean)? = null,
     onWorkspaceMutated: () -> Unit = {},
+    namingTemplateStore: NamingTemplateStore? = null,
     /** 仅用于单测/预览直达文件夹整理终态。 */
     initialRenameReport: ExecutionReport? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
@@ -204,6 +220,16 @@ fun CollectionWorkbenchScreen(
     var previewIndex by remember(collection?.id) { mutableStateOf<Int?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var resetEpoch by remember(collection?.id) { mutableIntStateOf(0) }
+
+    // S5 命名模板与排序弹层（工作台整理到文件夹内复用）
+    val effectiveTemplateStore = remember(namingTemplateStore) {
+        namingTemplateStore ?: InMemoryNamingTemplateStore()
+    }
+    var userTemplates by remember(effectiveTemplateStore) {
+        mutableStateOf(effectiveTemplateStore.loadUserTemplates())
+    }
+    var folderSortSheetOpen by remember(collection?.id) { mutableStateOf(false) }
+    var folderTemplateSheetOpen by remember(collection?.id) { mutableStateOf(false) }
 
     // 整理到文件夹的本地执行态
     var folderPlanMode by remember(collection?.id) { mutableStateOf(false) }
@@ -865,6 +891,8 @@ fun CollectionWorkbenchScreen(
                                                     .fillMaxWidth(),
                                             )
                                         } else {
+                                            val folderSortRule = organizeState.effectiveRule(collection.id)
+                                            val folderRuleModified = isRenameRuleModified(namingState, folderSortRule)
                                             val folderTopHeader: @Composable () -> Unit = {
                                                 Column(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -876,6 +904,21 @@ fun CollectionWorkbenchScreen(
                                                         expanded = folderSummaryExpanded,
                                                         onToggle = { folderSummaryExpanded = !folderSummaryExpanded },
                                                     )
+                                                    if (!folderPlanMode) {
+                                                        CompactRenameRuleToolbar(
+                                                            sortRule = folderSortRule,
+                                                            resetEnabled = folderRuleModified,
+                                                            onOpenSort = { folderSortSheetOpen = true },
+                                                            onOpenTemplates = { folderTemplateSheetOpen = true },
+                                                            onReset = {
+                                                                onNamingStateChange(resetNamingRule(namingState, listOf(collection)))
+                                                                onOrganizeStateChange(
+                                                                    applyRuleToCollection(organizeState, collection.id, defaultRule()),
+                                                                )
+                                                                resetEpoch++
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             }
                                             if (!folderPlanMode) {
@@ -1124,6 +1167,56 @@ fun CollectionWorkbenchScreen(
         }
         }
     }
+
+    if (folderSortSheetOpen && collection != null) {
+        BottomUpSheet(onDismissRequest = { folderSortSheetOpen = false }) {
+            SortRuleEditor(
+                rule = organizeState.effectiveRule(collection.id),
+                onRuleChange = { nextRule ->
+                    onOrganizeStateChange(applyRuleToCollection(organizeState, collection.id, nextRule))
+                },
+            )
+        }
+    }
+
+    if (folderTemplateSheetOpen && collection != null) {
+        NamingTemplateSheet(
+            currentState = namingState,
+            userTemplates = userTemplates,
+            onApplyTemplate = { tpl, _ ->
+                onNamingStateChange(applyNamingTemplate(namingState, tpl))
+                if (!tpl.isBuiltIn) {
+                    val updated = markTemplateUsed(userTemplates, tpl.id, System.currentTimeMillis())
+                    userTemplates = updated
+                    effectiveTemplateStore.saveUserTemplates(updated)
+                }
+                resetEpoch++
+                folderTemplateSheetOpen = false
+            },
+            onSaveCurrent = { rawName ->
+                val created = createUserNamingTemplate(
+                    id = "tpl:${UUID.randomUUID()}",
+                    name = rawName,
+                    scheme = namingState.scheme,
+                    nowEpochMs = System.currentTimeMillis(),
+                )
+                val updated = listOf(created) + userTemplates
+                userTemplates = updated
+                effectiveTemplateStore.saveUserTemplates(updated)
+            },
+            onToggleFavorite = { tplId ->
+                val updated = toggleTemplateFavorite(userTemplates, tplId)
+                userTemplates = updated
+                effectiveTemplateStore.saveUserTemplates(updated)
+            },
+            onDelete = { tplId ->
+                val updated = deleteUserTemplate(userTemplates, tplId)
+                userTemplates = updated
+                effectiveTemplateStore.saveUserTemplates(updated)
+            },
+            onDismiss = { folderTemplateSheetOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -1197,7 +1290,7 @@ private fun FolderDeliverySummaryCard(
 }
 
 @Composable
-private fun FolderResultBanner(
+internal fun FolderResultBanner(
     succeededCount: Int,
     rootPath: String,
     openFileManagerFailed: Boolean,

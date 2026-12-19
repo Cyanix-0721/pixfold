@@ -48,6 +48,10 @@ data class CollectionWorkbenchRoute(val collectionId: String) : NavKey
 @Serializable
 data class BatchPackRoute(val collectionIds: List<String>) : NavKey
 
+/** 批量改名规则台(S5):一屏规则 + 模板 + 实时预览表。 */
+@Serializable
+data class BatchRenameRoute(val collectionIds: List<String>) : NavKey
+
 /** 工作流 A:图片整理与命名。 */
 @Serializable
 data object OrganizeRoute : NavKey
