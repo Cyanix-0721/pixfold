@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S1 工作区处理台与图集工作台文案（中文）。
+  与 values/strings_bench.xml 逐键对应，占位符编号、类型与出现顺序须逐位一致。
+-->
+<resources>
+
+    <!-- ============ 工作区处理台顶栏 ============ -->
+    <string name="bench_activity_cd">活动</string>
+    <string name="bench_settings_cd">设置</string>
+    <string name="bench_current_workspace">当前工作区：%1$s</string>
+    <string name="bench_switch_workspace">切换工作区</string>
+
+    <!-- ============ 未选工作区空态（None） ============ -->
+    <string name="bench_empty_title">选择漫画或图片文件夹</string>
+    <string name="bench_empty_body">文件夹中的图片、ZIP 与 CBZ 会保持原样，由你决定如何改名或打包。</string>
+    <string name="bench_pick_folder">选择文件夹</string>
+    <string name="bench_recent_workspaces">最近工作区</string>
+    <string name="bench_manage_all_workspaces">管理全部</string>
+    <string name="bench_workspace_granted">已授权</string>
+    <string name="bench_workspace_granted_detail">已授权 · %1$s</string>
+    <string name="bench_workspace_needs_reauth">需重新授权</string>
+    <string name="bench_empty_share_hint">单本编辑可直接从其他应用分享 CBZ 到 PixFold。</string>
+
+    <!-- ============ 懒启动待扫描 / 扫描中 / 异常态 ============ -->
+    <string name="bench_idle_title">文件夹已就绪，等待扫描</string>
+    <string name="bench_idle_body">启动时不会自动全量扫描。点击开始扫描，检查目录结构并生成分组建议。</string>
+    <string name="bench_start_scan">开始扫描</string>
+    <string name="bench_scanning_title">正在扫描工作区…</string>
+    <plurals name="bench_scanning_remaining_dirs">
+        <item quantity="other">剩余 %1$d 个目录</item>
+    </plurals>
+    <string name="bench_denied_title">文件夹授权已失效</string>
+    <string name="bench_denied_body">无法继续访问 %1$s，请重新选择该文件夹。</string>
+    <string name="bench_failed_title">读取工作区失败</string>
+    <string name="bench_failed_body">读取该文件夹时出错，请重试或重新选择文件夹。</string>
+    <string name="bench_repick_folder">重新选择文件夹</string>
+    <string name="bench_retry_scan">重试</string>
+    <string name="bench_ready_empty_title">空目录，没有找到图片</string>
+    <string name="bench_ready_empty_body">该目录中没有受支持的图片或 CBZ 文件，请切换其他文件夹。</string>
+
+    <!-- ============ 来源微标 ============ -->
+    <string name="bench_source_folder">文件夹</string>
+
+    <!-- ============ 待整理 ============ -->
+    <string name="triage_tab_label">待整理 (%1$d)</string>
+    <string name="triage_view_tree">目录树</string>
+    <string name="triage_view_cover">封面</string>
+    <string name="triage_group_by_dir">按目录分组</string>
+    <string name="triage_group_by_prefix">按前缀分组</string>
+    <string name="triage_grouping_hint">分组仅调整识别与显示，不会移动或新建文件夹。</string>
+    <plurals name="triage_summary_dirs">
+        <item quantity="other">%1$d 个目录</item>
+    </plurals>
+    <plurals name="triage_summary_images">
+        <item quantity="other">%1$d 张图</item>
+    </plurals>
+    <plurals name="triage_summary_empty_dirs">
+        <item quantity="other">%1$d 个空目录</item>
+    </plurals>
+    <plurals name="triage_nested_warning">
+        <item quantity="other">检测到 %1$d 层嵌套。原样保留目录名，不猜测作者。</item>
+    </plurals>
+    <plurals name="triage_child_dirs_count">
+        <item quantity="other">%1$d 个子目录</item>
+    </plurals>
+    <plurals name="triage_volume_count">
+        <item quantity="other">%1$d 卷</item>
+    </plurals>
+    <plurals name="triage_image_count">
+        <item quantity="other">%1$d 张</item>
+    </plurals>
+    <string name="triage_empty_dir_note">无图片</string>
+    <string name="triage_action_confirm">确认</string>
+    <string name="triage_action_confirm_all_high">全部确认 (%1$d)</string>
+    <string name="triage_action_ignore">忽略</string>
+    <string name="triage_action_restore">恢复</string>
+    <string name="triage_action_change_kind">更改类型</string>
+    <string name="triage_action_split">拆分</string>
+    <string name="triage_action_merge">合并</string>
+    <string name="triage_merge_cancel">取消合并</string>
+    <string name="triage_merge_confirm">合并所选 (%1$d)</string>
+    <string name="triage_expand_cd">展开 %1$s</string>
+    <string name="triage_collapse_cd">收起 %1$s</string>
+    <string name="triage_more_actions_cd">%1$s 的操作</string>
+    <string name="triage_kind_pending">待定</string>
+    <string name="triage_kind_series">系列</string>
+    <string name="triage_kind_loose">散图</string>
+    <string name="triage_suggestion_series">像系列</string>
+    <string name="triage_suggestion_loose">像散图</string>
+    <string name="triage_suggestion_folder">目录</string>
+    <string name="triage_ignored_section">已忽略 (%1$d)</string>
+    <string name="triage_all_done_title">已全部确认</string>
+    <string name="triage_all_done_body">全部项已进入书架。</string>
+
+    <!-- ============ 书架 ============ -->
+    <string name="shelf_tab_label">书架 (%1$d)</string>
+    <string name="shelf_continue_last">继续上次</string>
+    <plurals name="shelf_volume_count">
+        <item quantity="other">%1$d 卷</item>
+    </plurals>
+    <plurals name="shelf_image_count">
+        <item quantity="other">%1$d 张</item>
+    </plurals>
+    <string name="shelf_volume_label">卷 %1$s</string>
+    <string name="shelf_volume_missing">卷号缺</string>
+    <plurals name="shelf_status_pending_issues">
+        <item quantity="other">%1$d 项待确认</item>
+    </plurals>
+    <string name="shelf_status_ready">可交付</string>
+    <string name="shelf_status_packed_cbz">已打包 CBZ</string>
+    <string name="shelf_loose_group_title">散图</string>
+    <string name="shelf_empty_title">书架还是空的</string>
+    <string name="shelf_empty_body">在「待整理」中确认后，图集会出现在这里。</string>
+    <string name="shelf_cover_cd">打开 %1$s</string>
+    <string name="shelf_menu_open_workbench">打开工作台</string>
+    <string name="shelf_menu_rename">批量改名</string>
+    <string name="shelf_menu_pack">打包成 CBZ</string>
+    <string name="shelf_menu_repack">重新打包</string>
+    <string name="shelf_menu_move_to_triage">退回待整理</string>
+
+    <!-- ============ 图集工作台 ============ -->
+    <string name="workbench_tab_pages">页面</string>
+    <string name="workbench_tab_info">信息</string>
+    <string name="workbench_tab_delivery">交付</string>
+    <string name="workbench_back_cd">返回书架</string>
+    <string name="workbench_more_cd">更多选项</string>
+    <string name="workbench_no_metadata_title">整理到文件夹不需要填写书本元数据</string>
+    <string name="workbench_no_metadata_body">当前终点为「整理到文件夹」，只在工作区内原地排序和改名，不会写入 ComicInfo。</string>
+    <string name="workbench_switch_to_cbz">改用打包成 CBZ</string>
+    <string name="workbench_packed_cbz_title">已打包 CBZ 页面预览将在 S2 接入</string>
+    <string name="workbench_packed_cbz_body">现在可直接切到「信息」或「交付」编辑元数据与打包设置。</string>
+    <string name="workbench_endpoint_folder">整理到文件夹</string>
+    <string name="workbench_endpoint_cbz">打包成 CBZ</string>
+    <string name="workbench_inplace_output_title">输出：当前工作区</string>
+    <string name="workbench_inplace_output_body">原地改名，不新建文件夹，不改动目录层级。</string>
+    <string name="workbench_folder_mode_rules">命名规则</string>
+    <string name="workbench_folder_mode_plan">改名计划</string>
+    <string name="workbench_menu_switch_to_folder">改用整理到文件夹</string>
+    <string name="workbench_menu_switch_to_cbz">改用打包成 CBZ</string>
+    <string name="workbench_menu_back_to_shelf">返回书架</string>
+    <string name="workbench_missing_title">找不到该图集</string>
+    <string name="workbench_missing_body">工作区重新扫描后该图集可能已变化，请返回书架。</string>
+
+    <!-- ============ 活动中心占位页（S6） ============ -->
+    <string name="activity_title">活动</string>
+    <string name="activity_back_cd">返回</string>
+    <string name="activity_placeholder_title">活动记录将在 S6 接入</string>
+    <string name="activity_placeholder_body">执行历史、可撤销记录与失败项重试会统一收纳在此处。</string>
+
+</resources>
