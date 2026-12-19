@@ -96,6 +96,7 @@ import com.cyanix.pixfold.domain.bench.switchSection
 import com.cyanix.pixfold.domain.bench.toggleFolderExpanded
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.source.WorkspaceListing
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
@@ -151,6 +152,7 @@ fun WorkspaceBenchScreen(
         if (listing.granted) onStartScan(listing.entry.handle) else onPickWorkspace()
     },
     volumeByCollectionId: Map<String, ComicVolume> = emptyMap(),
+    probedByCollectionId: Map<String, ProbedSource> = emptyMap(),
     scanningRemainingDirs: Int? = null,
     onOpenCollectionRename: (String) -> Unit = onOpenCollection,
     onOpenCollectionPack: (String) -> Unit = onOpenCollection,
@@ -250,6 +252,7 @@ fun WorkspaceBenchScreen(
                                 collections = workspaceState.collections,
                                 benchState = benchState,
                                 volumeByCollectionId = volumeByCollectionId,
+                                probedByCollectionId = probedByCollectionId,
                                 onBenchStateChange = onBenchStateChange,
                                 onOpenWorkspaceList = onOpenWorkspaceList,
                                 onOpenCollection = { id ->
@@ -786,6 +789,7 @@ private fun ReadyWorkspaceContent(
     collections: List<ImageCollection>,
     benchState: WorkspaceBenchState,
     volumeByCollectionId: Map<String, ComicVolume>,
+    probedByCollectionId: Map<String, ProbedSource>,
     onBenchStateChange: (WorkspaceBenchState) -> Unit,
     onOpenWorkspaceList: () -> Unit,
     onOpenCollection: (String) -> Unit,
@@ -819,6 +823,7 @@ private fun ReadyWorkspaceContent(
             BenchSection.Triage -> TriageSectionContent(
                 collections = collections,
                 benchState = benchState,
+                probedByCollectionId = probedByCollectionId,
                 totalDirCount = summary.totalDirCount,
                 totalImageCount = summary.totalImageCount,
                 nestedWarningCount = summary.nestedWarningCount,
@@ -830,6 +835,7 @@ private fun ReadyWorkspaceContent(
                 collections = collections,
                 benchState = benchState,
                 volumeByCollectionId = volumeByCollectionId,
+                probedByCollectionId = probedByCollectionId,
                 onBenchStateChange = onBenchStateChange,
                 onOpenCollection = onOpenCollection,
                 onOpenCollectionRename = onOpenCollectionRename,
@@ -845,6 +851,7 @@ private fun ReadyWorkspaceContent(
 private fun TriageSectionContent(
     collections: List<ImageCollection>,
     benchState: WorkspaceBenchState,
+    probedByCollectionId: Map<String, ProbedSource>,
     totalDirCount: Int,
     totalImageCount: Int,
     nestedWarningCount: Int,
@@ -871,7 +878,7 @@ private fun TriageSectionContent(
         }
     }
     val emptyDirCount = remember(collections) {
-        collections.count { !it.isPackedCbz && it.images.isEmpty() }
+        collections.count { !it.isArchive && it.images.isEmpty() }
     }
     val dirsPart = pluralStringResource(R.plurals.triage_summary_dirs, totalDirCount, totalDirCount)
     val imagesPart = pluralStringResource(R.plurals.triage_summary_images, totalImageCount, totalImageCount)
@@ -996,8 +1003,11 @@ private fun TriageSectionContent(
                     }
 
                     is TriageTreeNode.CandidateRow -> {
+                        val candidateProbed = node.candidate.collectionIds.singleOrNull()
+                            ?.let { probedByCollectionId[it] }
                         TriageCandidateRow(
                             candidate = node.candidate,
+                            probedSource = candidateProbed,
                             depth = node.depth,
                             shapes = shapes,
                             mergeMode = mergeMode,
@@ -1345,6 +1355,7 @@ private fun TriageFolderRow(
 @Composable
 private fun TriageCandidateRow(
     candidate: TriageCandidate,
+    probedSource: ProbedSource?,
     depth: Int,
     shapes: ListItemShapes,
     mergeMode: Boolean,
@@ -1359,10 +1370,10 @@ private fun TriageCandidateRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val indent = (depth * 16).dp
-    val detail = candidateDetailText(candidate)
+    val detail = candidateDetailText(candidate, probedSource)
     val moreCd = stringResource(R.string.triage_more_actions_cd, candidate.displayName)
     val leadingIconRes = when (candidate.kind) {
-        CandidateKind.Series, CandidateKind.PackedCbz -> R.drawable.ic_auto_stories
+        CandidateKind.Series, CandidateKind.PackedCbz, CandidateKind.ZipArchive -> R.drawable.ic_auto_stories
         CandidateKind.LooseImages, CandidateKind.Pending -> R.drawable.ic_photo_library
     }
     val rowPadding = PaddingValues(
@@ -1605,11 +1616,15 @@ private fun candidateKindLabel(kind: CandidateKind): String = when (kind) {
     CandidateKind.Series -> stringResource(R.string.triage_kind_series)
     CandidateKind.LooseImages -> stringResource(R.string.triage_kind_loose)
     CandidateKind.PackedCbz -> stringResource(R.string.triage_kind_cbz)
+    CandidateKind.ZipArchive -> stringResource(R.string.triage_kind_zip)
     CandidateKind.Pending -> stringResource(R.string.triage_kind_pending)
 }
 
 @Composable
-private fun candidateDetailText(candidate: TriageCandidate): String {
+private fun candidateDetailText(
+    candidate: TriageCandidate,
+    probedSource: ProbedSource?,
+): String {
     val countText = when (candidate.kind) {
         CandidateKind.Series -> {
             val vols = pluralStringResource(
@@ -1625,7 +1640,15 @@ private fun candidateDetailText(candidate: TriageCandidate): String {
             "$vols · $imgs"
         }
 
-        CandidateKind.PackedCbz -> stringResource(R.string.triage_kind_cbz)
+        CandidateKind.PackedCbz -> archiveCandidateDetailText(
+            kindLabel = stringResource(R.string.triage_kind_cbz),
+            probedSource = probedSource,
+        )
+
+        CandidateKind.ZipArchive -> archiveCandidateDetailText(
+            kindLabel = stringResource(R.string.triage_kind_zip),
+            probedSource = probedSource,
+        )
 
         CandidateKind.LooseImages, CandidateKind.Pending -> {
             if (candidate.imageCount > 0) {
@@ -1642,10 +1665,32 @@ private fun candidateDetailText(candidate: TriageCandidate): String {
     val hint = when (candidate.kind) {
         CandidateKind.Series -> stringResource(R.string.triage_suggestion_series)
         CandidateKind.LooseImages -> stringResource(R.string.triage_suggestion_loose)
-        CandidateKind.PackedCbz -> return countText
+        CandidateKind.PackedCbz, CandidateKind.ZipArchive -> return countText
         CandidateKind.Pending -> stringResource(R.string.triage_kind_pending)
     }
     return "$countText · $hint"
+}
+
+@Composable
+private fun archiveCandidateDetailText(
+    kindLabel: String,
+    probedSource: ProbedSource?,
+): String {
+    if (probedSource == null) return kindLabel
+    val parts = ArrayList<String>(3)
+    parts += kindLabel
+    val pageCount = probedSource.pageCount
+    if (pageCount != null) {
+        parts += if (pageCount > 0) {
+            pluralStringResource(R.plurals.triage_image_count, pageCount, pageCount)
+        } else {
+            stringResource(R.string.triage_empty_dir_note)
+        }
+    }
+    if (probedSource.isMissingComicInfo) {
+        parts += stringResource(R.string.shelf_status_missing_comicinfo)
+    }
+    return parts.joinToString(" · ")
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1654,17 +1699,19 @@ private fun ShelfSectionContent(
     collections: List<ImageCollection>,
     benchState: WorkspaceBenchState,
     volumeByCollectionId: Map<String, ComicVolume>,
+    probedByCollectionId: Map<String, ProbedSource>,
     onBenchStateChange: (WorkspaceBenchState) -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenCollectionRename: (String) -> Unit,
     onOpenCollectionPack: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shelfGroups = remember(benchState, collections, volumeByCollectionId) {
+    val shelfGroups = remember(benchState, collections, volumeByCollectionId, probedByCollectionId) {
         buildShelfGroups(
             state = benchState,
             collections = collections,
             volumeByCollectionId = volumeByCollectionId,
+            probedByCollectionId = probedByCollectionId,
         )
     }
     val recentCollection = remember(benchState.recentCollectionId, collections) {
@@ -1680,6 +1727,7 @@ private fun ShelfSectionContent(
                 ContinueLastRow(
                     collection = recentCollection,
                     volume = volumeByCollectionId[recentCollection.id],
+                    probedSource = probedByCollectionId[recentCollection.id],
                     onClick = { onOpenCollection(recentCollection.id) },
                 )
                 Spacer(Modifier.height(18.dp))
@@ -1755,14 +1803,26 @@ private fun ShelfSectionContent(
 private fun ContinueLastRow(
     collection: ImageCollection,
     volume: ComicVolume?,
+    probedSource: ProbedSource?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pageCount = if (collection.isPackedCbz) (volume?.packedPageCount ?: 0) else collection.images.size
-    val meta = if (collection.isPackedCbz) {
-        stringResource(R.string.bench_source_cbz)
-    } else {
-        pluralStringResource(R.plurals.shelf_image_count, pageCount, pageCount)
+    val probedPageCount = probedSource?.pageCount
+    val pageCount = when {
+        probedPageCount != null -> probedPageCount
+        collection.isArchive -> volume?.packedPageCount ?: 0
+        else -> collection.images.size
+    }
+    val sourceLabel = when {
+        collection.isPackedCbz -> stringResource(R.string.bench_source_cbz)
+        collection.isZipArchive -> stringResource(R.string.bench_source_zip)
+        else -> null
+    }
+    val meta = when {
+        sourceLabel != null && pageCount > 0 ->
+            "$sourceLabel · ${pluralStringResource(R.plurals.shelf_image_count, pageCount, pageCount)}"
+        sourceLabel != null -> sourceLabel
+        else -> pluralStringResource(R.plurals.shelf_image_count, pageCount, pageCount)
     }
     QuietSection(
         modifier = modifier
@@ -1779,7 +1839,7 @@ private fun ContinueLastRow(
             BookplateCover(
                 title = collection.name,
                 coverWidth = 36.dp,
-                coverItem = collection.images.firstOrNull(),
+                coverItem = probedSource?.coverItem ?: collection.images.firstOrNull(),
                 volumeMark = volume?.volume?.toString()?.padStart(2, '0'),
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -1846,6 +1906,7 @@ private fun ShelfGridCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val sourceBadge = when (card.sourceKind) {
         CollectionSourceKind.Folder -> stringResource(R.string.bench_source_folder)
+        CollectionSourceKind.Zip -> stringResource(R.string.bench_source_zip)
         CollectionSourceKind.Cbz -> stringResource(R.string.bench_source_cbz)
     }
     val openCd = stringResource(R.string.shelf_cover_cd, card.title)
@@ -1893,7 +1954,8 @@ private fun ShelfGridCard(
                     text = statusLine,
                     style = MaterialTheme.typography.labelSmall.withTnum(),
                     color = if (card.status is ShelfStatusKind.PendingIssues ||
-                        card.status is ShelfStatusKind.MissingVolumeNumber
+                        card.status is ShelfStatusKind.MissingVolumeNumber ||
+                        card.status is ShelfStatusKind.MissingComicInfo
                     ) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -1950,10 +2012,13 @@ private fun ShelfGridCard(
 
 @Composable
 private fun buildShelfMetaLine(card: ShelfCollectionCard): String {
-    val images = if (card.sourceKind == CollectionSourceKind.Cbz && card.imageCount == 0) {
-        stringResource(R.string.bench_source_cbz)
-    } else {
-        pluralStringResource(R.plurals.shelf_image_count, card.imageCount, card.imageCount)
+    val images = when {
+        card.sourceKind == CollectionSourceKind.Cbz && card.imageCount == 0 ->
+            stringResource(R.string.bench_source_cbz)
+        card.sourceKind == CollectionSourceKind.Zip && card.imageCount == 0 ->
+            stringResource(R.string.bench_source_zip)
+        else ->
+            pluralStringResource(R.plurals.shelf_image_count, card.imageCount, card.imageCount)
     }
     val volMark = card.volumeMark
     return if (volMark != null) {
@@ -1973,6 +2038,7 @@ private fun buildShelfStatusLine(status: ShelfStatusKind): String? = when (statu
     )
     ShelfStatusKind.MissingVolumeNumber -> stringResource(R.string.shelf_volume_missing)
     ShelfStatusKind.PackedCbz -> stringResource(R.string.shelf_status_packed_cbz)
+    ShelfStatusKind.MissingComicInfo -> stringResource(R.string.shelf_status_missing_comicinfo)
 }
 
 private fun splitAndReveal(

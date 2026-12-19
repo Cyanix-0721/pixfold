@@ -9,8 +9,11 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 用 Coil 3 解码缩略图（阶段二 Coil 迁移）。
@@ -70,11 +73,23 @@ class CoilThumbnailSource(
 class ImageLoaderCoilImageFetcher(
     private val context: Context,
     private val imageLoader: ImageLoader,
+    private val archiveEntryBytes: (suspend (archiveUri: String, entryPath: String) -> ByteArray?)? = null,
 ) : CoilImageFetcher {
 
     override suspend fun fetch(data: String, widthPx: Int, heightPx: Int): Image? {
+        val resolvedData: Any = if (ArchiveEntryUri.isArchiveEntryUri(data)) {
+            val loader = archiveEntryBytes ?: return null
+            val ref = ArchiveEntryUri.parse(data) ?: return null
+            val bytes = withContext(Dispatchers.IO) {
+                loader(ref.archiveUri, ref.entryPath)
+            } ?: return null
+            if (bytes.isEmpty()) return null
+            bytes
+        } else {
+            data
+        }
         val request = ImageRequest.Builder(context)
-            .data(data)
+            .data(resolvedData)
             .size(widthPx, heightPx)
             .memoryCachePolicy(CachePolicy.DISABLED)
             .diskCachePolicy(CachePolicy.DISABLED)

@@ -63,6 +63,8 @@ fun DraggableThumbCard(
     pageIndex: Int? = null,
     /** 共享元素 scope(排序页缩略图 ↔ 全屏大图);为 null 时安全退化,不挂修饰符。 */
     sharedScope: SharedTransitionScope? = null,
+    /** 是否显示图钉按钮；只读归档预览传 `false`。 */
+    showPin: Boolean = true,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Card(
@@ -135,14 +137,16 @@ fun DraggableThumbCard(
             }
         }
 
-        PinToggle(
-            isPinned = isPinned,
-            itemName = item.fileName,
-            onClick = onPin,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp),
-            tag = pinTag(item.id),
-        )
+        if (showPin) {
+            PinToggle(
+                isPinned = isPinned,
+                itemName = item.fileName,
+                onClick = onPin,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
+                tag = pinTag(item.id),
+            )
+        }
     }
 }

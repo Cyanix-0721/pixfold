@@ -5,12 +5,15 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import coil3.ImageLoader
 import coil3.request.CachePolicy
 import com.cyanix.pixfold.data.coil.CoilThumbnailSource
 import com.cyanix.pixfold.data.coil.ImageLoaderCoilImageFetcher
 import com.cyanix.pixfold.data.saf.AndroidSafSource
+import com.cyanix.pixfold.data.saf.SafArchiveIndexProbe
+import com.cyanix.pixfold.data.saf.SafArchiveReader
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
 import com.cyanix.pixfold.domain.bench.buildInitialBenchState
@@ -24,7 +27,9 @@ import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.domain.organize.reconcileNamingState
 import com.cyanix.pixfold.domain.organize.reconcileOrganizeState
+import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.WorkspaceSource
+import com.cyanix.pixfold.ui.bench.ArchiveProbeLoader
 import com.cyanix.pixfold.ui.library.LibraryVolumeLoader
 import com.cyanix.pixfold.ui.organize.ViewMode
 import com.cyanix.pixfold.ui.workspace.CachingThumbnailSource
@@ -44,6 +49,7 @@ import kotlinx.coroutines.cancel
  * - [workspaceController]：SAF 目录授权状态机、扫描协程与 `ContentObserver`；
  * - [coilImageLoader] / [thumbnailSource] / [previewImageSource]：解码器与内存 LRU 缓存；
  * - [volumeLoader]：工作流 B 异步卷探测与手工元数据编辑；
+ * - [safArchiveReader] / [archiveIndexProbe] / [archiveProbeLoader]：S2 归档目录索引缓存与异步探测；
  * - [organizeState] / [namingState] / [activeCollectionId] / [activeLibraryVolumeId]：工作流未保存编辑态。
  *
  * 生产路径由 [PixFoldSessionViewModel] 持有并在 `onCleared()` 中调 [close]；
@@ -57,6 +63,9 @@ class PixFoldSession(
     val previewImageSource: PreviewImageCacheSource,
     val workspaceController: WorkspaceController,
     val volumeLoader: LibraryVolumeLoader,
+    val safArchiveReader: SafArchiveReader,
+    val archiveIndexProbe: ArchiveIndexProbe,
+    val archiveProbeLoader: ArchiveProbeLoader,
     private val ownedScope: CoroutineScope? = null,
     private val onShutdownImageLoader: () -> Unit = { coilImageLoader.shutdown() },
 ) {
@@ -110,10 +119,14 @@ class PixFoldSession(
         if (!observedWorkspaceKeyInitialized) {
             observedWorkspaceKeyInitialized = true
             observedWorkspaceKey = workspaceKey
+            archiveProbeLoader.syncWorkspace(workspaceKey)
             return
         }
         if (observedWorkspaceKey != workspaceKey) {
             observedWorkspaceKey = workspaceKey
+            archiveProbeLoader.cancelAll()
+            archiveProbeLoader.syncWorkspace(workspaceKey)
+            safArchiveReader.clearCache()
             thumbnailSource.clearCache()
             previewImageSource.clearCache()
         }
@@ -243,6 +256,8 @@ class PixFoldSession(
         isClosed = true
         workspaceController.close()
         volumeLoader.cancelProbe()
+        archiveProbeLoader.cancelAll()
+        safArchiveReader.clearCache()
         thumbnailSource.clearCache()
         previewImageSource.clearCache()
         onShutdownImageLoader()
@@ -294,7 +309,17 @@ internal fun createDefaultPixFoldSession(
     val activeScope = scope ?: requireNotNull(ownedScope)
     val source = workspaceSourceOverride ?: AndroidSafSource(appContext)
     val loader = createPixFoldImageLoader(appContext)
-    val coilThumb = CoilThumbnailSource(ImageLoaderCoilImageFetcher(appContext, loader))
+    val safArchiveReader = SafArchiveReader(appContext)
+    val archiveIndexProbe = SafArchiveIndexProbe(safArchiveReader)
+    val coilThumb = CoilThumbnailSource(
+        ImageLoaderCoilImageFetcher(
+            context = appContext,
+            imageLoader = loader,
+            archiveEntryBytes = { uri, path ->
+                safArchiveReader.readEntryBytes(uri.toUri(), path)
+            },
+        ),
+    )
     val thumbnailSource = CachingThumbnailSource(coilThumb)
     val previewImageSource = PreviewImageCacheSource(coilThumb)
     val controller = WorkspaceController(
@@ -308,6 +333,10 @@ internal fun createDefaultPixFoldSession(
         scope = activeScope,
         ioDispatcher = probeDispatcher,
     )
+    val archiveProbeLoader = ArchiveProbeLoader(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
     return PixFoldSession(
         workspaceSource = source,
         coilImageLoader = loader,
@@ -315,6 +344,9 @@ internal fun createDefaultPixFoldSession(
         previewImageSource = previewImageSource,
         workspaceController = controller,
         volumeLoader = volumeLoader,
+        safArchiveReader = safArchiveReader,
+        archiveIndexProbe = archiveIndexProbe,
+        archiveProbeLoader = archiveProbeLoader,
         ownedScope = ownedScope,
         onShutdownImageLoader = onShutdownImageLoader ?: { loader.shutdown() },
     )

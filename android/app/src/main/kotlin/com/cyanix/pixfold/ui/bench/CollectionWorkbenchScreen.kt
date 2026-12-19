@@ -30,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +70,7 @@ import com.cyanix.pixfold.domain.model.effectiveScheme
 import com.cyanix.pixfold.domain.naming.buildProposals
 import com.cyanix.pixfold.domain.naming.setOverride
 import com.cyanix.pixfold.domain.organize.OrganizeState
+import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.domain.pack.PackBlocker
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.plan.ExecutionReport
@@ -93,6 +95,7 @@ import com.cyanix.pixfold.domain.plan.renameSummaryLines
 import com.cyanix.pixfold.domain.plan.startConfirmFlow
 import com.cyanix.pixfold.domain.plan.undoRecordOf
 import com.cyanix.pixfold.domain.sort.pageOrderOf
+import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.text.Msg
@@ -126,6 +129,11 @@ const val TAG_WORKBENCH_ENDPOINT_CBZ = "workbench-endpoint-cbz"
 const val TAG_WORKBENCH_FOLDER_RULES = "workbench-folder-rules"
 const val TAG_WORKBENCH_FOLDER_PLAN = "workbench-folder-plan"
 const val TAG_WORKBENCH_SWITCH_TO_CBZ = "workbench-switch-to-cbz"
+const val TAG_WORKBENCH_ARCHIVE_LOADING = "workbench-archive-loading"
+const val TAG_WORKBENCH_ARCHIVE_EMPTY = "workbench-archive-empty"
+const val TAG_WORKBENCH_ARCHIVE_READONLY_HINT = "workbench-archive-readonly-hint"
+const val TAG_WORKBENCH_MISSING_COMICINFO_BANNER = "workbench-missing-comicinfo-banner"
+const val TAG_WORKBENCH_GO_FILL_METADATA = "workbench-go-fill-metadata"
 
 /**
  * 图集工作台（S1 三段壳）：紧凑封面头 + `页面 / 信息 / 交付` 分段。
@@ -158,6 +166,8 @@ fun CollectionWorkbenchScreen(
     renameActions: RenameActions? = null,
     undoActions: UndoActions? = null,
     packExecutor: PackExecutorPort? = null,
+    probedSource: ProbedSource? = null,
+    isProbingArchive: Boolean = false,
     onResetCollection: () -> Unit = {},
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
@@ -274,12 +284,33 @@ fun CollectionWorkbenchScreen(
             return@Surface
         }
 
+        val isArchive = collection.isArchive
+        val archiveEntries = if (isArchive) probedSource?.entries.orEmpty() else emptyList()
+        val archiveReadOnlyCollection = remember(collection, archiveEntries) {
+            if (isArchive && archiveEntries.isNotEmpty()) {
+                collection.copy(images = archiveEntries)
+            } else {
+                null
+            }
+        }
+        val archiveOrganizeState = remember(archiveReadOnlyCollection) {
+            archiveReadOnlyCollection?.let { organizeStateOf(listOf(it)) }
+        }
         val pageOrderState = organizeState.orders[collection.id]
             ?: pageOrderOf(collection.images, organizeState.batchRule)
-        val pageOrder = pageOrderState.order
+        val pageOrder = if (isArchive) {
+            archiveReadOnlyCollection?.let { archiveOrganizeState?.orders?.get(it.id)?.order } ?: archiveEntries
+        } else {
+            pageOrderState.order
+        }
         val volumeNumber = volume?.volume ?: parseVolumeNumber(collection.name)
         val volumeMark = volumeNumber?.toString()?.padStart(2, '0')
-        val summaryLine = buildWorkbenchSummary(collection = collection, volume = volume, volumeMark = volumeMark)
+        val summaryLine = buildWorkbenchSummary(
+            collection = collection,
+            volume = volume,
+            volumeMark = volumeMark,
+            probedSource = probedSource,
+        )
         val backCd = stringResource(R.string.workbench_back_cd)
         val moreCd = stringResource(R.string.workbench_more_cd)
 
@@ -295,25 +326,33 @@ fun CollectionWorkbenchScreen(
             ) { activePreview ->
                 CompositionLocalProvider(LocalPixFoldAnimatedVisibilityScope provides this) {
                     if (activePreview != null) {
-                        val proposals = remember(pageOrder, namingState, collection) {
-                            buildProposals(
-                                pageOrder,
-                                effectiveScheme(namingState, collection),
-                                overrides = namingState.overrides,
-                            ).associateBy { it.image.id }
+                        val proposals = remember(isArchive, pageOrder, namingState, collection) {
+                            if (isArchive) {
+                                emptyMap()
+                            } else {
+                                buildProposals(
+                                    pageOrder,
+                                    effectiveScheme(namingState, collection),
+                                    overrides = namingState.overrides,
+                                ).associateBy { it.image.id }
+                            }
                         }
                         ImagePreview(
                             items = pageOrder,
                             initialIndex = activePreview,
                             onClose = { previewIndex = null },
                             imageSource = previewImageSource,
-                            rename = PreviewRename(
-                                overrides = namingState.overrides,
-                                finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
-                                onRename = { item, name ->
-                                    onNamingStateChange(setOverride(namingState, item.id, name))
-                                },
-                            ),
+                            rename = if (isArchive) {
+                                null
+                            } else {
+                                PreviewRename(
+                                    overrides = namingState.overrides,
+                                    finalNameOf = { item -> proposals[item.id]?.finalName ?: item.fileName },
+                                    onRename = { item, name ->
+                                        onNamingStateChange(setOverride(namingState, item.id, name))
+                                    },
+                                )
+                            },
                             sharedTransitionScope = sharedScope,
                         )
                     } else {
@@ -346,7 +385,7 @@ fun CollectionWorkbenchScreen(
                         BookplateCover(
                             title = collection.name,
                             coverWidth = 36.dp,
-                            coverItem = collection.images.firstOrNull(),
+                            coverItem = probedSource?.coverItem ?: collection.images.firstOrNull(),
                             volumeMark = volumeMark,
                         )
                         Spacer(Modifier.width(10.dp))
@@ -439,31 +478,132 @@ fun CollectionWorkbenchScreen(
 
                     when (activeTab) {
                         WorkbenchTab.Pages -> {
-                            if (collection.isPackedCbz) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                                ) {
-                                    QuietSection {
-                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                text = stringResource(R.string.workbench_packed_cbz_title),
-                                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.workbench_packed_cbz_body),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                TextButton(onClick = { activeTab = WorkbenchTab.Info }) {
-                                                    Text(stringResource(R.string.workbench_tab_info))
+                            if (collection.isArchive) {
+                                when {
+                                    isProbingArchive && probedSource == null -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 16.dp)
+                                                .testTag(TAG_WORKBENCH_ARCHIVE_LOADING),
+                                        ) {
+                                            QuietSection {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    LoadingIndicator(modifier = Modifier.size(20.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_archive_loading),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
                                                 }
-                                                TextButton(onClick = { activeTab = WorkbenchTab.Delivery }) {
-                                                    Text(stringResource(R.string.workbench_tab_delivery))
+                                            }
+                                        }
+                                    }
+
+                                    probedSource != null && archiveReadOnlyCollection != null && archiveOrganizeState != null -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.workbench_archive_readonly_hint),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag(TAG_WORKBENCH_ARCHIVE_READONLY_HINT),
+                                                )
+                                                if (probedSource.isMissingComicInfo) {
+                                                    QuietSection(
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                        modifier = Modifier.testTag(TAG_WORKBENCH_MISSING_COMICINFO_BANNER),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.workbench_missing_comicinfo_banner),
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                modifier = Modifier.weight(1f),
+                                                            )
+                                                            TextButton(
+                                                                onClick = { activeTab = WorkbenchTab.Info },
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                                modifier = Modifier.testTag(TAG_WORKBENCH_GO_FILL_METADATA),
+                                                            ) {
+                                                                Text(
+                                                                    text = stringResource(R.string.workbench_go_fill_metadata),
+                                                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SortAndPreviewPage(
+                                                collections = listOf(archiveReadOnlyCollection),
+                                                initialMode = initialSortMode,
+                                                contentInsets = WindowInsets(0),
+                                                onOpenPreview = { index -> previewIndex = index },
+                                                initialCollectionId = archiveReadOnlyCollection.id,
+                                                externalState = archiveOrganizeState,
+                                                onStateChange = {},
+                                                portraitDefaultColumns = 4,
+                                                landscapeDefaultColumns = landscapeDefaultColumns,
+                                                onModeChange = onSortModeChange,
+                                                sharedScope = sharedScope,
+                                                readOnly = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 16.dp)
+                                                .testTag(TAG_WORKBENCH_ARCHIVE_EMPTY),
+                                        ) {
+                                            QuietSection {
+                                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_archive_empty_title),
+                                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_archive_empty_body),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        TextButton(onClick = { activeTab = WorkbenchTab.Info }) {
+                                                            Text(stringResource(R.string.workbench_tab_info))
+                                                        }
+                                                        TextButton(onClick = { activeTab = WorkbenchTab.Delivery }) {
+                                                            Text(stringResource(R.string.workbench_tab_delivery))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -900,11 +1040,14 @@ private fun buildWorkbenchSummary(
     collection: ImageCollection,
     volume: ComicVolume?,
     volumeMark: String?,
+    probedSource: ProbedSource?,
 ): String {
-    val parts = ArrayList<String>(3)
-    if (collection.isPackedCbz) {
-        parts += stringResource(R.string.bench_source_cbz)
-        val count = volume?.packedPageCount ?: 0
+    val parts = ArrayList<String>(4)
+    if (collection.isArchive) {
+        parts += stringResource(
+            if (collection.isPackedCbz) R.string.bench_source_cbz else R.string.bench_source_zip,
+        )
+        val count = probedSource?.pageCount ?: volume?.packedPageCount ?: 0
         if (count > 0) {
             parts += pluralStringResource(R.plurals.shelf_image_count, count, count)
         }

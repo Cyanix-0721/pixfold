@@ -44,6 +44,7 @@ import com.cyanix.pixfold.domain.comic.OutputExistsProbe
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
+import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
 import com.cyanix.pixfold.domain.source.WorkspaceSource
@@ -183,6 +184,10 @@ fun PixFoldApp(
      * 默认 `false` = 新版 S1 [WorkspaceBenchScreen]；仅过渡期的既有 2 卡首页测试显式传 `true`。
      */
     useLegacyHome: Boolean = false,
+    /**
+     * S2 归档中央目录探针测试注入缝。默认 `null` = 走 [PixFoldSession.archiveIndexProbe]。
+     */
+    archiveIndexProbe: ArchiveIndexProbe? = null,
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -229,6 +234,8 @@ fun PixFoldApp(
     val previewImageSource = activeSession.previewImageSource
     val workspaceController = activeSession.workspaceController
     val volumeLoader = activeSession.volumeLoader
+    val archiveProbeLoader = activeSession.archiveProbeLoader
+    val resolvedArchiveIndexProbe = archiveIndexProbe ?: activeSession.archiveIndexProbe
     // 工作区列表弹窗的开关（2026-10-25 规格 §7.1/§7.3）。
     //
     // **弹窗本体必须挂在 NavDisplay 之外**（见下方 `DialogBlurHost` 内的那一处）：
@@ -429,10 +436,10 @@ fun PixFoldApp(
             val collections = remember(workspaceState) {
                 workspaceState.collectionsOr()
             }
-            // 已打包的 CBZ 卷（ImageCollection.packedCbz ≠ null）只进「打包 / 元数据」的卷列表，
-            // **不进「整理图片」** —— 它们没有可排序的散图（images 为空）。
+            // 归档（.cbz / .zip）只进「书架 / 只读页面预览 / 元数据与重打包」，
+            // **不进「整理图片」** —— 它们没有可就地排序改名的散图（images 为空）。
             val organizeCollections = remember(collections) {
-                collections.filterNot { it.isPackedCbz }
+                collections.filterNot { it.isArchive }
             }
 
             // 懒启动：用户已经在首页点了工作流，等这次加载真正成功后补上导航。
@@ -638,6 +645,11 @@ fun PixFoldApp(
                             )
                         }
                     } else {
+                        LaunchedEffect(readyWorkspaceHandle?.treeUri, collections, resolvedArchiveIndexProbe) {
+                            val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                            archiveProbeLoader.syncWorkspace(handle.treeUri)
+                            archiveProbeLoader.probeArchives(collections, resolvedArchiveIndexProbe)
+                        }
                         val volumeByCollectionId = remember(libraryVolumes) {
                             libraryVolumes.associateBy { it.id }
                         }
@@ -658,6 +670,7 @@ fun PixFoldApp(
                                     }
                                 },
                                 volumeByCollectionId = volumeByCollectionId,
+                                probedByCollectionId = archiveProbeLoader.probedByCollectionId,
                                 scanningRemainingDirs = workspaceController.scanningRemainingDirs,
                                 onOpenCollection = { id ->
                                     pendingWorkbenchTab = WorkbenchTab.Pages
@@ -729,6 +742,18 @@ fun PixFoldApp(
                     }
                     val targetCollection = collections.firstOrNull { it.id == route.collectionId }
                     val targetVolume = libraryVolumes.firstOrNull { it.id == route.collectionId }
+                    LaunchedEffect(readyWorkspaceHandle?.treeUri, targetCollection, resolvedArchiveIndexProbe) {
+                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                        val col = targetCollection ?: return@LaunchedEffect
+                        if (col.isArchive) {
+                            archiveProbeLoader.syncWorkspace(handle.treeUri)
+                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        }
+                    }
+                    val targetProbedSource = targetCollection?.let { archiveProbeLoader.probedByCollectionId[it.id] }
+                    val isProbingTargetArchive = targetCollection != null &&
+                        targetCollection.isArchive &&
+                        archiveProbeLoader.isProbing(targetCollection.id)
                     val renameActions = remember(packTreeUri) {
                         packTreeUri?.let { SafRenameActions(context) }
                     }
@@ -775,6 +800,8 @@ fun PixFoldApp(
                             renameActions = renameActions,
                             undoActions = undoActions,
                             packExecutor = workbenchPackExecutor,
+                            probedSource = targetProbedSource,
+                            isProbingArchive = isProbingTargetArchive,
                             onResetCollection = {
                                 if (targetCollection != null) {
                                     activeSession.clearEndpoint(targetCollection.id)
