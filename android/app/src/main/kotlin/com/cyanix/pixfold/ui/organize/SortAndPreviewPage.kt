@@ -254,6 +254,11 @@ fun SortAndPreviewPage(
      * `null` = 已扫完或不适用；>0 时在「共 N 张」那行右侧显示一行轻提示。
      */
     scanningRemainingDirs: Int? = null,
+    /**
+     * 只读预览模式（S2 归档预览）：隐藏排序规则编辑、本组独立开关、重置人工调整与图钉，
+     * 并禁用长按拖拽重排，仅保留网格/列表切换、列数选择与点击打开大图预览。
+     */
+    readOnly: Boolean = false,
 ) {
     var mode by remember { mutableStateOf(initialMode) }
     // 本地状态权威,初值取自 externalState,每次变更上报上层(理由同 NamingPage:
@@ -431,14 +436,16 @@ fun SortAndPreviewPage(
                 // 无人工调整时单行右侧保留透明轻提示,有人工调整时由第二行右对齐的 tonal 按钮承担)。
                 // 重置按钮始终与「共 XX 张」同一行、同一尺寸,仅按有无手动调整切换可点与底色
                 // (2026-12-05 真机反馈:激活态按钮过大且换到第二行,把「共 XX 张」顶到顶部 ⇒ 统一单行同尺寸)。
-                ManualResetButton(
-                    manualCount = order.manualCount,
-                    enabled = order.hasManual,
-                    resetManualCd = resetManualCd,
-                    onReset = {
-                        updateState(updatePageOrder(state, activeId, resetToAuto(order)))
-                    },
-                )
+                if (!readOnly) {
+                    ManualResetButton(
+                        manualCount = order.manualCount,
+                        enabled = order.hasManual,
+                        resetManualCd = resetManualCd,
+                        onReset = {
+                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
+                        },
+                    )
+                }
             }
         }
 
@@ -464,45 +471,55 @@ fun SortAndPreviewPage(
                 }
             }
 
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // "本组独立"开关(验收第 7 项后半:此前该能力在界面上不存在)
-                Text(
-                    text = customRuleLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Switch(
-                    checked = isCustom,
-                    onCheckedChange = { updateState(toggleCustomRule(state, activeId)) },
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .testTag(TAG_CUSTOM_RULE_TOGGLE)
-                        .semantics { contentDescription = customRuleCd },
-                )
+            if (!readOnly) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // "本组独立"开关(验收第 7 项后半:此前该能力在界面上不存在)
+                    Text(
+                        text = customRuleLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Switch(
+                        checked = isCustom,
+                        onCheckedChange = { updateState(toggleCustomRule(state, activeId)) },
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .testTag(TAG_CUSTOM_RULE_TOGGLE)
+                            .semantics { contentDescription = customRuleCd },
+                    )
+                }
             }
         }
 
         // ---- 排序规则:摘要栏常驻;点它从底部升起编辑面板(2026-12-07 用户裁决)----
-        RuleSummaryBar(
-            summary = ruleSummaryLine(state.effectiveRule(activeId)),
-            onClick = { ruleSheetOpen = true },
-        )
+        if (!readOnly) {
+            RuleSummaryBar(
+                summary = ruleSummaryLine(state.effectiveRule(activeId)),
+                onClick = { ruleSheetOpen = true },
+            )
+        }
 
         when (mode) {
             ViewMode.Grid -> DragReorderGrid(
                 items = order.order,
                 onMoveTo = { id, target ->
-                    updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                    if (!readOnly) {
+                        updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                    }
                 },
-                onPin = { id -> updateState(updatePageOrder(state, activeId, togglePin(order, id))) },
-                isPinned = { id -> order.isPinned(id) },
+                onPin = { id ->
+                    if (!readOnly) {
+                        updateState(updatePageOrder(state, activeId, togglePin(order, id)))
+                    }
+                },
+                isPinned = { id -> if (readOnly) false else order.isPinned(id) },
                 onClick = { index -> onOpenPreview(index) },
                 // ⚠️ 必须是 `weight(1f)` 而非 `fillMaxSize()`:Column 先量非加权子项,
                 // 剩余的才分给加权项。底栏是非加权的后置子项,若网格仍用 `fillMaxSize()`
@@ -514,15 +531,22 @@ fun SortAndPreviewPage(
                 scrollToTopSignal = scrollSignal,
                 header = null,
                 sharedScope = sharedScope,
+                readOnly = readOnly,
             )
 
             ViewMode.List -> DragReorderList(
                 items = order.order,
                 onMoveTo = { id, target ->
-                    updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                    if (!readOnly) {
+                        updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                    }
                 },
-                onPin = { id -> updateState(updatePageOrder(state, activeId, togglePin(order, id))) },
-                isPinned = { id -> order.isPinned(id) },
+                onPin = { id ->
+                    if (!readOnly) {
+                        updateState(updatePageOrder(state, activeId, togglePin(order, id)))
+                    }
+                },
+                isPinned = { id -> if (readOnly) false else order.isPinned(id) },
                 onClick = { index -> onOpenPreview(index) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -530,6 +554,7 @@ fun SortAndPreviewPage(
                 scrollToTopSignal = scrollSignal,
                 header = null,
                 sharedScope = sharedScope,
+                readOnly = readOnly,
             )
         }
         } // 有界区域结束（芯片之下的内容）
@@ -553,7 +578,7 @@ fun SortAndPreviewPage(
     }
 
     // 排序规则编辑面板(底部上滑;改动即时生效,下拉/点外部收回)。
-    if (ruleSheetOpen) {
+    if (!readOnly && ruleSheetOpen) {
         BottomUpSheet(onDismissRequest = { ruleSheetOpen = false }) {
             SortRuleEditor(
                 rule = state.effectiveRule(activeId),
