@@ -55,6 +55,7 @@ import com.cyanix.pixfold.data.saf.SafPackExecutor
 import com.cyanix.pixfold.data.saf.outputDirRelOf
 import com.cyanix.pixfold.data.saf.SafRenameActions
 import com.cyanix.pixfold.data.saf.SafUndoActions
+import com.cyanix.pixfold.data.saf.openWorkspaceInFileManager
 import com.cyanix.pixfold.data.task.TaskCompletionNotification
 import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
@@ -820,6 +821,10 @@ fun PixFoldApp(
                                     }
                                 }
                             },
+                            onOpenInFileManager = packTreeUri?.let { uri ->
+                                { openWorkspaceInFileManager(context, uri) }
+                            },
+                            onWorkspaceMutated = { workspaceController.refresh() },
                         )
                     }
                 }

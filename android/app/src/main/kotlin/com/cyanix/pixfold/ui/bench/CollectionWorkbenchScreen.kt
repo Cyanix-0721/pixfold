@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -60,7 +62,10 @@ import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
+import com.cyanix.pixfold.domain.bench.summarizeCbzDelivery
+import com.cyanix.pixfold.domain.bench.summarizeFolderDelivery
 import com.cyanix.pixfold.domain.comic.parseVolumeNumber
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -134,6 +139,15 @@ const val TAG_WORKBENCH_ARCHIVE_EMPTY = "workbench-archive-empty"
 const val TAG_WORKBENCH_ARCHIVE_READONLY_HINT = "workbench-archive-readonly-hint"
 const val TAG_WORKBENCH_MISSING_COMICINFO_BANNER = "workbench-missing-comicinfo-banner"
 const val TAG_WORKBENCH_GO_FILL_METADATA = "workbench-go-fill-metadata"
+const val TAG_WORKBENCH_ARCHIVE_NO_INPLACE = "workbench-archive-no-inplace"
+const val TAG_WORKBENCH_ARCHIVE_SWITCH_TO_CBZ = "workbench-archive-switch-to-cbz"
+const val TAG_WORKBENCH_FOLDER_SUMMARY = "workbench-folder-summary"
+const val TAG_WORKBENCH_FOLDER_RESULT_BANNER = "workbench-folder-result-banner"
+const val TAG_WORKBENCH_OPEN_FILE_MANAGER = "workbench-open-file-manager"
+const val TAG_WORKBENCH_OPEN_FILE_MANAGER_ERROR = "workbench-open-file-manager-error"
+const val TAG_WORKBENCH_BACK_TO_PAGES = "workbench-back-to-pages"
+const val TAG_WORKBENCH_CBZ_SUMMARY = "workbench-cbz-summary"
+const val TAG_WORKBENCH_CBZ_GO_INFO = "workbench-cbz-go-info"
 
 /**
  * 图集工作台（S1 三段壳）：紧凑封面头 + `页面 / 信息 / 交付` 分段。
@@ -169,6 +183,10 @@ fun CollectionWorkbenchScreen(
     probedSource: ProbedSource? = null,
     isProbingArchive: Boolean = false,
     onResetCollection: () -> Unit = {},
+    onOpenInFileManager: (() -> Boolean)? = null,
+    onWorkspaceMutated: () -> Unit = {},
+    /** 仅用于单测/预览直达文件夹整理终态。 */
+    initialRenameReport: ExecutionReport? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     var activeTab by remember(collection?.id, initialTab) { mutableStateOf(initialTab) }
@@ -180,8 +198,9 @@ fun CollectionWorkbenchScreen(
     var folderPlanMode by remember(collection?.id) { mutableStateOf(false) }
     var renameCleanEmptyDirs by remember(collection?.id) { mutableStateOf(false) }
     var renameConfirmFlow by remember(collection?.id) { mutableStateOf(ConfirmFlowState()) }
-    var renameReport by remember(collection?.id) { mutableStateOf<ExecutionReport?>(null) }
+    var renameReport by remember(collection?.id) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
     var renameUndoMessage by remember(collection?.id) { mutableStateOf<Msg?>(null) }
+    var openFileManagerFailed by remember(collection?.id, renameReport) { mutableStateOf(false) }
     var renameExecuting by remember(collection?.id) { mutableStateOf(false) }
     var renameUndoing by remember(collection?.id) { mutableStateOf(false) }
     var renameProgress by remember(collection?.id) { mutableStateOf<TaskProgress?>(null) }
@@ -305,11 +324,19 @@ fun CollectionWorkbenchScreen(
         }
         val volumeNumber = volume?.volume ?: parseVolumeNumber(collection.name)
         val volumeMark = volumeNumber?.toString()?.padStart(2, '0')
+        val folderSummary = remember(collection, pageOrderState, namingState, rootPath) {
+            summarizeFolderDelivery(collection, pageOrderState, namingState, rootPath)
+        }
+        val cbzSummary = remember(collection, volume, probedSource) {
+            volume?.let { summarizeCbzDelivery(collection, it, probedSource) }
+        }
         val summaryLine = buildWorkbenchSummary(
             collection = collection,
             volume = volume,
             volumeMark = volumeMark,
             probedSource = probedSource,
+            endpoint = endpoint,
+            folderSummary = folderSummary,
         )
         val backCd = stringResource(R.string.workbench_back_cd)
         val moreCd = stringResource(R.string.workbench_more_cd)
@@ -386,7 +413,7 @@ fun CollectionWorkbenchScreen(
                             title = collection.name,
                             coverWidth = 36.dp,
                             coverItem = probedSource?.coverItem ?: collection.images.firstOrNull(),
-                            volumeMark = volumeMark,
+                            volumeMark = if (endpoint == DeliveryEndpoint.PackToCbz) volumeMark else null,
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -652,6 +679,7 @@ fun CollectionWorkbenchScreen(
                                     contentInsets = WindowInsets(0),
                                     showVolumeSelector = false,
                                     showBatchSection = false,
+                                    groupedLayout = true,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth(),
@@ -720,69 +748,117 @@ fun CollectionWorkbenchScreen(
                                         TAG_WORKBENCH_ENDPOINT_FOLDER,
                                         TAG_WORKBENCH_ENDPOINT_CBZ,
                                     ),
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 )
 
                                 when (endpoint) {
                                     DeliveryEndpoint.OrganizeToFolder -> {
-                                        QuietSection(
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                        ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = stringResource(R.string.workbench_inplace_output_title),
-                                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.workbench_inplace_output_body),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 2.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            TextButton(
-                                                onClick = { folderPlanMode = false },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                                modifier = Modifier.testTag(TAG_WORKBENCH_FOLDER_RULES),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.workbench_folder_mode_rules),
-                                                    color = if (!folderPlanMode) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                            TextButton(
-                                                onClick = { folderPlanMode = true },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                                modifier = Modifier.testTag(TAG_WORKBENCH_FOLDER_PLAN),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.workbench_folder_mode_plan),
-                                                    color = if (folderPlanMode) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-
                                         val currentRenameReport = renameReport
-                                        if (currentRenameReport != null) {
+                                        if (collection.isArchive) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            ) {
+                                                QuietSection(
+                                                    modifier = Modifier.testTag(TAG_WORKBENCH_ARCHIVE_NO_INPLACE),
+                                                ) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        Text(
+                                                            text = stringResource(R.string.workbench_archive_no_inplace_title),
+                                                            style = MaterialTheme.typography.titleMediumEmphasized,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                        Text(
+                                                            text = stringResource(R.string.workbench_archive_no_inplace_body),
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                        Spacer(Modifier.height(4.dp))
+                                                        Button(
+                                                            onClick = { onEndpointChange(DeliveryEndpoint.PackToCbz) },
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag(TAG_WORKBENCH_ARCHIVE_SWITCH_TO_CBZ),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.workbench_switch_to_cbz),
+                                                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (currentRenameReport != null) {
+                                            QuietSection(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                                    .testTag(TAG_WORKBENCH_FOLDER_RESULT_BANNER),
+                                                contentPadding = PaddingValues(14.dp),
+                                            ) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.workbench_folder_result_title,
+                                                            currentRenameReport.succeededCount,
+                                                            rootPath,
+                                                        ),
+                                                        style = MaterialTheme.typography.titleSmallEmphasized.withTnum(),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_folder_result_unsealed_hint),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    FlowRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        FilledTonalButton(
+                                                            onClick = {
+                                                                val opened = onOpenInFileManager?.invoke() ?: false
+                                                                openFileManagerFailed = !opened
+                                                            },
+                                                            modifier = Modifier
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag(TAG_WORKBENCH_OPEN_FILE_MANAGER),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.workbench_open_in_file_manager),
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                            )
+                                                        }
+                                                        TextButton(
+                                                            onClick = { activeTab = WorkbenchTab.Pages },
+                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                            modifier = Modifier
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag(TAG_WORKBENCH_BACK_TO_PAGES),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.workbench_back_to_pages),
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                            )
+                                                        }
+                                                    }
+                                                    if (openFileManagerFailed) {
+                                                        Text(
+                                                            text = stringResource(R.string.workbench_open_file_manager_failed),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.testTag(TAG_WORKBENCH_OPEN_FILE_MANAGER_ERROR),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             ExecutionReportPage(
                                                 report = currentRenameReport,
                                                 undoMessage = renameUndoMessage,
@@ -801,6 +877,7 @@ fun CollectionWorkbenchScreen(
                                                                     }
                                                                 }
                                                                 renameUndoMessage = applied.message
+                                                                onWorkspaceMutated()
                                                             } finally {
                                                                 renameUndoing = false
                                                             }
@@ -812,101 +889,215 @@ fun CollectionWorkbenchScreen(
                                                 onDone = {
                                                     renameReport = null
                                                     renameUndoMessage = null
+                                                    openFileManagerFailed = false
                                                     folderPlanMode = false
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxWidth(),
                                             )
-                                        } else if (!folderPlanMode) {
-                                            key(resetEpoch) {
-                                                NamingPage(
-                                                    collection = collection,
-                                                    order = pageOrderState,
-                                                    contentInsets = WindowInsets(0),
-                                                    initialState = namingState,
-                                                    onStateChange = onNamingStateChange,
-                                                    onNext = { folderPlanMode = true },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .fillMaxWidth(),
-                                                )
-                                            }
                                         } else {
-                                            val scopedOrders = remember(organizeState.orders, collection.id, pageOrderState) {
-                                                mapOf(collection.id to (organizeState.orders[collection.id] ?: pageOrderState))
+                                            QuietSection(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                                    .testTag(TAG_WORKBENCH_FOLDER_SUMMARY),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.workbench_inplace_output_title),
+                                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                        Text(
+                                                            text = stringResource(R.string.workbench_inplace_output_body),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                        val statsText = if (
+                                                            folderSummary.renameCount == 0 &&
+                                                            folderSummary.conflictOrSkipCount == 0
+                                                        ) {
+                                                            stringResource(R.string.workbench_folder_summary_no_changes)
+                                                        } else {
+                                                            stringResource(
+                                                                R.string.workbench_folder_summary_counts,
+                                                                folderSummary.renameCount,
+                                                                folderSummary.conflictOrSkipCount,
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = statsText,
+                                                            style = MaterialTheme.typography.bodySmall.withTnum(),
+                                                            color = if (folderSummary.conflictOrSkipCount > 0) {
+                                                                MaterialTheme.colorScheme.error
+                                                            } else {
+                                                                MaterialTheme.colorScheme.primary
+                                                            },
+                                                        )
+                                                    }
+                                                    TextButton(
+                                                        onClick = { folderPlanMode = !folderPlanMode },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                        modifier = Modifier.heightIn(min = 48.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                if (folderPlanMode) {
+                                                                    R.string.workbench_folder_back_to_rules
+                                                                } else {
+                                                                    R.string.workbench_folder_generate_preview
+                                                                },
+                                                            ),
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
                                             }
-                                            RenamePlanPage(
-                                                collections = listOf(collection),
-                                                orders = scopedOrders,
-                                                namingState = namingState,
-                                                cleanEmptyDirs = renameCleanEmptyDirs,
-                                                onCleanEmptyDirsChange = { renameCleanEmptyDirs = it },
-                                                flow = renameConfirmFlow,
-                                                onStartConfirm = {
-                                                    val plan = buildLibraryRenamePlan(
-                                                        listOf(collection),
-                                                        scopedOrders,
-                                                        namingState,
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                TextButton(
+                                                    onClick = { folderPlanMode = false },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag(TAG_WORKBENCH_FOLDER_RULES),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_folder_mode_rules),
+                                                        color = if (!folderPlanMode) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                     )
-                                                    val dangers = organizeDangerActions(renameCleanEmptyDirs)
-                                                    renameConfirmFlow = startConfirmFlow(
-                                                        buildConfirmSequence(
-                                                            dangers,
-                                                            renameSummaryLines(plan, dangers),
-                                                        ),
+                                                }
+                                                TextButton(
+                                                    onClick = { folderPlanMode = true },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag(TAG_WORKBENCH_FOLDER_PLAN),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.workbench_folder_mode_plan),
+                                                        color = if (folderPlanMode) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                     )
-                                                },
-                                                onConfirmStep = {
-                                                    val (next, done) = renameConfirmFlow.confirmCurrent()
-                                                    renameConfirmFlow = next
-                                                    if (done) {
+                                                }
+                                            }
+
+                                            if (!folderPlanMode) {
+                                                key(resetEpoch) {
+                                                    NamingPage(
+                                                        collection = collection,
+                                                        order = pageOrderState,
+                                                        contentInsets = WindowInsets(0),
+                                                        initialState = namingState,
+                                                        onStateChange = onNamingStateChange,
+                                                        onNext = { folderPlanMode = true },
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxWidth(),
+                                                    )
+                                                }
+                                            } else {
+                                                val scopedOrders = remember(organizeState.orders, collection.id, pageOrderState) {
+                                                    mapOf(collection.id to (organizeState.orders[collection.id] ?: pageOrderState))
+                                                }
+                                                RenamePlanPage(
+                                                    collections = listOf(collection),
+                                                    orders = scopedOrders,
+                                                    namingState = namingState,
+                                                    cleanEmptyDirs = renameCleanEmptyDirs,
+                                                    onCleanEmptyDirsChange = { renameCleanEmptyDirs = it },
+                                                    flow = renameConfirmFlow,
+                                                    onStartConfirm = {
                                                         val plan = buildLibraryRenamePlan(
                                                             listOf(collection),
                                                             scopedOrders,
                                                             namingState,
                                                         )
-                                                        val platformActions = renameActions
-                                                        if (platformActions != null) {
-                                                            val token = CancellationToken()
-                                                            renameCancelToken = token
-                                                            renameExecuting = true
-                                                            renameProgress = TaskProgress(total = plan.ops.size)
-                                                            scope.launch {
-                                                                val finished = try {
-                                                                    withCancellationToken(token) {
-                                                                        withContext(Dispatchers.IO) {
-                                                                            executeRenamePlanReal(
-                                                                                plan.ops,
-                                                                                platformActions,
-                                                                                token = token,
-                                                                                onProgress = { p -> renameProgress = p },
-                                                                            )
+                                                        val dangers = organizeDangerActions(renameCleanEmptyDirs)
+                                                        renameConfirmFlow = startConfirmFlow(
+                                                            buildConfirmSequence(
+                                                                dangers,
+                                                                renameSummaryLines(plan, dangers),
+                                                            ),
+                                                        )
+                                                    },
+                                                    onConfirmStep = {
+                                                        val (next, done) = renameConfirmFlow.confirmCurrent()
+                                                        renameConfirmFlow = next
+                                                        if (done) {
+                                                            val plan = buildLibraryRenamePlan(
+                                                                listOf(collection),
+                                                                scopedOrders,
+                                                                namingState,
+                                                            )
+                                                            val platformActions = renameActions
+                                                            if (platformActions != null) {
+                                                                val token = CancellationToken()
+                                                                renameCancelToken = token
+                                                                renameExecuting = true
+                                                                renameProgress = TaskProgress(total = plan.ops.size)
+                                                                scope.launch {
+                                                                    val finished = try {
+                                                                        withCancellationToken(token) {
+                                                                            withContext(Dispatchers.IO) {
+                                                                                executeRenamePlanReal(
+                                                                                    plan.ops,
+                                                                                    platformActions,
+                                                                                    token = token,
+                                                                                    onProgress = { p -> renameProgress = p },
+                                                                                )
+                                                                            }
                                                                         }
+                                                                    } finally {
+                                                                        renameExecuting = false
+                                                                        renameCancelToken = null
                                                                     }
-                                                                } finally {
-                                                                    renameExecuting = false
-                                                                    renameCancelToken = null
+                                                                    renameReport = finished
+                                                                    renameProgress = null
+                                                                    onWorkspaceMutated()
                                                                 }
-                                                                renameReport = finished
-                                                                renameProgress = null
+                                                            } else {
+                                                                renameReport = executeRenamePlan(plan.ops)
                                                             }
-                                                        } else {
-                                                            renameReport = executeRenamePlan(plan.ops)
                                                         }
-                                                    }
-                                                },
-                                                onCancelConfirm = { renameConfirmFlow = renameConfirmFlow.cancel() },
-                                                onExecute = {},
-                                                contentInsets = WindowInsets(0),
-                                                onBack = { folderPlanMode = false },
-                                                executing = renameExecuting,
-                                                progress = renameProgress,
-                                                onCancelExecution = { renameCancelToken?.cancel() },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxWidth(),
-                                            )
+                                                    },
+                                                    onCancelConfirm = { renameConfirmFlow = renameConfirmFlow.cancel() },
+                                                    onExecute = {},
+                                                    contentInsets = WindowInsets(0),
+                                                    onBack = { folderPlanMode = false },
+                                                    executing = renameExecuting,
+                                                    progress = renameProgress,
+                                                    onCancelExecution = { renameCancelToken?.cancel() },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxWidth(),
+                                                )
+                                            }
                                         }
                                     }
 
@@ -930,6 +1121,84 @@ fun CollectionWorkbenchScreen(
                                                     .fillMaxWidth(),
                                             )
                                         } else {
+                                            if (volume != null && cbzSummary != null) {
+                                                QuietSection(
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                                        .testTag(TAG_WORKBENCH_CBZ_SUMMARY),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                ) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.workbench_cbz_summary_target,
+                                                                cbzSummary.outputPath,
+                                                            ),
+                                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        val pagePart = pluralStringResource(
+                                                            R.plurals.shelf_image_count,
+                                                            cbzSummary.pageCount,
+                                                            cbzSummary.pageCount,
+                                                        )
+                                                        val metaPart = if (cbzSummary.changedMetaFieldCount > 0) {
+                                                            pluralStringResource(
+                                                                R.plurals.workbench_cbz_summary_meta_changes,
+                                                                cbzSummary.changedMetaFieldCount,
+                                                                cbzSummary.changedMetaFieldCount,
+                                                            )
+                                                        } else {
+                                                            stringResource(R.string.workbench_cbz_summary_meta_default)
+                                                        }
+                                                        Text(
+                                                            text = "$pagePart · $metaPart",
+                                                            style = MaterialTheme.typography.bodySmall.withTnum(),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                        if (cbzSummary.hasOutputConflict) {
+                                                            Text(
+                                                                text = stringResource(R.string.workbench_cbz_summary_conflict),
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.error,
+                                                            )
+                                                        }
+                                                        if (cbzSummary.pendingIssueCount > 0) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = pluralStringResource(
+                                                                        R.plurals.workbench_cbz_summary_pending,
+                                                                        cbzSummary.pendingIssueCount,
+                                                                        cbzSummary.pendingIssueCount,
+                                                                    ),
+                                                                    style = MaterialTheme.typography.bodySmall.withTnum(),
+                                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                                    modifier = Modifier.weight(1f),
+                                                                )
+                                                                TextButton(
+                                                                    onClick = { activeTab = WorkbenchTab.Info },
+                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                                    modifier = Modifier
+                                                                        .heightIn(min = 48.dp)
+                                                                        .testTag(TAG_WORKBENCH_CBZ_GO_INFO),
+                                                                ) {
+                                                                    Text(
+                                                                        text = stringResource(R.string.workbench_cbz_go_info),
+                                                                        maxLines = 1,
+                                                                        softWrap = false,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             PackPreviewPage(
                                                 libraryState = scopedLibraryState,
                                                 onLibraryChange = { next ->
@@ -993,7 +1262,10 @@ fun CollectionWorkbenchScreen(
                                                                     packCancelToken = null
                                                                 }
                                                                 when (outcome) {
-                                                                    is PackUiOutcome.Done -> packReport = outcome.report
+                                                                    is PackUiOutcome.Done -> {
+                                                                        packReport = outcome.report
+                                                                        onWorkspaceMutated()
+                                                                    }
                                                                     is PackUiOutcome.Rejected -> {
                                                                         packError = workbenchRejectionText(resources, outcome)
                                                                     }
@@ -1041,6 +1313,8 @@ private fun buildWorkbenchSummary(
     volume: ComicVolume?,
     volumeMark: String?,
     probedSource: ProbedSource?,
+    endpoint: DeliveryEndpoint,
+    folderSummary: FolderDeliverySummary,
 ): String {
     val parts = ArrayList<String>(4)
     if (collection.isArchive) {
@@ -1054,6 +1328,17 @@ private fun buildWorkbenchSummary(
     } else {
         val count = collection.images.size
         parts += pluralStringResource(R.plurals.shelf_image_count, count, count)
+    }
+    if (endpoint == DeliveryEndpoint.OrganizeToFolder) {
+        parts += stringResource(R.string.workbench_header_folder_inplace)
+        if (!collection.isArchive && folderSummary.conflictOrSkipCount > 0) {
+            parts += pluralStringResource(
+                R.plurals.workbench_header_rename_conflicts,
+                folderSummary.conflictOrSkipCount,
+                folderSummary.conflictOrSkipCount,
+            )
+        }
+        return parts.joinToString(" · ")
     }
     if (volumeMark != null) {
         parts += stringResource(R.string.shelf_volume_label, volumeMark)
