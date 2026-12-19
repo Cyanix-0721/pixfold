@@ -19,7 +19,7 @@ description: PixFold 的 Android 真机核对规约——授权、adb 连接与�
 
 **入口按宿主**：adb 来自 **Windows 侧 SDK**（WSL 里不装）。Windows 宿主直接 `adb ...`；WSL 宿主用 `cmd.exe /c adb.bat ...`（`adb.bat` 在 `android/`，已固定 SDK 路径）。⚠️ WSL 侧 **`adb` 不在 Linux PATH**、默认 shell 可能是 **fish**（2026-11-16 实测），别在 WSL 里直接 `adb`。
 
-- 无线调试：`adb connect 192.168.43.1:4444`
+- 无线调试：`adb connect 192.168.1.1:4444`
 - 机型 PJX110 / Android 16 / `1264×2780px` / `560dpi` = **361dp × 794dp**；系统 locale `zh-CN`
 - 唤醒常亮：`input keyevent KEYCODE_WAKEUP` → `input keyevent 82`（解锁）→ `svc power stayon true`
 - 安装：`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`

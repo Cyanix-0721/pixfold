@@ -178,7 +178,7 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
    页流 close 失败可能覆盖主错误，且发生时机晚于 Kotlin 回退实现。后续可按 `UpdateFailure`
    的六类做结构化映射，至少区分空间不足与格式不支持。
 6. **小项清单**：JNI 部分错误路径的局部引用/FD；`StrictZipInputStream` 依赖 libcore 内部读法
-   且缺少真机钉；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
+   且缺少真机钉（2026-12-19 已在 PJX110 / Android 16 上经 S4 `app_process` 17/17 核对，见 §11）；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
    校验输入；`lib.rs` 的 Zip64/年份越界边界说明；STORED 条目 `csize != usize` 未显式拒绝；
    `inline_limit` 负数 cast 与单次写 `as i32` 溢出。
 7. **（S5 已修）中央目录内容不交叉验证**：`rewrite.rs` 的 `finish_archive` 只做结构读取与条目数三方对账，
@@ -218,8 +218,7 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   `zip.rs` 与新增的 `ZipEntryPath.kt` 统一拒绝绝对路径、冒号/盘符、`.`/`..` 分量、重复分隔符与末尾
   反斜杠，单个末尾 `/` 仍保留给目录条目；`JavaSpillSlot::discard` 恢复 pending exception 后补删
   局部引用，`android.rs` 入口数注释同步修正。
-- **S4 真机**：强制 Zip64 回退路径的真机核对**尚未进行**，待用户当次单独授权；桌面契约测试全绿
-  不作为 Android libcore 行为的实证。
+- **S4 真机（已于 2026-12-19 完成）**：在 `192.168.1.1:4444`（`PJX110` / Android 16 / SDK 36 / Dalvik `2.1.0`）上以 `app_process` 加载 `domain.jar` 独立运行 17 组验证用例（覆盖强制 Zip64 小条目 signed/unsigned、丢弃旧 `ComicInfo.xml`、超 8 MiB spill 落盘与清理（`8,388,609` B、`created=1`/`discarded=1`/`remainingFiles=0`、`177ms`）、截断描述符、S1 双宽度矩阵/错值/不吞下一条、S2 尾随字节/拼接包/comment/Zip64 EOCD、S3 `needsDictionary()` 与无进展 inflater 快速报错、S5 中央目录/EOCD/Zip64 locator 对账与路径校验、Android 36 `STORED + bit 3` 拒绝、非 ZIP/空包/加密/截断本地头、1 字节分片流），结果 **`SUMMARY passed=17 failed=0`**。另安装 `5c9b725` 新编 `app-debug.apk`（`43,371,106` B）并启动（PID `11882`），`nativeloader` 日志确认 `libpixfold_core.so` 加载 `ok`，`crash` 缓冲区 0 行；未动真实 `test` 工作区（未在真机用真实漫画复跑 `5c9b725` 的 `NativeCbzCodec` 端到端 SAF 打包/改写），测试产物已从 `/data/local/tmp` 清理。
 - **验证**：Rust 默认 93 项、`--features jni-bridge` 95 项全过；完整四道闸门
   `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 27s`、
   66/66 任务实际执行；app 1256 项、domain 1019 项全过，无失败。S5 登记项见 §10 第 7–10 条。
@@ -229,4 +228,4 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   66/66 任务实际执行；app 1263 项、domain 1019 项全过。变异验证：Rust 短路中央目录元数据校验后
   `central_directory_metadata_must_match_the_local_header` 变红；Kotlin 短路同一校验后
   `CbzCodecContractTest` 的对应契约测试变红；Rust/Kotlin 路径规则短路后各自的路径矩阵测试也变红，
-  均已还原。剩余待办只有 S4 真机项。
+  均已还原。2026-12-19 复跑四道闸门 `android/gate.sh`（`5c9b725`）：`gate-last.rc=0`、`BUILD SUCCESSFUL in 2m 23s`、app 1263 / domain 1019 全过；S4 真机 17/17 已收口。
