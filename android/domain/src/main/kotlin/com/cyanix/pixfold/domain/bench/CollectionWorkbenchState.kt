@@ -1,6 +1,14 @@
 package com.cyanix.pixfold.domain.bench
 
+import com.cyanix.pixfold.domain.comic.unchangedFromSuggestion
+import com.cyanix.pixfold.domain.comic.useSuggestion
+import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.MetaField
+import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
+import com.cyanix.pixfold.domain.sort.PageOrderState
+import com.cyanix.pixfold.domain.source.ProbedSource
 
 /**
  * 图集工作台三段页签。
@@ -20,6 +28,37 @@ enum class DeliveryEndpoint {
 }
 
 /**
+ * 信息页元数据分组：身份、编号与语言、输出配置。
+ */
+enum class MetadataFieldGroup {
+    Identity,
+    Numbering,
+    Output,
+}
+
+/** 身份元数据字段（写入 ComicInfo.xml）。 */
+val IDENTITY_META_FIELDS: List<MetaField> = listOf(
+    MetaField.Title,
+    MetaField.Series,
+    MetaField.Writer,
+)
+
+/** 编号与语言元数据字段（写入 ComicInfo.xml）。 */
+val NUMBERING_META_FIELDS: List<MetaField> = listOf(
+    MetaField.Volume,
+    MetaField.Language,
+)
+
+/** 输出路径与文件名元数据字段（不写入 ComicInfo.xml）。 */
+val OUTPUT_META_FIELDS: List<MetaField> = listOf(
+    MetaField.CbzName,
+    MetaField.OutputDir,
+)
+
+/** 写入 ComicInfo.xml 的全部元数据字段。 */
+val COMIC_INFO_META_FIELDS: List<MetaField> = IDENTITY_META_FIELDS + NUMBERING_META_FIELDS
+
+/**
  * 根据集合来源与系列归属给出默认交付终点（建议 ≠ 事实，用户可随时切换）。
  */
 fun defaultDeliveryEndpointFor(collection: ImageCollection): DeliveryEndpoint =
@@ -28,3 +67,123 @@ fun defaultDeliveryEndpointFor(collection: ImageCollection): DeliveryEndpoint =
     } else {
         DeliveryEndpoint.OrganizeToFolder
     }
+
+/**
+ * 遍历全部 [MetaField] 恢复建议值，并清空逐项例外标记 `overridden`。
+ */
+fun acceptAllSuggestions(volume: ComicVolume): ComicVolume =
+    MetaField.entries
+        .fold(volume) { acc, field -> useSuggestion(acc, field) }
+        .copy(overridden = emptySet())
+
+/**
+ * 是否存在任一字段当前值偏离建议值。
+ */
+fun hasAnyDeviatedSuggestion(volume: ComicVolume): Boolean =
+    MetaField.entries.any { !unchangedFromSuggestion(volume, it) }
+
+/**
+ * 是否存在任一目录结构推导建议值（标题 / 系列 / 作者）。
+ */
+fun hasAnyDirSuggestion(volume: ComicVolume): Boolean =
+    volume.dirTitleSug.hasValue || volume.dirSeriesSug.hasValue || volume.dirWriterSug.hasValue
+
+/**
+ * 统计写入 ComicInfo.xml 的字段中偏离建议值的数量。
+ */
+fun changedComicInfoFieldCount(volume: ComicVolume): Int =
+    COMIC_INFO_META_FIELDS.count { !unchangedFromSuggestion(volume, it) }
+
+/**
+ * 判断集合是否允许走“整理到文件夹”交付终点（归档源不支持原地改名）。
+ */
+fun canDeliverToFolder(collection: ImageCollection): Boolean = !collection.isArchive
+
+/**
+ * “整理到文件夹”交付摘要。
+ */
+data class FolderDeliverySummary(
+    val targetWorkspaceName: String,
+    val totalCount: Int,
+    val renameCount: Int,
+    val conflictOrSkipCount: Int,
+    val unchangedCount: Int,
+    val isArchiveUnsupported: Boolean,
+)
+
+/**
+ * 汇总单集合“整理到文件夹”的改名计划统计，保证
+ * `renameCount + unchangedCount + conflictOrSkipCount == totalCount`。
+ */
+fun summarizeFolderDelivery(
+    collection: ImageCollection,
+    order: PageOrderState,
+    namingState: NamingState,
+    rootPath: String,
+): FolderDeliverySummary {
+    if (collection.isArchive) {
+        return FolderDeliverySummary(
+            targetWorkspaceName = rootPath,
+            totalCount = 0,
+            renameCount = 0,
+            conflictOrSkipCount = 0,
+            unchangedCount = 0,
+            isArchiveUnsupported = true,
+        )
+    }
+    val plan = buildLibraryRenamePlan(
+        collections = listOf(collection),
+        orders = mapOf(collection.id to order),
+        namingState = namingState,
+    )
+    var renameCount = 0
+    var conflictOrSkipCount = 0
+    var unchangedCount = 0
+    for (op in plan.ops) {
+        when {
+            op.isSkipped -> conflictOrSkipCount++
+            op.proposal.finalName != op.proposal.image.fileName -> renameCount++
+            else -> unchangedCount++
+        }
+    }
+    return FolderDeliverySummary(
+        targetWorkspaceName = rootPath,
+        totalCount = plan.ops.size,
+        renameCount = renameCount,
+        conflictOrSkipCount = conflictOrSkipCount,
+        unchangedCount = unchangedCount,
+        isArchiveUnsupported = false,
+    )
+}
+
+/**
+ * “打包成 CBZ”交付摘要。
+ */
+data class CbzDeliverySummary(
+    val outputPath: String,
+    val pageCount: Int,
+    val changedMetaFieldCount: Int,
+    val pendingIssueCount: Int,
+    val hasOutputConflict: Boolean,
+    val isArchiveSource: Boolean,
+)
+
+/**
+ * 汇总单集合“打包成 CBZ”的输出路径、页数、元数据变更与风险标记。
+ */
+fun summarizeCbzDelivery(
+    collection: ImageCollection,
+    volume: ComicVolume,
+    probedSource: ProbedSource? = null,
+): CbzDeliverySummary {
+    val dir = volume.outputDir.trimEnd('/')
+    val outputPath = if (dir.isEmpty()) volume.cbzFileName else "$dir/${volume.cbzFileName}"
+    return CbzDeliverySummary(
+        outputPath = outputPath,
+        pageCount = probedSource?.pageCount ?: volume.pageCount,
+        changedMetaFieldCount = changedComicInfoFieldCount(volume),
+        pendingIssueCount = volume.pendingIssues.size,
+        hasOutputConflict = volume.outputExists,
+        isArchiveSource = collection.isArchive,
+    )
+}
