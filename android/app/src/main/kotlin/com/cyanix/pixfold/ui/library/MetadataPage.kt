@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.ui.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,17 +46,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.domain.bench.IDENTITY_META_FIELDS
+import com.cyanix.pixfold.domain.bench.NUMBERING_META_FIELDS
+import com.cyanix.pixfold.domain.bench.OUTPUT_META_FIELDS
+import com.cyanix.pixfold.domain.bench.acceptAllSuggestions
+import com.cyanix.pixfold.domain.bench.hasAnyDeviatedSuggestion
+import com.cyanix.pixfold.domain.bench.hasAnyDirSuggestion
+import com.cyanix.pixfold.domain.comic.applyDirMetaSuggestions
 import com.cyanix.pixfold.domain.comic.defaultCbzName
 import com.cyanix.pixfold.domain.comic.setMetaValue
 import com.cyanix.pixfold.domain.comic.unchangedFromSuggestion
@@ -68,6 +80,8 @@ import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.MetaField
 import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.text.TextKey
+import com.cyanix.pixfold.ui.bench.HairlineDivider
+import com.cyanix.pixfold.ui.bench.QuietSection
 import com.cyanix.pixfold.ui.components.ChipRowTags
 import com.cyanix.pixfold.ui.components.MetaActionButton
 import com.cyanix.pixfold.ui.components.PageActionBar
@@ -156,6 +170,21 @@ fun volumeChipTag(id: String) = "metadata-volume-chip-$id"
 /** 2 级卷行「全部 N 卷」入口(2026-10-23 起是原地展开,不再是 sheet 打开器)。 */
 const val TAG_VOLUME_ALL = "metadata-volume-all"
 
+/** 分组信息页（S3）顶部「全部接受建议」按钮。 */
+const val TAG_META_ACCEPT_ALL_SUGGESTIONS = "metadata-accept-all-suggestions"
+
+/** 分组信息页（S3）顶部「按目录结构获取」按钮。 */
+const val TAG_META_FROM_DIR = "metadata-from-dir"
+
+/** 分组信息页（S3）三个安静分组容器。 */
+const val TAG_META_GROUP_IDENTITY = "metadata-group-identity"
+const val TAG_META_GROUP_NUMBERING = "metadata-group-numbering"
+const val TAG_META_GROUP_OUTPUT = "metadata-group-output"
+
+/** 分组信息页（S3）默认折叠的扩展字段开关与内容区。 */
+const val TAG_META_EXTENDED_TOGGLE = "metadata-extended-toggle"
+const val TAG_META_EXTENDED_CONTENT = "metadata-extended-content"
+
 /**
  * 工作流 B · 步骤 2:逐卷元数据(验收第 11、12、13 项)。
  *
@@ -194,6 +223,8 @@ fun MetadataPage(
     showVolumeSelector: Boolean = true,
     /** 是否显示底部批量设置区；图集工作台单卷嵌入时传 false。 */
     showBatchSection: Boolean = true,
+    /** 是否启用 S3 三分组信息页布局（隐藏多卷 VolumeHeader 复选框卡片，增设顶部动作条与折叠扩展字段）。 */
+    groupedLayout: Boolean = false,
 ) {
     // **必须带 key**(2026-10-22 修)。
     //
@@ -230,6 +261,7 @@ fun MetadataPage(
     // 批量结果存**计数**而非成品文案 —— 成品文案要在组合里用 stringResource 解析,
     // 而回调不是 @Composable 上下文,取不到资源。
     var batchApplied by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var extendedExpanded by remember(volume.id) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -296,95 +328,146 @@ fun MetadataPage(
                 .testTag(TAG_METADATA_LIST),
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
-            item(key = "volume-header") {
-                VolumeHeader(
-                    volume = volume,
-                    onToggleIncluded = { checked ->
-                        update(setVolumeIncluded(state, volume.id, checked))
-                    },
-                )
-            }
+            if (groupedLayout) {
+                item(key = "grouped-header") {
+                    GroupedMetadataActionBar(
+                        volume = volume,
+                        onAcceptAll = {
+                            update(updateVolume(state, acceptAllSuggestions(volume)))
+                        },
+                        onApplyDirSuggestions = {
+                            update(updateVolume(state, applyDirMetaSuggestions(volume)))
+                        },
+                    )
+                }
 
-            item(key = "fields") {
-                PixFoldSectionCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentPadding = PaddingValues(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                item(key = "group-identity") {
+                    MetadataFieldGroupCard(
+                        title = stringResource(R.string.workbench_meta_group_identity),
+                        fields = IDENTITY_META_FIELDS,
+                        volume = volume,
+                        groupTag = TAG_META_GROUP_IDENTITY,
+                        onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                    )
+                }
+
+                item(key = "group-numbering") {
+                    MetadataFieldGroupCard(
+                        title = stringResource(R.string.workbench_meta_group_numbering),
+                        fields = NUMBERING_META_FIELDS,
+                        volume = volume,
+                        groupTag = TAG_META_GROUP_NUMBERING,
+                        onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                    )
+                }
+
+                item(key = "group-output") {
+                    MetadataFieldGroupCard(
+                        title = stringResource(R.string.workbench_meta_group_output),
+                        fields = OUTPUT_META_FIELDS,
+                        volume = volume,
+                        groupTag = TAG_META_GROUP_OUTPUT,
+                        onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                    )
+                }
+
+                item(key = "extended-fields") {
+                    ExtendedFieldsSection(
+                        expanded = extendedExpanded,
+                        onToggle = { extendedExpanded = !extendedExpanded },
+                    )
+                }
+            } else {
+                item(key = "volume-header") {
+                    VolumeHeader(
+                        volume = volume,
+                        onToggleIncluded = { checked ->
+                            update(setVolumeIncluded(state, volume.id, checked))
+                        },
+                    )
+                }
+
+                item(key = "fields") {
+                    PixFoldSectionCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(12.dp),
                     ) {
-                        TextFieldRow(
-                            field = MetaField.Title,
-                            value = volume.title,
-                            volume = volume,
-                            suggestionText = suggestionValue(volume.titleSug.value, volume.titleSug.source),
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Title, MetaValue.Text(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Title))) },
-                        )
-                        TextFieldRow(
-                            field = MetaField.Series,
-                            value = volume.series,
-                            volume = volume,
-                            suggestionText = suggestionValue(volume.seriesSug.value, volume.seriesSug.source),
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Series, MetaValue.Text(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Series))) },
-                        )
-                        TextFieldRow(
-                            field = MetaField.Writer,
-                            value = volume.writer,
-                            volume = volume,
-                            suggestionText = suggestionValue(volume.writerSug.value, volume.writerSug.source),
-                            // 「按目录结构获取」已上移到**页签行**右侧(作用于当前卷全部字段,
-                            // 不只作者) —— 用户 2026-10-22 裁决。本行只留「恢复建议值」。
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Writer, MetaValue.Text(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Writer))) },
-                        )
-                        VolumeNumberRow(
-                            volume = volume,
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Volume, MetaValue.Number(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Volume))) },
-                        )
-                        LanguageRow(
-                            volume = volume,
-                            onChoice = { choice ->
-                                update(
-                                    updateVolume(
-                                        state,
-                                        setMetaValue(
-                                            volume,
-                                            MetaField.Language,
-                                            MetaValue.Language(choice),
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            TextFieldRow(
+                                field = MetaField.Title,
+                                value = volume.title,
+                                volume = volume,
+                                suggestionText = suggestionValue(volume.titleSug.value, volume.titleSug.source),
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Title, MetaValue.Text(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Title))) },
+                            )
+                            TextFieldRow(
+                                field = MetaField.Series,
+                                value = volume.series,
+                                volume = volume,
+                                suggestionText = suggestionValue(volume.seriesSug.value, volume.seriesSug.source),
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Series, MetaValue.Text(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Series))) },
+                            )
+                            TextFieldRow(
+                                field = MetaField.Writer,
+                                value = volume.writer,
+                                volume = volume,
+                                suggestionText = suggestionValue(volume.writerSug.value, volume.writerSug.source),
+                                // 「按目录结构获取」已上移到**页签行**右侧(作用于当前卷全部字段,
+                                // 不只作者) —— 用户 2026-10-22 裁决。本行只留「恢复建议值」。
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Writer, MetaValue.Text(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Writer))) },
+                            )
+                            VolumeNumberRow(
+                                volume = volume,
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.Volume, MetaValue.Number(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Volume))) },
+                            )
+                            LanguageRow(
+                                volume = volume,
+                                onChoice = { choice ->
+                                    update(
+                                        updateVolume(
+                                            state,
+                                            setMetaValue(
+                                                volume,
+                                                MetaField.Language,
+                                                MetaValue.Language(choice),
+                                            ),
                                         ),
-                                    ),
-                                )
-                            },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Language))) },
-                        )
-                        TextFieldRow(
-                            field = MetaField.CbzName,
-                            value = volume.cbzFileName,
-                            volume = volume,
-                            suggestionText = stringResource(
-                                R.string.meta_cbz_name_hint,
-                                defaultCbzName(volume),
-                            ),
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.CbzName, MetaValue.Text(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.CbzName))) },
-                        )
-                        TextFieldRow(
-                            field = MetaField.OutputDir,
-                            value = volume.outputDir,
-                            volume = volume,
-                            suggestionText = stringResource(
-                                R.string.meta_output_dir_hint,
-                                volume.outputDirSug,
-                            ),
-                            onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.OutputDir, MetaValue.Text(it)))) },
-                            onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.OutputDir))) },
-                        )
+                                    )
+                                },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Language))) },
+                            )
+                            TextFieldRow(
+                                field = MetaField.CbzName,
+                                value = volume.cbzFileName,
+                                volume = volume,
+                                suggestionText = stringResource(
+                                    R.string.meta_cbz_name_hint,
+                                    defaultCbzName(volume),
+                                ),
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.CbzName, MetaValue.Text(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.CbzName))) },
+                            )
+                            TextFieldRow(
+                                field = MetaField.OutputDir,
+                                value = volume.outputDir,
+                                volume = volume,
+                                suggestionText = stringResource(
+                                    R.string.meta_output_dir_hint,
+                                    volume.outputDirSug,
+                                ),
+                                onValue = { update(updateVolume(state, setMetaValue(volume, MetaField.OutputDir, MetaValue.Text(it)))) },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.OutputDir))) },
+                            )
+                        }
                     }
                 }
             }
@@ -992,6 +1075,242 @@ private fun BatchSection(
                     modifier = Modifier.testTag(TAG_BATCH_RESULT),
                 )
             }
+        }
+    }
+}
+
+/**
+ * S3 分组信息页顶部轻量动作条：待确认摘要 +「全部接受建议」+ 按需出现的「按目录结构获取」。
+ */
+@Composable
+private fun GroupedMetadataActionBar(
+    volume: ComicVolume,
+    onAcceptAll: () -> Unit,
+    onApplyDirSuggestions: () -> Unit,
+) {
+    val hasDeviations = hasAnyDeviatedSuggestion(volume)
+    val hasDirHints = hasAnyDirSuggestion(volume)
+    val issuesText = volume.pendingIssues.map { textOf(it) }.joinToString(" / ")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (volume.pendingIssues.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = pixFoldSurfaceBorder(),
+            ) {
+                Text(
+                    text = stringResource(R.string.meta_pending_prefix) + issuesText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag(TAG_PENDING_ISSUES),
+                )
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onAcceptAll,
+                enabled = hasDeviations,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_META_ACCEPT_ALL_SUGGESTIONS),
+            ) {
+                Text(
+                    text = stringResource(R.string.workbench_meta_accept_all_suggestions),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            if (hasDirHints) {
+                TextButton(
+                    onClick = onApplyDirSuggestions,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(TAG_META_FROM_DIR),
+                ) {
+                    Text(
+                        text = stringResource(R.string.workbench_meta_from_dir),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * S3 安静分组卡片：单层 [QuietSection] + 标题 + 组内 [HairlineDivider] 分隔的字段行。
+ */
+@Composable
+private fun MetadataFieldGroupCard(
+    title: String,
+    fields: List<MetaField>,
+    volume: ComicVolume,
+    groupTag: String,
+    onVolumeUpdate: (ComicVolume) -> Unit,
+) {
+    QuietSection(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag(groupTag),
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            HairlineDivider()
+            fields.forEachIndexed { index, field ->
+                if (index > 0) {
+                    Spacer(Modifier.height(2.dp))
+                }
+                MetaFieldEditorRow(
+                    field = field,
+                    volume = volume,
+                    onVolumeUpdate = onVolumeUpdate,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetaFieldEditorRow(
+    field: MetaField,
+    volume: ComicVolume,
+    onVolumeUpdate: (ComicVolume) -> Unit,
+) {
+    when (field) {
+        MetaField.Title -> TextFieldRow(
+            field = MetaField.Title,
+            value = volume.title,
+            volume = volume,
+            suggestionText = suggestionValue(volume.titleSug.value, volume.titleSug.source),
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.Title, MetaValue.Text(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Title)) },
+        )
+
+        MetaField.Series -> TextFieldRow(
+            field = MetaField.Series,
+            value = volume.series,
+            volume = volume,
+            suggestionText = suggestionValue(volume.seriesSug.value, volume.seriesSug.source),
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.Series, MetaValue.Text(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Series)) },
+        )
+
+        MetaField.Writer -> TextFieldRow(
+            field = MetaField.Writer,
+            value = volume.writer,
+            volume = volume,
+            suggestionText = suggestionValue(volume.writerSug.value, volume.writerSug.source),
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.Writer, MetaValue.Text(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Writer)) },
+        )
+
+        MetaField.Volume -> VolumeNumberRow(
+            volume = volume,
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.Volume, MetaValue.Number(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Volume)) },
+        )
+
+        MetaField.Language -> LanguageRow(
+            volume = volume,
+            onChoice = { choice ->
+                onVolumeUpdate(setMetaValue(volume, MetaField.Language, MetaValue.Language(choice)))
+            },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Language)) },
+        )
+
+        MetaField.CbzName -> TextFieldRow(
+            field = MetaField.CbzName,
+            value = volume.cbzFileName,
+            volume = volume,
+            suggestionText = stringResource(R.string.meta_cbz_name_hint, defaultCbzName(volume)),
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.CbzName, MetaValue.Text(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.CbzName)) },
+        )
+
+        MetaField.OutputDir -> TextFieldRow(
+            field = MetaField.OutputDir,
+            value = volume.outputDir,
+            volume = volume,
+            suggestionText = stringResource(R.string.meta_output_dir_hint, volume.outputDirSug),
+            onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.OutputDir, MetaValue.Text(it))) },
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.OutputDir)) },
+        )
+    }
+}
+
+/**
+ * S3 默认折叠的扩展字段说明行（如实交代写入范围，不造假输入框）。
+ */
+@Composable
+private fun ExtendedFieldsSection(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    QuietSection(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag(TAG_META_EXTENDED_TOGGLE),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.workbench_meta_extended_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(if (expanded) 90f else 0f),
+            )
+        }
+        if (expanded) {
+            HairlineDivider(modifier = Modifier.padding(horizontal = 14.dp))
+            Text(
+                text = stringResource(R.string.workbench_meta_extended_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag(TAG_META_EXTENDED_CONTENT),
+            )
         }
     }
 }
