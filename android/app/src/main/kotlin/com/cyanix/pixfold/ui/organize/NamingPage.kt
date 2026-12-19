@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -130,6 +131,16 @@ fun NamingPage(
     onSelectCollection: (String) -> Unit = {},
     waterfallExpanded: Boolean? = null,
     onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
+    /** 是否显示顶部标题行；工作台嵌入时顶栏已有图集名，可传 false 节省首屏高度。 */
+    showTitle: Boolean = true,
+    /** 是否使用紧凑双行预览行（点击单行展开输入框，一次仅展开 1 行）。 */
+    compactRows: Boolean = false,
+    /** 可选的随列表滚动收起的顶部内容；非 null 时摘要栏与筛选条并入同一滚动流（筛选条吸顶）。 */
+    scrollableTopHeader: (@Composable () -> Unit)? = null,
+    /** 底栏主按钮文案覆盖；为 null 时沿用工作流 A 默认文案。 */
+    nextLabel: String? = null,
+    /** 底栏主按钮 testTag 覆盖；默认为 [TAG_TO_PLAN]。 */
+    nextTag: String = TAG_TO_PLAN,
 ) {
     // 状态模式:**本地状态权威,初值取自 initialState,每次变更上报上层**。
     // 不用 `initialState ?: local` —— 那样一旦上层传值,就地编辑就永不显示(实测踩过)。
@@ -162,6 +173,7 @@ fun NamingPage(
     }
 
     var conflictOnly by remember { mutableStateOf(false) }
+    var editingItemId by remember(collection.id) { mutableStateOf<String?>(null) }
     val shown = remember(conflictOnly, proposals) {
         if (conflictOnly) proposals.filter { it.warnings.isNotEmpty() } else proposals
     }
@@ -196,97 +208,173 @@ fun NamingPage(
         // 「有界 + 裁剪」区域（见 BoundedBelowChipsRegion）—— 芯片长到碰底栏时这里被裁掉，
         // 底栏永远留在屏内。
         BoundedBelowChipsRegion {
-        Text(
-            // 标题用**清洗后**的名字(`derived.title`),与最终产出的 CBZ 名同源;
-            // 芯片行则用原始目录名(`name`)——那里要能对上文件管理器里的目录(用户 2026-10-19 裁决)。
-            text = pluralStringResource(
-                R.plurals.a_naming_title,
-                pageOrder.size,
-                collection.derived.title,
-                pageOrder.size,
-            ),
-            style = MaterialTheme.typography.titleMediumEmphasized,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .testTag(TAG_NAMING_TITLE),
-        )
-
-        SchemeSummaryBar(
-            // 摘要样本取**首个最终名**(含逐项覆盖),与建议表同源,结构上排除不一致。
-            // `namingSummaryLine` 返回领域层的 `List<Msg>`(语言无关),在此现场解析并连接;
-            // 手工调整段**自带段首分隔符**,故连接符用空串(见 `domain_naming_summary_manual`)。
-            // `map` 必须内联:`joinToString` 的 transform 是普通 lambda,里面调不了 @Composable。
-            summary = namingSummaryLine(effective, proposals.firstOrNull()?.finalName, order.manualCount)
+            val summaryText = namingSummaryLine(effective, proposals.firstOrNull()?.finalName, order.manualCount)
                 .map { textOf(it) }
-                .joinToString(""),
-            onClick = { schemeSheetOpen = true },
-        )
-
-        if (skipped > 0) {
-            // 警示由矢量图标承担(2026-10-05);`padding` 留在外层 `Row` 上,
-            // 使排版位置与改前一致(原来 padding 挂在 `Text` 上)。
-            WarnLine(
-                icon = warnIcon(R.plurals.a_naming_conflicts) ?: R.drawable.ic_warning_triangle,
-                text = pluralStringResource(R.plurals.a_naming_conflicts, skipped, skipped),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-        }
-
-        ProposalSummary(
-            total = proposals.size,
-            conflictCount = conflictCount,
-            warningOnlyCount = warningOnlyCount,
-            conflictOnly = conflictOnly,
-            onConflictOnlyChange = { conflictOnly = it },
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        // ---- 唯一滚动容器:展开态的编辑器(可达) + 建议行 ----
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .testTag(TAG_PROPOSAL_LIST),
-            contentPadding = PaddingValues(vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        ) {
-            if (shown.isEmpty()) {
-                item(key = "empty") {
+                .joinToString("")
+            if (scrollableTopHeader == null) {
+                if (showTitle) {
                     Text(
-                        text = stringResource(
-                            if (conflictOnly) {
-                                R.string.a_naming_empty_issues
-                            } else {
-                                R.string.a_naming_empty_images
-                            },
+                        // 标题用**清洗后**的名字(`derived.title`),与最终产出的 CBZ 名同源;
+                        // 芯片行则用原始目录名(`name`)——那里要能对上文件管理器里的目录(用户 2026-10-19 裁决)。
+                        text = pluralStringResource(
+                            R.plurals.a_naming_title,
+                            pageOrder.size,
+                            collection.derived.title,
+                            pageOrder.size,
                         ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag(TAG_NAMING_TITLE),
+                    )
+                }
+
+                SchemeSummaryBar(
+                    // 摘要样本取**首个最终名**(含逐项覆盖),与建议表同源,结构上排除不一致。
+                    // `namingSummaryLine` 返回领域层的 `List<Msg>`(语言无关),在此现场解析并连接;
+                    // 手工调整段**自带段首分隔符**,故连接符用空串(见 `domain_naming_summary_manual`)。
+                    // `map` 必须内联:`joinToString` 的 transform 是普通 lambda,里面调不了 @Composable。
+                    summary = summaryText,
+                    onClick = { schemeSheetOpen = true },
+                )
+
+                if (skipped > 0) {
+                    // 警示由矢量图标承担(2026-10-05);`padding` 留在外层 `Row` 上,
+                    // 使排版位置与改前一致(原来 padding 挂在 `Text` 上)。
+                    WarnLine(
+                        icon = warnIcon(R.plurals.a_naming_conflicts) ?: R.drawable.ic_warning_triangle,
+                        text = pluralStringResource(R.plurals.a_naming_conflicts, skipped, skipped),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
+
+                ProposalSummary(
+                    total = proposals.size,
+                    conflictCount = conflictCount,
+                    warningOnlyCount = warningOnlyCount,
+                    conflictOnly = conflictOnly,
+                    onConflictOnlyChange = { conflictOnly = it },
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            // ---- 唯一滚动容器:展开态的编辑器(可达) + 建议行 ----
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag(TAG_PROPOSAL_LIST),
+                contentPadding = PaddingValues(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                if (scrollableTopHeader != null) {
+                    item(key = "workbench-top-header") {
+                        scrollableTopHeader()
+                    }
+                    if (showTitle) {
+                        item(key = "naming-title") {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.a_naming_title,
+                                    pageOrder.size,
+                                    collection.derived.title,
+                                    pageOrder.size,
+                                ),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag(TAG_NAMING_TITLE),
+                            )
+                        }
+                    }
+                    item(key = "scheme-bar") {
+                        SchemeSummaryBar(
+                            summary = summaryText,
+                            onClick = { schemeSheetOpen = true },
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    if (skipped > 0) {
+                        item(key = "skipped-warn") {
+                            WarnLine(
+                                icon = warnIcon(R.plurals.a_naming_conflicts) ?: R.drawable.ic_warning_triangle,
+                                text = pluralStringResource(R.plurals.a_naming_conflicts, skipped, skipped),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    stickyHeader(key = "proposal-summary") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ProposalSummary(
+                                    total = proposals.size,
+                                    conflictCount = conflictCount,
+                                    warningOnlyCount = warningOnlyCount,
+                                    conflictOnly = conflictOnly,
+                                    onConflictOnlyChange = { conflictOnly = it },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                }
+
+                if (shown.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = stringResource(
+                                if (conflictOnly) {
+                                    R.string.a_naming_empty_issues
+                                } else {
+                                    R.string.a_naming_empty_images
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+
+                itemsIndexed(
+                    items = shown,
+                    key = { _, it -> it.image.id },
+                    contentType = { _, _ -> "proposal" },
+                ) { index, proposal ->
+                    ProposalRow(
+                        proposal = proposal,
+                        overrideText = state.overrides[proposal.image.id],
+                        onOverride = { id, name -> update(setOverride(state, id, name)) },
+                        onResetOverride = { id -> update(clearOverride(state, id)) },
+                        index = index,
+                        count = shown.size,
+                        compact = compactRows,
+                        expandedForEdit = !compactRows || editingItemId == proposal.image.id,
+                        onToggleEdit = if (compactRows) {
+                            {
+                                editingItemId = if (editingItemId == proposal.image.id) {
+                                    null
+                                } else {
+                                    proposal.image.id
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
-
-            itemsIndexed(
-                items = shown,
-                key = { _, it -> it.image.id },
-                contentType = { _, _ -> "proposal" },
-            ) { index, proposal ->
-                ProposalRow(
-                    proposal = proposal,
-                    overrideText = state.overrides[proposal.image.id],
-                    onOverride = { id, name -> update(setOverride(state, id, name)) },
-                    onResetOverride = { id -> update(clearOverride(state, id)) },
-                    index = index,
-                    count = shown.size,
-                )
-            }
-        }
         } // BoundedBelowChipsRegion
 
         // 底栏:左 = 返回排序,右 = 下一步:执行计划(用户 2026-09-25 指定)。
@@ -296,7 +384,8 @@ fun NamingPage(
             val next = onNext
             // 要进 semantics{},故先在组合上下文里解析
             val backCd = stringResource(R.string.a_naming_back_cd)
-            val nextCd = stringResource(R.string.a_naming_next_cd)
+            val resolvedNextLabel = nextLabel ?: stringResource(R.string.a_naming_next)
+            val nextCd = nextLabel ?: stringResource(R.string.a_naming_next_cd)
             PageActionBar(
                 leading = {
                     if (back != null) {
@@ -324,9 +413,9 @@ fun NamingPage(
                             onClick = next,
                             shapes = ButtonDefaults.shapes(),
                             modifier = Modifier
-                                .testTag(TAG_TO_PLAN)
+                                .testTag(nextTag)
                                 .semantics { contentDescription = nextCd },
-                        ) { Text(stringResource(R.string.a_naming_next)) }
+                        ) { Text(resolvedNextLabel) }
                     }
                 },
             )

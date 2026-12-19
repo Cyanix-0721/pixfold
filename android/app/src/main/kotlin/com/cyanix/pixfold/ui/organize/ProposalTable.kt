@@ -1,10 +1,12 @@
 package com.cyanix.pixfold.ui.organize
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,27 +130,55 @@ fun ProposalRow(
     onResetOverride: (String) -> Unit,
     index: Int = 0,
     count: Int = 1,
+    compact: Boolean = false,
+    expandedForEdit: Boolean = true,
+    onToggleEdit: (() -> Unit)? = null,
 ) {
     val id = proposal.image.id
     val hasConflict = proposal.hasConflict
     val isRenamed = proposal.finalName != proposal.image.fileName
     // 要进 semantics{},故先在组合上下文里解析
     val resetCd = stringResource(R.string.a_table_restore_cd, id)
+    val editCd = stringResource(R.string.workbench_folder_edit_item_cd, proposal.image.fileName)
+    val isCollapsedCompact = compact && !expandedForEdit
 
     PixFoldSegmentedItem(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count.coerceAtLeast(1)),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(
+            horizontal = 12.dp,
+            vertical = if (isCollapsedCompact) 8.dp else 8.dp,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
+            .then(
+                if (isCollapsedCompact && onToggleEdit != null) {
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onToggleEdit)
+                        .semantics { contentDescription = editCd }
+                } else {
+                    Modifier
+                },
+            )
             .testTag(proposalRowTag(id)),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCollapsedCompact) 3.dp else 4.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (!isCollapsedCompact && compact && onToggleEdit != null) {
+                            Modifier
+                                .heightIn(min = 32.dp)
+                                .clickable(role = Role.Button, onClick = onToggleEdit)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -179,58 +210,85 @@ fun ProposalRow(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedTextField(
-                    value = overrideText ?: proposal.proposedName,
-                    onValueChange = { onOverride(id, it) },
-                    singleLine = true,
-                    isError = hasConflict,
-                    label = {
-                        Text(
-                            stringResource(
-                                if (proposal.isOverridden) {
-                                    R.string.a_table_new_name_overridden
-                                } else {
-                                    R.string.a_table_new_name
-                                },
-                            ),
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(proposalFieldTag(id)),
-                )
-
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                        TooltipAnchorPosition.Above,
-                    ),
-                    tooltip = {
-                        PlainTooltip { Text(text = resetCd) }
-                    },
-                    state = rememberTooltipState(),
+            if (isCollapsedCompact) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilledTonalIconButton(
-                        onClick = { onResetOverride(id) },
-                        shapes = IconButtonDefaults.shapes(),
-                        enabled = proposal.isOverridden,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            disabledContainerColor = Color.Transparent,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.34f),
-                        ),
+                    Text(
+                        text = "→ ${overrideText ?: proposal.proposedName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (hasConflict) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit_note),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = overrideText ?: proposal.proposedName,
+                        onValueChange = { onOverride(id, it) },
+                        singleLine = true,
+                        isError = hasConflict,
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (proposal.isOverridden) {
+                                        R.string.a_table_new_name_overridden
+                                    } else {
+                                        R.string.a_table_new_name
+                                    },
+                                ),
+                            )
+                        },
                         modifier = Modifier
-                            .size(48.dp)
-                            .testTag(proposalResetTag(id))
-                            .semantics { contentDescription = resetCd },
+                            .weight(1f)
+                            .testTag(proposalFieldTag(id)),
+                    )
+
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                            TooltipAnchorPosition.Above,
+                        ),
+                        tooltip = {
+                            PlainTooltip { Text(text = resetCd) }
+                        },
+                        state = rememberTooltipState(),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_undo),
-                            contentDescription = null,
-                        )
+                        FilledTonalIconButton(
+                            onClick = { onResetOverride(id) },
+                            shapes = IconButtonDefaults.shapes(),
+                            enabled = proposal.isOverridden,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                disabledContainerColor = Color.Transparent,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.34f),
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag(proposalResetTag(id))
+                                .semantics { contentDescription = resetCd },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_undo),
+                                contentDescription = null,
+                            )
+                        }
                     }
                 }
             }

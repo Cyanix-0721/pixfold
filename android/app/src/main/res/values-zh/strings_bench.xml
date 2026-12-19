@@ -137,8 +137,7 @@
     <string name="workbench_endpoint_cbz">打包成 CBZ</string>
     <string name="workbench_inplace_output_title">输出：当前工作区</string>
     <string name="workbench_inplace_output_body">原地改名，不新建文件夹，不改动目录层级。</string>
-    <string name="workbench_folder_mode_rules">命名规则</string>
-    <string name="workbench_folder_mode_plan">改名计划</string>
+    <string name="workbench_folder_edit_item_cd">编辑 %1$s 的新名称</string>
     <string name="workbench_menu_switch_to_folder">改用整理到文件夹</string>
     <string name="workbench_menu_switch_to_cbz">改用打包成 CBZ</string>
     <string name="workbench_menu_back_to_shelf">返回书架</string>
@@ -150,16 +149,16 @@
     <plurals name="workbench_header_rename_conflicts">
         <item quantity="other">%1$d 冲突</item>
     </plurals>
-    <string name="workbench_meta_group_identity">身份</string>
-    <string name="workbench_meta_group_numbering">编号</string>
-    <string name="workbench_meta_group_output">输出</string>
+    <string name="workbench_meta_group_identity">作品信息</string>
+    <string name="workbench_meta_group_numbering">卷号与语言</string>
+    <string name="workbench_meta_group_output">输出设置</string>
     <string name="workbench_meta_accept_all_suggestions">全部接受建议</string>
     <string name="workbench_meta_from_dir">按目录结构获取</string>
     <string name="workbench_meta_extended_title">扩展字段</string>
     <string name="workbench_meta_extended_summary">当前 ComicInfo.xml 写入仅包含上述 5 个核心标签，暂无更多可编辑扩展字段。</string>
     <string name="workbench_folder_summary_counts">将改名 %1$d 项 · %2$d 冲突</string>
     <string name="workbench_folder_summary_no_changes">无需改名</string>
-    <string name="workbench_folder_generate_preview">生成预览</string>
+    <string name="workbench_folder_generate_preview">预览改名计划</string>
     <string name="workbench_folder_back_to_rules">修改规则</string>
     <string name="workbench_folder_result_title">已整理 %1$d 张 → 当前工作区 %2$s</string>
     <string name="workbench_folder_result_unsealed_hint">该图集不会封存，可返回页面继续调整。</string>

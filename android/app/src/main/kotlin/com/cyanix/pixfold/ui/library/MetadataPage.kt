@@ -1125,6 +1125,7 @@ private fun GroupedMetadataActionBar(
                 onClick = onAcceptAll,
                 enabled = hasDeviations,
                 shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag(TAG_META_ACCEPT_ALL_SUGGESTIONS),
@@ -1136,9 +1137,10 @@ private fun GroupedMetadataActionBar(
                 )
             }
             if (hasDirHints) {
-                TextButton(
+                FilledTonalButton(
                     onClick = onApplyDirSuggestions,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag(TAG_META_FROM_DIR),

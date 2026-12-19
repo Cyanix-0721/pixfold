@@ -152,8 +152,7 @@
     <string name="workbench_endpoint_cbz">Pack as CBZ</string>
     <string name="workbench_inplace_output_title">Output: current workspace</string>
     <string name="workbench_inplace_output_body">Files are renamed in place. No new folders are created and no directory hierarchy changes.</string>
-    <string name="workbench_folder_mode_rules">Naming rules</string>
-    <string name="workbench_folder_mode_plan">Rename plan</string>
+    <string name="workbench_folder_edit_item_cd">Edit new name for %1$s</string>
     <string name="workbench_menu_switch_to_folder">Deliver to folder</string>
     <string name="workbench_menu_switch_to_cbz">Deliver as CBZ</string>
     <string name="workbench_menu_back_to_shelf">Back to shelf</string>
@@ -166,8 +165,8 @@
         <item quantity="one">%1$d conflict</item>
         <item quantity="other">%1$d conflicts</item>
     </plurals>
-    <string name="workbench_meta_group_identity">Identity</string>
-    <string name="workbench_meta_group_numbering">Numbering</string>
+    <string name="workbench_meta_group_identity">Book info</string>
+    <string name="workbench_meta_group_numbering">Volume &amp; language</string>
     <string name="workbench_meta_group_output">Output</string>
     <string name="workbench_meta_accept_all_suggestions">Accept all suggestions</string>
     <string name="workbench_meta_from_dir">From folder structure</string>
@@ -175,7 +174,7 @@
     <string name="workbench_meta_extended_summary">ComicInfo.xml currently writes only the 5 core tags above. No additional editable extended fields are available yet.</string>
     <string name="workbench_folder_summary_counts" tools:ignore="PluralsCandidate">%1$d to rename · %2$d conflicts</string>
     <string name="workbench_folder_summary_no_changes">No files need renaming</string>
-    <string name="workbench_folder_generate_preview">Generate preview</string>
+    <string name="workbench_folder_generate_preview">Review rename plan</string>
     <string name="workbench_folder_back_to_rules">Edit rules</string>
     <string name="workbench_folder_result_title" tools:ignore="PluralsCandidate">Organized %1$d images → %2$s</string>
     <string name="workbench_folder_result_unsealed_hint">This collection stays open; you can return to Pages to keep adjusting.</string>

@@ -208,6 +208,10 @@ fun PackPreviewPage(
     pagePreflight: PackUiPreflight? = null,
     /** 是否显示顶部卷切换芯片行；图集工作台单卷嵌入时传 false。 */
     showVolumeSelector: Boolean = true,
+    /** 是否显示内置 [PackHeader] 卡片；工作台嵌入合并摘要卡时传 false。 */
+    showHeader: Boolean = true,
+    /** 可选的随列表滚动收起的顶部内容。 */
+    topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
     LocalRecompositionObserver.current?.let { observe ->
         SideEffect { observe("PackPreviewPage") }
@@ -286,12 +290,19 @@ fun PackPreviewPage(
             contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            item(key = "header") {
-                PackHeader(
-                    volume = volume,
-                    includedCount = includedCount,
-                    totalCount = libraryState.volumes.size,
-                )
+            if (topHeaderContent != null) {
+                item(key = "top-header") {
+                    topHeaderContent()
+                }
+            }
+            if (showHeader) {
+                item(key = "header") {
+                    PackHeader(
+                        volume = volume,
+                        includedCount = includedCount,
+                        totalCount = libraryState.volumes.size,
+                    )
+                }
             }
 
             // ---- ComicInfo.xml 预览 ----

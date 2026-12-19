@@ -23,6 +23,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -133,6 +134,8 @@ fun ExecutionReportPage(
      * 默认 `false` = 模拟路径（既有 UI 测试全走它），行为一行不变。
      */
     undoing: Boolean = false,
+    /** 可选的随列表滚动收起的顶部内容；非 null 时汇总卡与筛选条并入滚动流（筛选条吸顶）。 */
+    topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
     // 筛选状态是**本页的**显示偏好。默认「全部」是硬约束而不是口味:
     // 报告是「刚才到底跑了什么」的凭证,默认收窄会让用户以为成功项根本没执行
@@ -158,91 +161,20 @@ fun ExecutionReportPage(
             .windowInsetsPadding(contentInsets)
             .testTag(TAG_REPORT_PAGE),
     ) {
-        PixFoldSectionCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            contentPadding = PaddingValues(14.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = textOf(report.kind.titleKey),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = textOf(report.summary),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(TAG_REPORT_SUMMARY),
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Succeeded.textKey)} ${report.succeededCount}",
-                        containerColor = if (report.succeededCount > 0) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.succeededCount > 0) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.succeededCount > 0) R.drawable.ic_check else null,
-                        border = if (report.succeededCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Skipped.textKey)} ${report.skippedCount}",
-                        containerColor = if (report.skippedCount > 0) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.skippedCount > 0) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.skippedCount > 0) R.drawable.ic_forbidden else null,
-                        border = if (report.skippedCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Failed.textKey)} ${report.failedCount}",
-                        containerColor = if (report.failedCount > 0) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.failedCount > 0) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.failedCount > 0) R.drawable.ic_warning_triangle else null,
-                        border = if (report.failedCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                }
-            }
-        }
+        if (topHeaderContent == null) {
+            ReportSummaryCard(report = report)
 
-        // 筛选条常驻(与计划页同一形态):报告 56 行,滚到一半想改筛选不该被迫滚回顶部。
-        if (report.entries.isNotEmpty()) {
-            IssueFilterRow(
-                issueCount = issueCount,
-                issuesOnly = issuesOnly,
-                onIssuesOnlyChange = { issuesOnly = it },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                allTag = TAG_REPORT_FILTER_ALL,
-                issuesTag = TAG_REPORT_FILTER_ISSUES,
-            )
+            // 筛选条常驻(与计划页同一形态):报告 56 行,滚到一半想改筛选不该被迫滚回顶部。
+            if (report.entries.isNotEmpty()) {
+                IssueFilterRow(
+                    issueCount = issueCount,
+                    issuesOnly = issuesOnly,
+                    onIssuesOnlyChange = { issuesOnly = it },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    allTag = TAG_REPORT_FILTER_ALL,
+                    issuesTag = TAG_REPORT_FILTER_ISSUES,
+                )
+            }
         }
 
         LazyColumn(
@@ -253,6 +185,31 @@ fun ExecutionReportPage(
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
+            if (topHeaderContent != null) {
+                item(key = "top-header") {
+                    topHeaderContent()
+                }
+                item(key = "report-summary") {
+                    ReportSummaryCard(report = report)
+                }
+                if (report.entries.isNotEmpty()) {
+                    stickyHeader(key = "report-filter") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            IssueFilterRow(
+                                issueCount = issueCount,
+                                issuesOnly = issuesOnly,
+                                onIssuesOnlyChange = { issuesOnly = it },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                allTag = TAG_REPORT_FILTER_ALL,
+                                issuesTag = TAG_REPORT_FILTER_ISSUES,
+                            )
+                        }
+                    }
+                }
+            }
             if (report.entries.isEmpty()) {
                 item(key = "report-empty") {
                     ReportEmptyState()
@@ -344,6 +301,84 @@ fun ExecutionReportPage(
             },
             onCancel = { scopeDialogOpen = false },
         )
+    }
+}
+
+@Composable
+private fun ReportSummaryCard(report: ExecutionReport) {
+    PixFoldSectionCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = textOf(report.kind.titleKey),
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = textOf(report.summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(TAG_REPORT_SUMMARY),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Succeeded.textKey)} ${report.succeededCount}",
+                    containerColor = if (report.succeededCount > 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.succeededCount > 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.succeededCount > 0) R.drawable.ic_check else null,
+                    border = if (report.succeededCount == 0) pixFoldSurfaceBorder() else null,
+                )
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Skipped.textKey)} ${report.skippedCount}",
+                    containerColor = if (report.skippedCount > 0) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.skippedCount > 0) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.skippedCount > 0) R.drawable.ic_forbidden else null,
+                    border = if (report.skippedCount == 0) pixFoldSurfaceBorder() else null,
+                )
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Failed.textKey)} ${report.failedCount}",
+                    containerColor = if (report.failedCount > 0) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.failedCount > 0) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.failedCount > 0) R.drawable.ic_warning_triangle else null,
+                    border = if (report.failedCount == 0) pixFoldSurfaceBorder() else null,
+                )
+            }
+        }
     }
 }
 

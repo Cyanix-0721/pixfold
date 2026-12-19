@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
@@ -57,6 +58,8 @@ import com.cyanix.pixfold.ui.library.TAG_META_FROM_DIR
 import com.cyanix.pixfold.ui.library.TAG_META_GROUP_IDENTITY
 import com.cyanix.pixfold.ui.library.TAG_META_GROUP_NUMBERING
 import com.cyanix.pixfold.ui.library.TAG_META_GROUP_OUTPUT
+import com.cyanix.pixfold.ui.library.TAG_PACK_INCLUDED_COUNT
+import com.cyanix.pixfold.ui.library.TAG_PACK_PENDING
 import com.cyanix.pixfold.ui.library.TAG_PENDING_ISSUES
 import com.cyanix.pixfold.ui.library.metaFieldTag
 import com.cyanix.pixfold.ui.library.volumeIncludedTag
@@ -64,6 +67,10 @@ import com.cyanix.pixfold.ui.organize.TAG_A_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.organize.TAG_A_PLAN_PAGE
 import com.cyanix.pixfold.ui.organize.TAG_GRID
 import com.cyanix.pixfold.ui.organize.TAG_NAMING_PAGE
+import com.cyanix.pixfold.ui.organize.TAG_NAMING_TITLE
+import com.cyanix.pixfold.ui.organize.proposalFieldTag
+import com.cyanix.pixfold.ui.organize.proposalResetTag
+import com.cyanix.pixfold.ui.organize.proposalRowTag
 import com.cyanix.pixfold.ui.plan.TAG_CONFIRM_OK
 import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.plan.TAG_REPORT_PAGE
@@ -633,6 +640,232 @@ class S3DualEndpointsTest {
         rule.onNodeWithTag(TAG_REPORT_UNDO).performClick()
         rule.waitUntil(timeoutMillis = 3_000) { mutatedCount == 2 }
         assertEquals(2, mutatedCount)
+    }
+
+    @Test
+    fun `folder summary card collapses body by default and toggles expansion on click`() {
+        val folder = sampleFolder()
+        val naming = NamingState(NamingScheme(rootDirName = folder.name))
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = folder,
+                    volume = null,
+                    rootPath = "MyWorkspace",
+                    organizeState = organizeStateOf(listOf(folder)),
+                    onOrganizeStateChange = {},
+                    namingState = naming,
+                    onNamingStateChange = {},
+                    endpoint = DeliveryEndpoint.OrganizeToFolder,
+                    onEndpointChange = {},
+                    onVolumeChange = {},
+                    onBack = {},
+                    initialTab = WorkbenchTab.Delivery,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val titleText = TestText.of(R.string.workbench_inplace_output_title)
+        val bodyText = TestText.of(R.string.workbench_inplace_output_body)
+        rule.onNodeWithTag(TAG_WORKBENCH_FOLDER_SUMMARY).assertIsDisplayed()
+        rule.onNodeWithText(titleText).assertIsDisplayed()
+        rule.onNodeWithText(bodyText).assertDoesNotExist()
+
+        rule.onNodeWithText(titleText).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(bodyText).assertIsDisplayed()
+
+        rule.onNodeWithText(titleText).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(bodyText).assertDoesNotExist()
+    }
+
+    @Test
+    fun `folder delivery compact rows expand inline editor on tap with single-row exclusivity and hide duplicate title`() {
+        val folder = sampleFolder()
+        var naming by mutableStateOf(NamingState(NamingScheme(rootDirName = folder.name)))
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = folder,
+                    volume = null,
+                    rootPath = "MyWorkspace",
+                    organizeState = organizeStateOf(listOf(folder)),
+                    onOrganizeStateChange = {},
+                    namingState = naming,
+                    onNamingStateChange = { naming = it },
+                    endpoint = DeliveryEndpoint.OrganizeToFolder,
+                    onEndpointChange = {},
+                    onVolumeChange = {},
+                    onBack = {},
+                    initialTab = WorkbenchTab.Delivery,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // 嵌入态隐藏重复标题，且行默认收起为紧凑双行预览
+        rule.onAllNodesWithTag(TAG_NAMING_TITLE).assertCountEquals(0)
+        rule.onAllNodesWithTag(proposalFieldTag("img-1")).assertCountEquals(0)
+        rule.onAllNodesWithTag(proposalFieldTag("img-2")).assertCountEquals(0)
+        rule.onNodeWithTag(proposalRowTag("img-1")).assertIsDisplayed()
+
+        // 点击第 1 行展开编辑框，修改后可恢复建议值
+        rule.onNodeWithTag(proposalRowTag("img-1")).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(proposalFieldTag("img-1")).assertIsDisplayed()
+        rule.onAllNodesWithTag(proposalFieldTag("img-2")).assertCountEquals(0)
+
+        rule.onNodeWithTag(proposalFieldTag("img-1")).performTextReplacement("custom_001.jpg")
+        rule.waitForIdle()
+        assertEquals("custom_001.jpg", naming.overrides["img-1"])
+        rule.onNodeWithTag(proposalResetTag("img-1")).assertIsEnabled()
+
+        rule.onNodeWithTag(proposalResetTag("img-1")).performClick()
+        rule.waitForIdle()
+        assertEquals(null, naming.overrides["img-1"])
+
+        // 点击第 2 行时自动收起第 1 行，保持单行展开互斥
+        rule.onNodeWithTag(proposalRowTag("img-2")).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(proposalFieldTag("img-2")).assertIsDisplayed()
+        rule.onAllNodesWithTag(proposalFieldTag("img-1")).assertCountEquals(0)
+    }
+
+    @Test
+    fun `cbz delivery merges summary card hides pack header duplicate and omits volume mark when volume is null`() {
+        val displayTitle = "[青水庵] 海辺の記録 第01巻"
+        val folder = ImageCollection(
+            id = "s3-col-cbz",
+            name = displayTitle,
+            rootDirName = displayTitle,
+            seriesKey = "青水庵/海辺の記録",
+            seriesName = "[青水庵] 海辺の記録",
+            images = listOf(
+                imageItem("c-img-1", "s3-col-cbz", "青水庵/海辺の記録/01", "IMG_001", 1),
+                imageItem("c-img-2", "s3-col-cbz", "青水庵/海辺の記録/01", "IMG_002", 2),
+            ),
+        )
+        val volume = comicVolumesFrom(listOf(folder), "MyWorkspace", { true }).single().copy(
+            volume = null,
+            language = LangChoice.Ja,
+            outputExists = true,
+        )
+        assertTrue(volume.pendingIssues.isNotEmpty())
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = folder,
+                    volume = volume,
+                    rootPath = "MyWorkspace",
+                    organizeState = organizeStateOf(listOf(folder)),
+                    onOrganizeStateChange = {},
+                    namingState = NamingState(NamingScheme(rootDirName = folder.name)),
+                    onNamingStateChange = {},
+                    endpoint = DeliveryEndpoint.PackToCbz,
+                    onEndpointChange = {},
+                    onVolumeChange = {},
+                    onBack = {},
+                    initialTab = WorkbenchTab.Delivery,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // 顶栏不再在 volume == null 时错误回退为「卷 01」，而正常展示待确认计数
+        rule.onNode(hasText(TestText.of(R.string.shelf_volume_label, "01"), substring = true)).assertDoesNotExist()
+        rule.onNode(
+            hasText(
+                TestText.plural(R.plurals.shelf_status_pending_issues, volume.pendingIssues.size, volume.pendingIssues.size),
+                substring = true,
+            ) and !hasTestTag(TAG_PACK_PENDING),
+        ).assertIsDisplayed()
+
+        // 合并后的 CBZ 摘要卡展示可读图集名（而非内部 ID）、LanguageISO 与单一待确认提示
+        rule.onNodeWithTag(TAG_WORKBENCH_CBZ_SUMMARY).assertIsDisplayed()
+        rule.onNode(
+            hasText(displayTitle) and hasAnyAncestor(hasTestTag(TAG_WORKBENCH_CBZ_SUMMARY)),
+        ).assertIsDisplayed()
+        rule.onNode(hasText("s3-col-cbz", substring = true)).assertDoesNotExist()
+        rule.onNode(
+            hasText(TestText.of(R.string.pack_language_iso, "ja"), substring = true) and
+                hasAnyAncestor(hasTestTag(TAG_WORKBENCH_CBZ_SUMMARY)),
+        ).assertIsDisplayed()
+
+        val expectedPending = TestText.plural(
+            R.plurals.workbench_cbz_summary_pending,
+            volume.pendingIssues.size,
+            volume.pendingIssues.size,
+        )
+        val expectedVolumeMissing = TestText.of(R.string.domain_pending_volume)
+        rule.onNode(
+            hasTestTag(TAG_PACK_PENDING) and
+                hasText(expectedPending, substring = true) and
+                hasText(expectedVolumeMissing, substring = true),
+        ).assertIsDisplayed()
+
+        // 重复的 PackHeader 胶囊已移除
+        rule.onAllNodesWithTag(TAG_PACK_INCLUDED_COUNT).assertCountEquals(0)
+    }
+
+    @Test
+    fun `grouped metadata displays updated section titles and equal action buttons`() {
+        val folder = sampleFolder()
+        val base = comicVolumesFrom(listOf(folder), "MyWorkspace", { false }).single()
+        val seedVolume = base.copy(
+            titleSug = Suggestion("Suggested Title", "ComicInfo"),
+            dirTitleSug = Suggestion("Dir Title", "dir"),
+            title = "Edited Title",
+            overridden = setOf(MetaField.Title),
+        )
+        var libState by mutableStateOf(LibraryState("MyWorkspace", listOf(seedVolume), seedVolume.id))
+
+        rule.setContent {
+            PixFoldTheme {
+                MetadataPage(
+                    libraryState = libState,
+                    onLibraryChange = { libState = it },
+                    showVolumeSelector = false,
+                    showBatchSection = false,
+                    groupedLayout = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_META_ACCEPT_ALL_SUGGESTIONS).assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag(TAG_META_FROM_DIR).assertIsDisplayed().assertIsEnabled()
+
+        rule.onNodeWithTag(TAG_METADATA_LIST).performScrollToNode(hasTestTag(TAG_META_GROUP_IDENTITY))
+        rule.onNode(
+            hasText(TestText.of(R.string.workbench_meta_group_identity)) and
+                hasAnyAncestor(hasTestTag(TAG_META_GROUP_IDENTITY)),
+        ).assertIsDisplayed()
+
+        rule.onNodeWithTag(TAG_METADATA_LIST).performScrollToNode(hasTestTag(TAG_META_GROUP_NUMBERING))
+        rule.onNode(
+            hasText(TestText.of(R.string.workbench_meta_group_numbering)) and
+                hasAnyAncestor(hasTestTag(TAG_META_GROUP_NUMBERING)),
+        ).assertIsDisplayed()
+
+        rule.onNodeWithTag(TAG_METADATA_LIST).performScrollToNode(hasTestTag(TAG_META_GROUP_OUTPUT))
+        rule.onNode(
+            hasText(TestText.of(R.string.workbench_meta_group_output)) and
+                hasAnyAncestor(hasTestTag(TAG_META_GROUP_OUTPUT)),
+        ).assertIsDisplayed()
+
+        rule.onNodeWithTag(TAG_METADATA_LIST).performScrollToNode(hasTestTag(TAG_META_FROM_DIR))
+        rule.onNodeWithTag(TAG_META_FROM_DIR).performClick()
+        rule.waitForIdle()
+        assertEquals("Dir Title", libState.activeVolume.title)
+
+        rule.onNodeWithTag(TAG_META_ACCEPT_ALL_SUGGESTIONS).performClick()
+        rule.waitForIdle()
+        assertEquals("Suggested Title", libState.activeVolume.title)
     }
 }
 
