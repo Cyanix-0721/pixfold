@@ -134,6 +134,8 @@ fun ExecutionReportPage(
      * 默认 `false` = 模拟路径（既有 UI 测试全走它），行为一行不变。
      */
     undoing: Boolean = false,
+    /** 允许调用方在业务上禁用撤销（如活动记录已撤销或元数据就地更新不可逆）。 */
+    undoEnabled: Boolean = report.canUndo,
     /** 可选的随列表滚动收起的顶部内容；非 null 时汇总卡与筛选条并入滚动流（筛选条吸顶）。 */
     topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
@@ -249,7 +251,7 @@ fun ExecutionReportPage(
                         if (report.needsUndoWarning) scopeDialogOpen = true else onUndoScope(UndoScope.ThisRun)
                     },
                     shapes = ButtonDefaults.shapes(),
-                    enabled = report.canUndo && !undoing,
+                    enabled = undoEnabled && !undoing,
                     colors = dangerActionButtonColors(),
                     modifier = Modifier
                         .testTag(TAG_REPORT_UNDO)
@@ -271,7 +273,7 @@ fun ExecutionReportPage(
                 ) { Text(done) }
             },
             extraContent = {
-                if (!report.canUndo) {
+                if (!undoEnabled && !report.canUndo) {
                     Text(
                         text = stringResource(R.string.report_nothing_to_undo),
                         style = MaterialTheme.typography.labelSmall,

@@ -249,10 +249,10 @@ class WorkspaceBenchNavigationTest {
         rule.setContent { PixFoldApp(workspaceSource = source) }
         rule.waitForIdle()
 
-        // 活动中心占位页往返
+        // 活动中心往返
         rule.onNodeWithTag(TAG_BENCH_ACTIVITY).performClick()
         rule.waitForIdle()
-        rule.onNodeWithText(TestText.of(R.string.activity_placeholder_title)).assertIsDisplayed()
+        rule.onNodeWithTag(TAG_ACTIVITY_ROOT).assertIsDisplayed()
         rule.onNodeWithText(TestText.of(R.string.activity_title)).assertIsDisplayed()
         rule.onNodeWithContentDescription(TestText.of(R.string.common_back)).performClick()
         rule.waitForIdle()

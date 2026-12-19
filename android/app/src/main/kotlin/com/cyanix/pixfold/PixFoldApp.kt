@@ -11,12 +11,23 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -46,9 +57,38 @@ import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
+import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
 import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
+import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
+import com.cyanix.pixfold.domain.bench.appendActivityRecord
+import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
+import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
+import com.cyanix.pixfold.domain.bench.createActivityRecord
+import com.cyanix.pixfold.domain.bench.failedEntriesOf
+import com.cyanix.pixfold.domain.bench.markActivityUndone
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.UpdateFailure
+import com.cyanix.pixfold.domain.plan.ExecutionReport
+import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
+import com.cyanix.pixfold.domain.plan.SourcePolicy
+import com.cyanix.pixfold.domain.plan.UndoScope
+import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
+import com.cyanix.pixfold.domain.plan.buildPackagePlans
+import com.cyanix.pixfold.domain.plan.executePackagePlans
+import com.cyanix.pixfold.domain.plan.executeRenamePlan
+import com.cyanix.pixfold.domain.plan.executeRenamePlanReal
+import com.cyanix.pixfold.domain.plan.performUndo
+import com.cyanix.pixfold.domain.plan.performUndoReal
+import com.cyanix.pixfold.domain.plan.undoRecordOf
+import com.cyanix.pixfold.domain.sort.pageOrderOf
+import com.cyanix.pixfold.domain.task.CancellationToken
+import com.cyanix.pixfold.domain.text.Msg
+import com.cyanix.pixfold.domain.text.TextKey
+import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
@@ -83,11 +123,13 @@ import com.cyanix.pixfold.nav.SettingsRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
-import com.cyanix.pixfold.ui.bench.ActivityPlaceholderScreen
+import com.cyanix.pixfold.ui.bench.ActivityCenterScreen
 import com.cyanix.pixfold.ui.bench.BatchPackScreen
 import com.cyanix.pixfold.ui.bench.BatchRenameScreen
 import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
+import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
+import com.cyanix.pixfold.ui.bench.activityKindLabel
 import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
@@ -104,6 +146,10 @@ import com.cyanix.pixfold.ui.organize.OrganizeSteps
 import com.cyanix.pixfold.ui.library.LibrarySteps
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -199,6 +245,10 @@ fun PixFoldApp(
      * S5 命名模板持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsNamingTemplateStore]。
      */
     namingTemplateStore: NamingTemplateStore? = null,
+    /**
+     * S6 活动历史持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsActivityHistoryStore]。
+     */
+    activityHistoryStore: ActivityHistoryStore? = null,
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -210,6 +260,22 @@ fun PixFoldApp(
         if (namingTemplateStore == null) SharedPrefsNamingTemplateStore(context) else null
     }
     val resolvedTemplateStore = namingTemplateStore ?: requireNotNull(defaultTemplateStore)
+    val defaultActivityStore = remember(context, activityHistoryStore) {
+        if (activityHistoryStore == null) SharedPrefsActivityHistoryStore(context) else null
+    }
+    val resolvedActivityStore = activityHistoryStore ?: requireNotNull(defaultActivityStore)
+    var activityRecords by remember(resolvedActivityStore) {
+        mutableStateOf(resolvedActivityStore.loadRecords())
+    }
+    var pendingActivityRecordId by remember { mutableStateOf<String?>(null) }
+    var activitySnackbarRecord by remember { mutableStateOf<ActivityRecord?>(null) }
+    val appScope = rememberCoroutineScope()
+    LaunchedEffect(activitySnackbarRecord?.id) {
+        if (activitySnackbarRecord != null) {
+            delay(6_000L)
+            activitySnackbarRecord = null
+        }
+    }
     // 设置在**应用根**持有:主题、语言、各页面都要读它,提上层是唯一合理位置。
     var settings by remember { mutableStateOf(settingsStore.load()) }
     // 包 remember:避免每次重组都产生新 lambda 身份,设置写入是稳定的引用。
@@ -715,7 +781,23 @@ fun PixFoldApp(
                                 },
                                 metaUpdater = resolvedMetaUpdater,
                                 onWorkspaceMutated = { workspaceController.refresh() },
-                                onOpenActivity = { backStack.add(ActivityRoute) },
+                                onActivityRecorded = { kind, report ->
+                                    val rec = createActivityRecord(
+                                        id = "act:${UUID.randomUUID()}",
+                                        kind = kind,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                        workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                        report = report,
+                                    )
+                                    val next = appendActivityRecord(activityRecords, rec)
+                                    activityRecords = next
+                                    resolvedActivityStore.saveRecords(next)
+                                    activitySnackbarRecord = rec
+                                },
+                                onOpenActivity = {
+                                    pendingActivityRecordId = null
+                                    backStack.add(ActivityRoute)
+                                },
                                 onOpenSettings = { backStack.add(SettingsRoute) },
                             )
                         }
@@ -784,6 +866,19 @@ fun PixFoldApp(
                                 )
                             },
                             onWorkspaceMutated = { workspaceController.refresh() },
+                            onActivityRecorded = { kind, report ->
+                                val rec = createActivityRecord(
+                                    id = "act:${UUID.randomUUID()}",
+                                    kind = kind,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                    report = report,
+                                )
+                                val next = appendActivityRecord(activityRecords, rec)
+                                activityRecords = next
+                                resolvedActivityStore.saveRecords(next)
+                                activitySnackbarRecord = rec
+                            },
                             onBack = { backStack.popOne() },
                         )
                     }
@@ -812,16 +907,181 @@ fun PixFoldApp(
                                 { openWorkspaceInFileManager(context, uri) }
                             },
                             onWorkspaceMutated = { workspaceController.refresh() },
+                            onActivityRecorded = { kind, report ->
+                                val rec = createActivityRecord(
+                                    id = "act:${UUID.randomUUID()}",
+                                    kind = kind,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                    report = report,
+                                )
+                                val next = appendActivityRecord(activityRecords, rec)
+                                activityRecords = next
+                                resolvedActivityStore.saveRecords(next)
+                                activitySnackbarRecord = rec
+                            },
                             onBack = { backStack.popOne() },
                         )
                     }
                 }
 
                 composable<ActivityRoute> {
+                    val currentTreeUri = packTreeUri
+                    val currentWorkspaceLabel = workspaceHandle?.displayName.orEmpty()
                     DestinationSurface {
-                        ActivityPlaceholderScreen(
-                            onBack = { backStack.popOne() },
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        ActivityCenterScreen(
+                            records = activityRecords,
+                            initialRecordId = pendingActivityRecordId,
+                            onUndoRecord = { target, scope ->
+                                val undoRec = undoRecordOf(target.report, scope)
+                                if (undoRec == null) {
+                                    Msg(TextKey.UndoNothing)
+                                } else if (target.kind == ActivityKind.Rename &&
+                                    currentTreeUri != null &&
+                                    undoRec.ops.any { it.uri != null }
+                                ) {
+                                    val platformUndo = SafUndoActions(context)
+                                    val res = withContext(Dispatchers.IO) {
+                                        performUndoReal(undoRec, platformUndo)
+                                    }
+                                    if (res.applied) {
+                                        val next = markActivityUndone(
+                                            activityRecords,
+                                            target.id,
+                                            undoRec.opCount,
+                                            System.currentTimeMillis(),
+                                        )
+                                        activityRecords = next
+                                        resolvedActivityStore.saveRecords(next)
+                                        workspaceController.refresh()
+                                    }
+                                    res.message
+                                } else {
+                                    val res = performUndo(undoRec)
+                                    val next = markActivityUndone(
+                                        activityRecords,
+                                        target.id,
+                                        undoRec.opCount,
+                                        System.currentTimeMillis(),
+                                    )
+                                    activityRecords = next
+                                    resolvedActivityStore.saveRecords(next)
+                                    res.message
+                                }
+                            },
+                            onRetryFailed = { target ->
+                                val failedIds = failedEntriesOf(target).mapTo(HashSet()) { it.id }
+                                if (failedIds.isEmpty()) return@ActivityCenterScreen null
+                                val retriedReport: ExecutionReport? = when (target.kind) {
+                                    ActivityKind.Rename -> {
+                                        val orders = organizeCollections.associate { col ->
+                                            val rule = activeSession.organizeState.effectiveRule(col.id)
+                                            col.id to (
+                                                activeSession.organizeState.orders[col.id]
+                                                    ?: pageOrderOf(col.images, rule)
+                                                )
+                                        }
+                                        val plan = buildLibraryRenamePlan(
+                                            organizeCollections,
+                                            orders,
+                                            activeSession.namingState,
+                                        )
+                                        val retryOps = plan.ops.filter { it.id in failedIds }
+                                        if (retryOps.isEmpty()) {
+                                            null
+                                        } else if (currentTreeUri != null) {
+                                            val actions = SafRenameActions(context)
+                                            withContext(Dispatchers.IO) {
+                                                executeRenamePlanReal(retryOps, actions)
+                                            }.also { workspaceController.refresh() }
+                                        } else {
+                                            executeRenamePlan(retryOps)
+                                        }
+                                    }
+
+                                    ActivityKind.Package -> {
+                                        val retryVols = libraryVolumes
+                                            .filter { it.id in failedIds }
+                                            .map { it.copy(included = true) }
+                                        if (retryVols.isEmpty()) {
+                                            null
+                                        } else {
+                                            val plans = buildPackagePlans(
+                                                retryVols,
+                                                OutputConflictPolicy.Rename,
+                                                SourcePolicy.Keep,
+                                            )
+                                            if (currentTreeUri != null) {
+                                                val exec = SafPackExecutor(
+                                                    context = context,
+                                                    treeUri = currentTreeUri,
+                                                    rootDisplayName = currentWorkspaceLabel,
+                                                )
+                                                when (val out = exec.execute(plans, CancellationToken(), onProgress = {})) {
+                                                    is PackUiOutcome.Done -> {
+                                                        workspaceController.refresh()
+                                                        out.report
+                                                    }
+                                                    else -> null
+                                                }
+                                            } else {
+                                                executePackagePlans(plans)
+                                            }
+                                        }
+                                    }
+
+                                    ActivityKind.UpdateMetadata -> {
+                                        val updater = resolvedMetaUpdater
+                                        val retryVols = libraryVolumes.filter { it.id in failedIds }
+                                        val sheet = buildBatchCbzUpdateSheet(
+                                            retryVols,
+                                            archiveProbeLoader.probedByCollectionId,
+                                        )
+                                        if (updater == null || sheet.entries.isEmpty()) {
+                                            null
+                                        } else {
+                                            val results = withContext(Dispatchers.IO) {
+                                                sheet.entries.map { entry ->
+                                                    val outcome = runCatching {
+                                                        updater.update(
+                                                            plan = entry.plan,
+                                                            volume = entry.volume,
+                                                            shouldStop = { false },
+                                                            onProgress = { _, _ -> },
+                                                        )
+                                                    }.getOrElse { err ->
+                                                        CbzMetaUpdateOutcome.Failed(
+                                                            reason = UpdateFailure.ReadFailed,
+                                                            detail = err.message ?: err::class.simpleName,
+                                                        )
+                                                    }
+                                                    Triple(entry.volume.id, entry.displayName, outcome)
+                                                }
+                                            }
+                                            workspaceController.refresh()
+                                            buildCbzUpdateReport(results)
+                                        }
+                                    }
+                                }
+                                retriedReport?.let { finished ->
+                                    val rec = createActivityRecord(
+                                        id = "act:${UUID.randomUUID()}",
+                                        kind = target.kind,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                        workspaceName = currentWorkspaceLabel,
+                                        report = finished,
+                                        retriedFromId = target.id,
+                                    )
+                                    val next = appendActivityRecord(activityRecords, rec)
+                                    activityRecords = next
+                                    resolvedActivityStore.saveRecords(next)
+                                    rec
+                                }
+                            },
+                            onBack = {
+                                pendingActivityRecordId = null
+                                backStack.popOne()
+                            },
                         )
                     }
                 }
@@ -948,6 +1208,19 @@ fun PixFoldApp(
                                 { openWorkspaceInFileManager(context, uri) }
                             },
                             onWorkspaceMutated = { workspaceController.refresh() },
+                            onActivityRecorded = { kind, report ->
+                                val rec = createActivityRecord(
+                                    id = "act:${UUID.randomUUID()}",
+                                    kind = kind,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                    report = report,
+                                )
+                                val next = appendActivityRecord(activityRecords, rec)
+                                activityRecords = next
+                                resolvedActivityStore.saveRecords(next)
+                                activitySnackbarRecord = rec
+                            },
                             namingTemplateStore = resolvedTemplateStore,
                         )
                     }
@@ -1194,6 +1467,114 @@ fun PixFoldApp(
                     rejectHint = if (workspaceController.listRejected) rejectAllPinnedHint() else null,
                     isAdding = workspaceController.isAddingWorkspace,
                 )
+            }
+            val snackRec = activitySnackbarRecord
+            if (snackRec != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(TAG_ACTIVITY_SNACKBAR),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.activity_snackbar_done,
+                                    activityKindLabel(snackRec.kind),
+                                    snackRec.succeededCount,
+                                    snackRec.failedCount,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    pendingActivityRecordId = snackRec.id
+                                    activitySnackbarRecord = null
+                                    if (backStack.lastOrNull() != ActivityRoute) {
+                                        backStack.add(ActivityRoute)
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.activity_snackbar_view),
+                                    color = MaterialTheme.colorScheme.inversePrimary,
+                                )
+                            }
+                            if (snackRec.canUndo) {
+                                TextButton(
+                                    onClick = {
+                                        activitySnackbarRecord = null
+                                        if (snackRec.report.needsUndoWarning) {
+                                            pendingActivityRecordId = snackRec.id
+                                            if (backStack.lastOrNull() != ActivityRoute) {
+                                                backStack.add(ActivityRoute)
+                                            }
+                                        } else {
+                                            val undoRec = undoRecordOf(snackRec.report, UndoScope.ThisRun)
+                                            if (undoRec != null) {
+                                                val treeUri = packTreeUri
+                                                if (snackRec.kind == ActivityKind.Rename &&
+                                                    treeUri != null &&
+                                                    undoRec.ops.any { it.uri != null }
+                                                ) {
+                                                    appScope.launch {
+                                                        val res = withContext(Dispatchers.IO) {
+                                                            performUndoReal(undoRec, SafUndoActions(context))
+                                                        }
+                                                        if (res.applied) {
+                                                            val next = markActivityUndone(
+                                                                activityRecords,
+                                                                snackRec.id,
+                                                                undoRec.opCount,
+                                                                System.currentTimeMillis(),
+                                                            )
+                                                            activityRecords = next
+                                                            resolvedActivityStore.saveRecords(next)
+                                                            workspaceController.refresh()
+                                                        }
+                                                    }
+                                                } else {
+                                                    val next = markActivityUndone(
+                                                        activityRecords,
+                                                        snackRec.id,
+                                                        undoRec.opCount,
+                                                        System.currentTimeMillis(),
+                                                    )
+                                                    activityRecords = next
+                                                    resolvedActivityStore.saveRecords(next)
+                                                }
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.activity_snackbar_undo),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             }
             }

@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BenchSection
 import com.cyanix.pixfold.domain.bench.CandidateDisposition
 import com.cyanix.pixfold.domain.bench.CandidateKind
@@ -187,6 +188,7 @@ fun WorkspaceBenchScreen(
     onOpenBatchRename: (List<String>) -> Unit = {},
     metaUpdater: CbzMetaUpdater? = null,
     onWorkspaceMutated: () -> Unit = {},
+    onActivityRecorded: (ActivityKind, com.cyanix.pixfold.domain.plan.ExecutionReport) -> Unit = { _, _ -> },
     /** 仅用于单测/预览直达书架多选态。 */
     initialSelectedShelfIds: Set<String> = emptySet(),
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
@@ -439,6 +441,7 @@ fun WorkspaceBenchScreen(
                     metaUpdater = metaUpdater,
                     onVolumeUpdated = { updated -> onBatchVolumesUpdated(listOf(updated)) },
                     onWorkspaceMutated = onWorkspaceMutated,
+                    onActivityRecorded = onActivityRecorded,
                     onDismiss = {
                         showBatchCbzPanel = false
                         selectedShelfIds = emptySet()

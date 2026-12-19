@@ -57,12 +57,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
 import com.cyanix.pixfold.domain.bench.BatchMetaDraft
 import com.cyanix.pixfold.domain.bench.BatchMetaRevisionSheet
 import com.cyanix.pixfold.domain.bench.BatchMetaVolumeRevision
 import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.bench.buildBatchMetaRevisionSheet
+import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
 import com.cyanix.pixfold.domain.comic.withComicInfoValues
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -571,6 +573,7 @@ fun BatchCbzUpdatePanel(
     probedById: Map<String, ProbedSource> = emptyMap(),
     onVolumeUpdated: (ComicVolume) -> Unit = {},
     onWorkspaceMutated: () -> Unit = {},
+    onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     val sheet = remember(selectedVolumes, probedById) {
@@ -648,6 +651,15 @@ fun BatchCbzUpdatePanel(
                 cancelling = false
                 cancelToken = null
                 finishedOnce = true
+                if (outcomes.isNotEmpty()) {
+                    val reportEntries = sheet.entries.mapNotNull { e ->
+                        val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                        Triple(e.volume.id, e.displayName, outcome)
+                    }
+                    if (reportEntries.isNotEmpty()) {
+                        onActivityRecorded(ActivityKind.UpdateMetadata, buildCbzUpdateReport(reportEntries))
+                    }
+                }
                 if (anyUpdated) onWorkspaceMutated()
             }
         }
@@ -927,6 +939,7 @@ fun BatchPackScreen(
     onWorkspaceMutated: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     var activeVolumeId by remember(volumes) {
@@ -1027,7 +1040,9 @@ fun BatchPackScreen(
                             val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
                             val executor = packExecutor
                             if (executor == null) {
-                                packReport = executePackagePlans(plans)
+                                val finished = executePackagePlans(plans)
+                                packReport = finished
+                                onActivityRecorded(ActivityKind.Package, finished)
                             } else {
                                 val token = CancellationToken()
                                 cancelToken = token
@@ -1052,6 +1067,7 @@ fun BatchPackScreen(
                                     when (outcome) {
                                         is PackUiOutcome.Done -> {
                                             packReport = outcome.report
+                                            onActivityRecorded(ActivityKind.Package, outcome.report)
                                             onWorkspaceMutated()
                                         }
                                         is PackUiOutcome.Rejected -> {

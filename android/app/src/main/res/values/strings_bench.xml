@@ -306,10 +306,33 @@
     <string name="template_summary_padding">Pad %1$d</string>
     <string name="template_summary_empty">No active components</string>
 
-    <!-- ============ Activity placeholder (S6) ============ -->
+    <!-- ============ Activity center (S6) ============ -->
     <string name="activity_title">Activity</string>
     <string name="activity_back_cd" tools:ignore="UnusedResources">Back</string>
     <string name="activity_placeholder_title">Activity history arrives in S6</string>
     <string name="activity_placeholder_body">Run history, undo entries, and retry for failed items will live here.</string>
+    <string name="activity_filter_all">All</string>
+    <string name="activity_filter_undoable">Undoable</string>
+    <string name="activity_filter_failed">Failed</string>
+    <string name="activity_empty_title">No activity yet</string>
+    <string name="activity_empty_body">Rename, pack, and metadata runs will appear here with reports, undo, and retry.</string>
+    <string name="activity_filter_empty_title">No matching runs</string>
+    <string name="activity_filter_empty_body">Switch to All to see every recorded run.</string>
+    <string name="activity_kind_rename">Rename</string>
+    <string name="activity_kind_package">Pack</string>
+    <string name="activity_kind_update_meta">Update metadata</string>
+    <string name="activity_counts_ok_skip" tools:ignore="PluralsCandidate">%1$d succeeded · %2$d skipped</string>
+    <string name="activity_counts_ok_fail" tools:ignore="PluralsCandidate">%1$d succeeded · %2$d failed</string>
+    <string name="activity_action_view_report">Report</string>
+    <string name="activity_action_retry_short" tools:ignore="PluralsCandidate">Retry %1$d</string>
+    <string name="activity_retry_failed_btn" tools:ignore="PluralsCandidate">Retry %1$d failed</string>
+    <string name="activity_retry_failed_hint">Retries only failed items without touching succeeded ones, creating a new activity entry.</string>
+    <string name="activity_retried_tag">Retry</string>
+    <string name="activity_undone_badge" tools:ignore="PluralsCandidate">Undone %1$d</string>
+    <string name="activity_retrying">Retrying failed items…</string>
+    <string name="activity_snackbar_done" tools:ignore="PluralsCandidate">%1$s done: %2$d succeeded · %3$d failed</string>
+    <string name="activity_snackbar_view">View report</string>
+    <string name="activity_snackbar_undo">Undo</string>
+    <string name="activity_retry_unavailable">Retry targets are unavailable in the current workspace; re-run from the shelf.</string>
 
 </resources>

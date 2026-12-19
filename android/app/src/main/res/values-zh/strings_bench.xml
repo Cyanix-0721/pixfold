@@ -279,10 +279,33 @@
     <string name="template_summary_padding">补零 %1$d 位</string>
     <string name="template_summary_empty">未启用组件</string>
 
-    <!-- ============ 活动中心占位页（S6） ============ -->
+    <!-- ============ 活动中心（S6） ============ -->
     <string name="activity_title">活动</string>
     <string name="activity_back_cd">返回</string>
     <string name="activity_placeholder_title">活动记录将在 S6 接入</string>
     <string name="activity_placeholder_body">执行历史、可撤销记录与失败项重试会统一收纳在此处。</string>
+    <string name="activity_filter_all">全部</string>
+    <string name="activity_filter_undoable">可撤销</string>
+    <string name="activity_filter_failed">有失败</string>
+    <string name="activity_empty_title">还没有活动记录</string>
+    <string name="activity_empty_body">重命名、打包或更新元数据后，执行历史、撤销入口与失败重试都会留在这里。</string>
+    <string name="activity_filter_empty_title">当前筛选下没有记录</string>
+    <string name="activity_filter_empty_body">切换到「全部」可查看所有历史活动。</string>
+    <string name="activity_kind_rename">重命名</string>
+    <string name="activity_kind_package">打包</string>
+    <string name="activity_kind_update_meta">更新元数据</string>
+    <string name="activity_counts_ok_skip">成功 %1$d · 跳过 %2$d</string>
+    <string name="activity_counts_ok_fail">成功 %1$d · 失败 %2$d</string>
+    <string name="activity_action_view_report">看报告</string>
+    <string name="activity_action_retry_short">重试 %1$d 项</string>
+    <string name="activity_retry_failed_btn">重试 %1$d 个失败项</string>
+    <string name="activity_retry_failed_hint">仅重新执行失败项，已成功项保持不变，结果会记为一条新活动。</string>
+    <string name="activity_retried_tag">失败重试</string>
+    <string name="activity_undone_badge">已撤销 %1$d 项</string>
+    <string name="activity_retrying">正在重试失败项…</string>
+    <string name="activity_snackbar_done">%1$s完成：成功 %2$d · 失败 %3$d</string>
+    <string name="activity_snackbar_view">查看报告</string>
+    <string name="activity_snackbar_undo">撤销</string>
+    <string name="activity_retry_unavailable">当前无法定位可重试目标，请返回书架重新执行。</string>
 
 </resources>

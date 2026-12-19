@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
 import com.cyanix.pixfold.domain.bench.NamingTemplate
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
@@ -178,6 +179,7 @@ fun BatchRenameScreen(
     undoActions: UndoActions? = null,
     onOpenInFileManager: (() -> Boolean)? = null,
     onWorkspaceMutated: () -> Unit = {},
+    onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     initialTemplateSheetOpen: Boolean = false,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
@@ -423,10 +425,13 @@ fun BatchRenameScreen(
                                     }
                                     report = finished
                                     progress = null
+                                    onActivityRecorded(ActivityKind.Rename, finished)
                                     onWorkspaceMutated()
                                 }
                             } else {
-                                report = executeRenamePlan(plan.ops)
+                                val finished = executeRenamePlan(plan.ops)
+                                report = finished
+                                onActivityRecorded(ActivityKind.Rename, finished)
                             }
                         }
                     },

@@ -68,6 +68,7 @@ import com.cyanix.pixfold.ui.components.BottomUpSheet
 import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import com.cyanix.pixfold.ui.organize.SortRuleEditor
 import com.cyanix.pixfold.domain.bench.CbzDeliverySummary
+import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
@@ -211,6 +212,7 @@ fun CollectionWorkbenchScreen(
     onResetCollection: () -> Unit = {},
     onOpenInFileManager: (() -> Boolean)? = null,
     onWorkspaceMutated: () -> Unit = {},
+    onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     namingTemplateStore: NamingTemplateStore? = null,
     /** 仅用于单测/预览直达文件夹整理终态。 */
     initialRenameReport: ExecutionReport? = null,
@@ -998,10 +1000,13 @@ fun CollectionWorkbenchScreen(
                                                                     }
                                                                     renameReport = finished
                                                                     renameProgress = null
+                                                                    onActivityRecorded(ActivityKind.Rename, finished)
                                                                     onWorkspaceMutated()
                                                                 }
                                                             } else {
-                                                                renameReport = executeRenamePlan(plan.ops)
+                                                                val finished = executeRenamePlan(plan.ops)
+                                                                renameReport = finished
+                                                                onActivityRecorded(ActivityKind.Rename, finished)
                                                             }
                                                         }
                                                     },
@@ -1084,7 +1089,9 @@ fun CollectionWorkbenchScreen(
                                                         )
                                                         val executor = packExecutor
                                                         if (executor == null) {
-                                                            packReport = executePackagePlans(plans)
+                                                            val finished = executePackagePlans(plans)
+                                                            packReport = finished
+                                                            onActivityRecorded(ActivityKind.Package, finished)
                                                         } else {
                                                             val token = CancellationToken()
                                                             packCancelToken = token
@@ -1109,6 +1116,7 @@ fun CollectionWorkbenchScreen(
                                                                 when (outcome) {
                                                                     is PackUiOutcome.Done -> {
                                                                         packReport = outcome.report
+                                                                        onActivityRecorded(ActivityKind.Package, outcome.report)
                                                                         onWorkspaceMutated()
                                                                     }
                                                                     is PackUiOutcome.Rejected -> {
