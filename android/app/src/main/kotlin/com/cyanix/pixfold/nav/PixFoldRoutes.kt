@@ -44,6 +44,10 @@ data object ActivityRoute : NavKey
 @Serializable
 data class CollectionWorkbenchRoute(val collectionId: String) : NavKey
 
+/** 批量打包(S4):从书架多选进入，复用 PackPreviewPage 打包所选图集。 */
+@Serializable
+data class BatchPackRoute(val collectionIds: List<String>) : NavKey
+
 /** 工作流 A:图片整理与命名。 */
 @Serializable
 data object OrganizeRoute : NavKey

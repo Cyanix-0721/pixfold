@@ -63,6 +63,7 @@ import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
 import com.cyanix.pixfold.nav.ActivityRoute
+import com.cyanix.pixfold.nav.BatchPackRoute
 import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
 import com.cyanix.pixfold.nav.DestinationSurface
 import com.cyanix.pixfold.nav.HomeRoute
@@ -80,6 +81,7 @@ import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
 import com.cyanix.pixfold.ui.bench.ActivityPlaceholderScreen
+import com.cyanix.pixfold.ui.bench.BatchPackScreen
 import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
 import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
@@ -589,6 +591,7 @@ fun PixFoldApp(
                         OrganizeRoute::class in involvedKeys ||
                             LibraryRoute::class in involvedKeys ||
                             CollectionWorkbenchRoute::class in involvedKeys ||
+                            BatchPackRoute::class in involvedKeys ||
                             ActivityRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
                     }
@@ -687,10 +690,88 @@ fun PixFoldApp(
                                     pendingWorkbenchTab = WorkbenchTab.Delivery
                                     backStack.add(CollectionWorkbenchRoute(id))
                                 },
+                                onBatchVolumesUpdated = { updatedList ->
+                                    val updatedById = updatedList.associateBy { it.id }
+                                    volumeLoader.applyUserEdit(
+                                        libraryVolumes.map { updatedById[it.id] ?: it },
+                                    )
+                                },
+                                onOpenBatchPack = { ids ->
+                                    backStack.add(BatchPackRoute(ids))
+                                },
+                                metaUpdater = resolvedMetaUpdater,
+                                onWorkspaceMutated = { workspaceController.refresh() },
                                 onOpenActivity = { backStack.add(ActivityRoute) },
                                 onOpenSettings = { backStack.add(SettingsRoute) },
                             )
                         }
+                    }
+                }
+
+                composable<BatchPackRoute> { route ->
+                    LaunchedEffect(
+                        readyWorkspaceHandle,
+                        baseVolumes,
+                        outputExistsProbe,
+                        existingComicInfoProbe,
+                    ) {
+                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                        val uri = handle.treeUri.toUri()
+                        val rootName = handle.displayName
+                        volumeLoader.requestProbe(
+                            workspaceKey = handle.treeUri,
+                            rootPath = libraryRootPath,
+                            baseVolumes = baseVolumes,
+                        ) { vols ->
+                            val session by lazy {
+                                SafVolumeProbeSession(
+                                    context = context,
+                                    treeUri = uri,
+                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
+                                )
+                            }
+                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
+                                session.probe(vols)
+                            } else {
+                                val exists = outputExistsProbe ?: session
+                                val info = existingComicInfoProbe ?: session
+                                applyExistingComicInfo(
+                                    volumes = markOutputExists(vols, exists),
+                                    probe = info,
+                                )
+                            }
+                        }
+                    }
+                    DisposableEffect(volumeLoader) {
+                        onDispose { volumeLoader.cancelProbe() }
+                    }
+                    val targetVolumes = remember(libraryVolumes, route.collectionIds) {
+                        val byId = libraryVolumes.associateBy { it.id }
+                        route.collectionIds.mapNotNull { byId[it]?.copy(included = true) }
+                    }
+                    val batchPackExecutor = remember(packTreeUri, workspaceHandle?.displayName) {
+                        packTreeUri?.let { uri ->
+                            SafPackExecutor(
+                                context = context,
+                                treeUri = uri,
+                                rootDisplayName = workspaceHandle.displayName,
+                            )
+                        }
+                    }
+                    DestinationSurface {
+                        BatchPackScreen(
+                            volumes = targetVolumes,
+                            rootPath = libraryRootPath,
+                            packExecutor = batchPackExecutor,
+                            onVolumesChange = { edited ->
+                                val byId = edited.associateBy { it.id }
+                                volumeLoader.applyUserEdit(
+                                    libraryVolumes.map { byId[it.id] ?: it },
+                                )
+                            },
+                            onWorkspaceMutated = { workspaceController.refresh() },
+                            onBack = { backStack.popOne() },
+                        )
                     }
                 }
 

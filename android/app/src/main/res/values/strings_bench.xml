@@ -132,6 +132,72 @@
     <string name="shelf_menu_pack">Pack as CBZ</string>
     <string name="shelf_menu_repack">Repack CBZ</string>
     <string name="shelf_menu_move_to_triage">Send back to review</string>
+    <string name="shelf_select_series">Select series</string>
+    <string name="shelf_deselect_series">Clear series</string>
+    <plurals name="shelf_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="shelf_selected_cbz_count">
+        <item quantity="one">incl. %1$d CBZ</item>
+        <item quantity="other">incl. %1$d CBZ</item>
+    </plurals>
+    <string name="shelf_selection_clear_cd">Exit selection</string>
+    <string name="shelf_select_all">Select all</string>
+    <string name="shelf_deselect_all">Clear all</string>
+    <string name="shelf_card_menu_cd">Actions for %1$s</string>
+    <string name="shelf_card_selected_cd">%1$s selected</string>
+    <string name="shelf_batch_more_cd">More batch actions</string>
+    <string name="shelf_batch_move_to_triage">Send back to review</string>
+    <string name="shelf_batch_edit">Batch edit</string>
+    <string name="shelf_batch_pack">Batch pack</string>
+    <string name="shelf_batch_update_meta">Update metadata</string>
+    <string name="batch_meta_title">Batch edit</string>
+    <string name="batch_meta_scope_summary" tools:ignore="PluralsCandidate">Will update %1$d vols · %2$d custom overrides preserved</string>
+    <plurals name="batch_meta_scope_all">
+        <item quantity="one">Will update %1$d vol · no overrides skipped</item>
+        <item quantity="other">Will update %1$d vols · no overrides skipped</item>
+    </plurals>
+    <string name="batch_meta_scope_empty">Enter at least one field to update</string>
+    <string name="batch_meta_keep_unchanged">Keep unchanged</string>
+    <string name="batch_meta_force_override">Override custom exceptions</string>
+    <plurals name="batch_meta_review_action">
+        <item quantity="one">Preview changes (%1$d)</item>
+        <item quantity="other">Preview changes (%1$d)</item>
+    </plurals>
+    <string name="batch_meta_revision_title">Change preview</string>
+    <string name="batch_meta_revision_summary" tools:ignore="PluralsCandidate">%1$d vols · %2$d changes · %3$d conflicts</string>
+    <plurals name="batch_meta_revision_skipped">
+        <item quantity="one">%1$d custom value kept</item>
+        <item quantity="other">%1$d custom values kept</item>
+    </plurals>
+    <string name="batch_meta_revision_back">Back to edit</string>
+    <string name="batch_meta_revision_apply">Apply changes</string>
+    <string name="batch_meta_revision_skipped_tag">Custom kept</string>
+    <plurals name="batch_meta_applied_notice">
+        <item quantity="one">Applied batch edit to %1$d vol</item>
+        <item quantity="other">Applied batch edit to %1$d vols</item>
+    </plurals>
+    <string name="batch_cbz_update_title">Batch update metadata</string>
+    <string name="batch_cbz_update_summary" tools:ignore="PluralsCandidate">%1$d CBZ · %2$d field changes</string>
+    <string name="batch_cbz_update_warning">Rewrites ComicInfo.xml in place without touching image pages. This action cannot be undone.</string>
+    <string name="batch_cbz_update_missing_info">Will write missing ComicInfo.xml</string>
+    <string name="batch_cbz_update_no_field_diff">Will rewrite ComicInfo.xml with current values</string>
+    <plurals name="batch_cbz_update_confirm">
+        <item quantity="one">Update %1$d CBZ</item>
+        <item quantity="other">Update %1$d CBZ</item>
+    </plurals>
+    <string name="batch_cbz_update_progress">Updating %1$d / %2$d: %3$s</string>
+    <string name="batch_cbz_update_result_summary" tools:ignore="PluralsCandidate">Done: %1$d updated · %2$d failed</string>
+    <plurals name="batch_cbz_update_retry_failed">
+        <item quantity="one">Retry failed (%1$d)</item>
+        <item quantity="other">Retry failed (%1$d)</item>
+    </plurals>
+    <string name="batch_cbz_update_unavailable">No writable workspace available</string>
+    <plurals name="batch_pack_title">
+        <item quantity="one">Batch pack (%1$d)</item>
+        <item quantity="other">Batch pack (%1$d)</item>
+    </plurals>
 
     <!-- ============ Collection workbench ============ -->
     <string name="workbench_tab_pages">Pages</string>

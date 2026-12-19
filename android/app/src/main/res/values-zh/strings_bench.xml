@@ -117,6 +117,63 @@
     <string name="shelf_menu_pack">打包成 CBZ</string>
     <string name="shelf_menu_repack">重新打包</string>
     <string name="shelf_menu_move_to_triage">退回待整理</string>
+    <string name="shelf_select_series">全选本系列</string>
+    <string name="shelf_deselect_series">取消本系列</string>
+    <plurals name="shelf_selected_count">
+        <item quantity="other">已选 %1$d 项</item>
+    </plurals>
+    <plurals name="shelf_selected_cbz_count">
+        <item quantity="other">含 %1$d 本 CBZ</item>
+    </plurals>
+    <string name="shelf_selection_clear_cd">退出多选</string>
+    <string name="shelf_select_all">全选</string>
+    <string name="shelf_deselect_all">全不选</string>
+    <string name="shelf_card_menu_cd">%1$s 的快捷操作</string>
+    <string name="shelf_card_selected_cd">已选中 %1$s</string>
+    <string name="shelf_batch_more_cd">更多批量操作</string>
+    <string name="shelf_batch_move_to_triage">退回待整理</string>
+    <string name="shelf_batch_edit">批量设置</string>
+    <string name="shelf_batch_pack">批量打包</string>
+    <string name="shelf_batch_update_meta">更新元数据</string>
+    <string name="batch_meta_title">批量设置</string>
+    <string name="batch_meta_scope_summary">将改 %1$d 本 · %2$d 本有单独设置（会保留）</string>
+    <plurals name="batch_meta_scope_all">
+        <item quantity="other">将改 %1$d 本 · 无逐项例外冲突</item>
+    </plurals>
+    <string name="batch_meta_scope_empty">请至少填写一项要批量修改的字段</string>
+    <string name="batch_meta_keep_unchanged">保持不变</string>
+    <string name="batch_meta_force_override">强制覆盖逐项例外</string>
+    <plurals name="batch_meta_review_action">
+        <item quantity="other">预览变更 (%1$d 项)</item>
+    </plurals>
+    <string name="batch_meta_revision_title">变更预览</string>
+    <string name="batch_meta_revision_summary">%1$d 本 · %2$d 项变更 · %3$d 冲突</string>
+    <plurals name="batch_meta_revision_skipped">
+        <item quantity="other">保留 %1$d 项单独设置</item>
+    </plurals>
+    <string name="batch_meta_revision_back">返回修改</string>
+    <string name="batch_meta_revision_apply">应用修改</string>
+    <string name="batch_meta_revision_skipped_tag">已保留单独设置</string>
+    <plurals name="batch_meta_applied_notice">
+        <item quantity="other">已应用批量设置到 %1$d 本</item>
+    </plurals>
+    <string name="batch_cbz_update_title">批量更新元数据</string>
+    <string name="batch_cbz_update_summary">%1$d 本 CBZ · %2$d 项字段变更</string>
+    <string name="batch_cbz_update_warning">就地重写所选 CBZ 的 ComicInfo.xml，图片页原样保留不重编号；该操作无法撤销。</string>
+    <string name="batch_cbz_update_missing_info">将补写缺失的 ComicInfo.xml</string>
+    <string name="batch_cbz_update_no_field_diff">将按当前元数据重写 ComicInfo.xml</string>
+    <plurals name="batch_cbz_update_confirm">
+        <item quantity="other">确认更新 (%1$d 本)</item>
+    </plurals>
+    <string name="batch_cbz_update_progress">正在更新第 %1$d / %2$d 本：%3$s</string>
+    <string name="batch_cbz_update_result_summary">完成：成功 %1$d 本 · 失败 %2$d 本</string>
+    <plurals name="batch_cbz_update_retry_failed">
+        <item quantity="other">重试失败项 (%1$d)</item>
+    </plurals>
+    <string name="batch_cbz_update_unavailable">当前无可用工作区写入通道</string>
+    <plurals name="batch_pack_title">
+        <item quantity="other">批量打包 (%1$d 本)</item>
+    </plurals>
 
     <!-- ============ 图集工作台 ============ -->
     <string name="workbench_tab_pages">页面</string>
