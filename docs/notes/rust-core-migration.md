@@ -228,4 +228,4 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   66/66 任务实际执行；app 1263 项、domain 1019 项全过。变异验证：Rust 短路中央目录元数据校验后
   `central_directory_metadata_must_match_the_local_header` 变红；Kotlin 短路同一校验后
   `CbzCodecContractTest` 的对应契约测试变红；Rust/Kotlin 路径规则短路后各自的路径矩阵测试也变红，
-  均已还原。2026-12-19 复跑四道闸门 `android/gate.sh`（`5c9b725`）：`gate-last.rc=0`、`BUILD SUCCESSFUL in 2m 23s`、app 1263 / domain 1019 全过；S4 真机 17/17 已收口。
+  均已还原。2026-12-19 复跑四道闸门 `android/gate.sh`（`5c9b725`）：`gate-last.rc=0`、`BUILD SUCCESSFUL in 2m 23s`、app 1263 / domain 1019 全过；S4 真机 17/17 已收口。离线 `:app:assembleRelease` R8 核对通过：`gate-last.rc=0`、`BUILD SUCCESSFUL in 1m 42s`、`app-release-unsigned.apk` `5,289,845` B（含 `lib/arm64-v8a/libpixfold_core.so` `559,184` B、`lib/x86_64/libpixfold_core.so` `620,096` B），`seeds.txt`/`mapping.txt` 确认 `PixFoldNative`、4 个回调接口与 lambda 方法（`openFor`/`onPageWritten`/`onEntryWritten`/`shouldStop`）、`SpillStore`/`SpillSlot`/`FileSpillStore`/`FileSpillSlot`、`NotAZipException`/`CancelledSignal` 均未混淆，无 missing rules 或警告。已合回 `dev`（`d9dadf9`）。
