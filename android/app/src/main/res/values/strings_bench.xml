@@ -334,6 +334,7 @@
     <string name="activity_snackbar_view">View report</string>
     <string name="activity_snackbar_undo">Undo</string>
     <string name="activity_retry_unavailable">Retry targets are unavailable in the current workspace; re-run from the shelf.</string>
+    <string name="activity_report_title_update_meta">Metadata update report</string>
 
     <!-- ============ Book editing: add / replace / delete pages (S7) ============ -->
     <string name="book_edit_enter">Edit pages</string>

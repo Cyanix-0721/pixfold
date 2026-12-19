@@ -188,7 +188,8 @@ class S6ActivityCenterTest {
         }
         rule.waitForIdle()
 
-        // UpdateMetadata 不可撤销
+        // UpdateMetadata 不可撤销且显示精准报告标题
+        rule.onNodeWithText(TestText.of(R.string.activity_report_title_update_meta)).assertIsDisplayed()
         rule.onNodeWithTag(TAG_REPORT_UNDO).assertIsNotEnabled()
 
         rule.onNodeWithTag(TAG_ACTIVITY_RETRY_FAILED).assertIsDisplayed().performClick()

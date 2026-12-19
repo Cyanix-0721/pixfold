@@ -52,7 +52,6 @@ import com.cyanix.pixfold.domain.plan.UndoScope
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.ui.components.PixFoldSectionCard
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
-import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -147,6 +146,11 @@ fun ActivityCenterScreen(
                         undoMessage = undoMessageById[selectedRecord.id],
                         undoing = undoing,
                         undoEnabled = selectedRecord.canUndo,
+                        titleOverride = if (selectedRecord.kind == ActivityKind.UpdateMetadata) {
+                            stringResource(R.string.activity_report_title_update_meta)
+                        } else {
+                            null
+                        },
                         contentInsets = WindowInsets(0),
                         topHeaderContent = if (selectedRecord.canRetryFailed || selectedRecord.isUndone || retryUnavailable) {
                             {
@@ -484,10 +488,12 @@ private fun ActivityRecordRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (record.retriedFromId != null) {
-                        PixFoldStatusPill(
+                        Text(
                             text = stringResource(R.string.activity_retried_tag),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (record.workspaceName.isNotBlank()) {
@@ -516,10 +522,12 @@ private fun ActivityRecordRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (record.isUndone) {
-                        PixFoldStatusPill(
+                        Text(
                             text = stringResource(R.string.activity_undone_badge, record.undoneCount),
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            style = MaterialTheme.typography.labelSmall.withTnum(),
+                            color = MaterialTheme.colorScheme.tertiary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

@@ -371,16 +371,15 @@ class BookplateTokensTest {
 
     @Test
     fun bookplateSources_avoid_hardcoded_roundedCornerShape() {
-        listOf(
-            "src/main/kotlin/com/cyanix/pixfold/ui/bench/BookplateTokens.kt",
-            "src/main/kotlin/com/cyanix/pixfold/ui/bench/ActivityPlaceholderScreen.kt",
-        ).forEach { relativePath ->
-            val file = appFile(relativePath)
-            assertTrue(file.exists(), "源码不存在: ${file.path}")
+        val benchDir = appFile("src/main/kotlin/com/cyanix/pixfold/ui/bench")
+        assertTrue(benchDir.isDirectory, "目录不存在: ${benchDir.path}")
+        val files = benchDir.listFiles { f -> f.isFile && f.extension == "kt" }?.sortedBy { it.name }.orEmpty()
+        assertTrue(files.size >= 10, "ui/bench 文件数量异常: ${files.size}")
+        files.forEach { file ->
             val content = file.readText()
             assertFalse(
                 content.contains("RoundedCornerShape("),
-                "$relativePath 不应硬编码 RoundedCornerShape(...)",
+                "${file.name} 不应硬编码 RoundedCornerShape(...)",
             )
         }
     }

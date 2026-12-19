@@ -101,7 +101,6 @@ import com.cyanix.pixfold.ui.library.PackUiPreflight
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.textOf
-import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -715,7 +714,6 @@ fun BatchCbzUpdatePanel(
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
-                                border = pixFoldSurfaceBorder(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(

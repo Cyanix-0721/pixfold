@@ -156,7 +156,6 @@ import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.text.warnIcon
-import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1669,7 +1668,6 @@ private fun CbzDeliverySummaryCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.errorContainer,
-                    border = pixFoldSurfaceBorder(),
                 ) {
                     WarnLine(
                         icon = warnIcon(R.string.pack_excluded_warning) ?: R.drawable.ic_warning_triangle,
@@ -1687,7 +1685,6 @@ private fun CbzDeliverySummaryCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.tertiaryContainer,
-                    border = pixFoldSurfaceBorder(),
                 ) {
                     Row(
                         modifier = Modifier

@@ -136,6 +136,8 @@ fun ExecutionReportPage(
     undoing: Boolean = false,
     /** 允许调用方在业务上禁用撤销（如活动记录已撤销或元数据就地更新不可逆）。 */
     undoEnabled: Boolean = report.canUndo,
+    /** 允许调用方覆盖报告主标题（如「更新元数据报告」）。 */
+    titleOverride: String? = null,
     /** 可选的随列表滚动收起的顶部内容；非 null 时汇总卡与筛选条并入滚动流（筛选条吸顶）。 */
     topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
@@ -164,7 +166,7 @@ fun ExecutionReportPage(
             .testTag(TAG_REPORT_PAGE),
     ) {
         if (topHeaderContent == null) {
-            ReportSummaryCard(report = report)
+            ReportSummaryCard(report = report, titleOverride = titleOverride)
 
             // 筛选条常驻(与计划页同一形态):报告 56 行,滚到一半想改筛选不该被迫滚回顶部。
             if (report.entries.isNotEmpty()) {
@@ -192,7 +194,7 @@ fun ExecutionReportPage(
                     topHeaderContent()
                 }
                 item(key = "report-summary") {
-                    ReportSummaryCard(report = report)
+                    ReportSummaryCard(report = report, titleOverride = titleOverride)
                 }
                 if (report.entries.isNotEmpty()) {
                     stickyHeader(key = "report-filter") {
@@ -307,7 +309,10 @@ fun ExecutionReportPage(
 }
 
 @Composable
-private fun ReportSummaryCard(report: ExecutionReport) {
+private fun ReportSummaryCard(
+    report: ExecutionReport,
+    titleOverride: String? = null,
+) {
     PixFoldSectionCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -319,7 +324,7 @@ private fun ReportSummaryCard(report: ExecutionReport) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = textOf(report.kind.titleKey),
+                text = titleOverride ?: textOf(report.kind.titleKey),
                 style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )

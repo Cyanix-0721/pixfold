@@ -307,6 +307,7 @@
     <string name="activity_snackbar_view">查看报告</string>
     <string name="activity_snackbar_undo">撤销</string>
     <string name="activity_retry_unavailable">当前无法定位可重试目标，请返回书架重新执行。</string>
+    <string name="activity_report_title_update_meta">更新元数据报告</string>
 
     <!-- ============ 改书：页面替换 / 添加 / 删除（S7） ============ -->
     <string name="book_edit_enter">改书 / 增删替换页</string>
