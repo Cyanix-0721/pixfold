@@ -2,6 +2,7 @@ package com.cyanix.pixfold.domain.pack
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -224,6 +225,75 @@ class CbzWriterTest {
         // 以 / 结尾的名字会被阅读器当成目录项 —— 漫画库里不该出现这种条目。
         val ex = assertFailsWith<IllegalArgumentException> { CbzEntry("pages/", ByteArray(1)) }
         assertTrue("目录项" in ex.message.orEmpty(), "报错应点明目录项，实际 ${ex.message}")
+    }
+
+    @Test
+    fun `a page name over the 16 bit length limit is rejected before writing`() {
+        val out = ByteArrayOutputStream()
+        val ex = assertFailsWith<IllegalArgumentException> {
+            CbzWriter.write(
+                xml,
+                listOf(CbzEntry("a".repeat(65536), ByteArray(0))),
+                out,
+                time,
+            )
+        }
+        assertTrue("条目名" in ex.message.orEmpty(), "报错应点明条目名，实际 ${ex.message}")
+        assertTrue("65535" in ex.message.orEmpty(), "报错应点明长度上限，实际 ${ex.message}")
+        assertEquals(0, out.size(), "校验失败时不得先写 ComicInfo")
+    }
+
+    @Test
+    fun `duplicate page names and comic info collisions are rejected before writing`() {
+        val large = "x".repeat(70_000)
+        val cases = listOf(
+            Triple(xml, listOf(entry("001.jpg", large), entry("001.jpg", "B")), "001.jpg"),
+            Triple(
+                xml + large,
+                listOf(entry(CbzWriter.COMIC_INFO_ENTRY, "A")),
+                CbzWriter.COMIC_INFO_ENTRY,
+            ),
+        )
+        for ((comicInfo, pages, duplicate) in cases) {
+            val out = ByteArrayOutputStream()
+            val ex = assertFailsWith<ZipException> {
+                CbzWriter.write(comicInfo, pages, out, time)
+            }
+            assertTrue(
+                "duplicate entry: $duplicate" in ex.message.orEmpty(),
+                "重名报错应点明条目，实际 ${ex.message}",
+            )
+            assertEquals(0, out.size(), "重名 $duplicate 必须在写第一字节前拒绝")
+        }
+    }
+
+    @Test
+    fun `unsafe page paths are rejected before writing`() {
+        for (name in listOf(
+            "/absolute.jpg",
+            "../escape.jpg",
+            "pages/../../escape.jpg",
+            "..\\escape.jpg",
+            "C:\\escape.jpg",
+            "C:escape.jpg",
+            "pages\\..\\escape.jpg",
+            "a/./b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            "a/.",
+            "a\\",
+            "\\\\server\\share\\escape.jpg",
+        )) {
+            val out = ByteArrayOutputStream()
+            val ex = assertFailsWith<ZipException> {
+                CbzWriter.write(xml, listOf(entry("001.jpg", "A"), entry(name, "B")), out, time)
+            }
+            assertTrue(
+                "Invalid zip entry path" in ex.message.orEmpty(),
+                "不安全路径报错应点明原因，实际 ${ex.message}",
+            )
+            assertEquals(0, out.size(), "不安全路径 $name 不得先写任何字节")
+        }
     }
 
     @Test

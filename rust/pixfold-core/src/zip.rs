@@ -36,6 +36,7 @@
 
 use crate::crc32::crc32;
 use crate::error::{CoreError, Result};
+use std::collections::HashSet;
 use std::io::Write;
 
 /// 本地文件头签名。
@@ -50,6 +51,17 @@ const SIG_ZIP64_EOCD: u32 = 0x0606_4b50;
 const SIG_ZIP64_LOCATOR: u32 = 0x0706_4b50;
 /// Zip64 扩展字段的 id（`0x0001`）。
 const ZIP64_EXTRA_ID: u16 = 0x0001;
+/// 扩展时间字段的 id（Info-ZIP EXTT / NTFS）。
+const EXTID_EXTT: u16 = 0x5455;
+const EXTID_NTFS: u16 = 0x000A;
+/// NTFS extra 的固定布局：attr tag 1 + 24 字节（mtime/atime/ctime）。
+const NTFS_ATTR_TAG_TIMES: u16 = 0x0001;
+const NTFS_ATTR_SIZE: u16 = 24;
+/// JDK 的 `WINDOWS_TIME_NOT_AVAILABLE` 与 epoch 换算常量。
+const WINDOWS_TIME_NOT_AVAILABLE: i64 = i64::MIN;
+const WINDOWS_EPOCH_IN_MICROSECONDS: i64 = -11_644_473_600_000_000;
+/// 32 位 Unix 时间上限，超过时 JDK 写 NTFS 时间而不是 EXTT。
+const UPPER_UNIXTIME_BOUND: i64 = i32::MAX as i64;
 
 /// ZIP32 的字段上限。
 const MAX32: u32 = 0xFFFF_FFFF;
@@ -67,14 +79,25 @@ fn zip64_local_extra(size: u64) -> Vec<u8> {
     e
 }
 
-/// 造 Zip64 扩展字段（中央目录用：uncompressed + compressed + offset 三个 u64）。
+/// 造 Zip64 扩展字段（中央目录用）。
+///
+/// APPNOTE 4.5.3 要求只按固定顺序写「对应 32 位字段为哨兵」的值：
+/// uncompressed、compressed，然后是 local header offset。只有 offset 溢出时不能
+/// 顺手塞入两个 size，否则标准读取器会把它当作 offset。
 fn zip64_central_extra(size: u64, offset: u64) -> Vec<u8> {
-    let mut e = Vec::with_capacity(4 + 24);
+    let size64 = size >= u64::from(MAX32);
+    let off64 = offset >= u64::from(MAX32);
+    let payload_len = (if size64 { 16 } else { 0 }) + (if off64 { 8 } else { 0 });
+    let mut e = Vec::with_capacity(4 + payload_len);
     e.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
-    e.extend_from_slice(&24u16.to_le_bytes());
-    e.extend_from_slice(&size.to_le_bytes());
-    e.extend_from_slice(&size.to_le_bytes());
-    e.extend_from_slice(&offset.to_le_bytes());
+    e.extend_from_slice(&(payload_len as u16).to_le_bytes());
+    if size64 {
+        e.extend_from_slice(&size.to_le_bytes());
+        e.extend_from_slice(&size.to_le_bytes());
+    }
+    if off64 {
+        e.extend_from_slice(&offset.to_le_bytes());
+    }
     e
 }
 
@@ -132,22 +155,63 @@ pub struct EntryTime {
 }
 
 impl EntryTime {
+    fn local_seconds(self) -> i64 {
+        self.millis.div_euclid(1000) + i64::from(self.utc_offset_seconds)
+    }
+
     /// 换算成 DOS 的 `(date << 16) | time`。
     ///
     /// 规则与 `java.util.zip.ZipEntry.setTime` 一致：
     ///
     /// - 秒按 2 秒粒度向下取整（DOS 时间只有 5 位秒）；
-    /// - 年份范围 1980..=2107（DOS 日期 7 位年，从 1980 起）；越界时钳到边界
-    ///   —— JDK 对早于 1980 的时间会钳到 1980-01-01 00:00:00。
+    /// - 早于 1980 时钳到 1980-01-01 00:00:00；
+    /// - 2108 起按 DOS 7 位年份自然截断（与 JDK 写出的值逐位一致，不钳到 2107）。
     pub fn dos_datetime(self) -> u32 {
-        let local_seconds = self.millis.div_euclid(1000) + i64::from(self.utc_offset_seconds);
-        let (year, month, day, hour, minute, second) = civil_from_unix_seconds(local_seconds);
+        let (year, month, day, hour, minute, second) =
+            civil_from_unix_seconds(self.local_seconds());
 
-        let year = year.clamp(1980, 2107);
-        let dos_time = ((hour as u32) << 11) | ((minute as u32) << 5) | ((second as u32) / 2);
-        let dos_date =
-            (((year - 1980) as u32) << 9) | ((month as u32) << 5) | (day as u32);
+        if year < 1980 {
+            return 0x0021_0000;
+        }
+        let dos_time = (hour << 11) | (minute << 5) | (second / 2);
+        let dos_date = (((year - 1980) as u32) << 9) | (month << 5) | day;
         (dos_date << 16) | dos_time
+    }
+
+    /// `ZipEntry.setTime` 在本地年份 1980–2099 之外保留 mtime，
+    /// `ZipOutputStream` 随之写 EXTT（<1980）或 NTFS（>=2100）扩展时间字段。
+    fn timestamp_extra(self) -> Vec<u8> {
+        let local_seconds = self.local_seconds();
+        let (year, ..) = civil_from_unix_seconds(local_seconds);
+        if (1980..=2099).contains(&year) {
+            return Vec::new();
+        }
+
+        let unix_seconds = self.millis.div_euclid(1000);
+        if unix_seconds > UPPER_UNIXTIME_BOUND {
+            let win_time = self
+                .millis
+                .wrapping_mul(1_000)
+                .wrapping_sub(WINDOWS_EPOCH_IN_MICROSECONDS)
+                .wrapping_mul(10);
+            let mut extra = Vec::with_capacity(36);
+            extra.extend_from_slice(&EXTID_NTFS.to_le_bytes());
+            extra.extend_from_slice(&32u16.to_le_bytes());
+            extra.extend_from_slice(&0u32.to_le_bytes());
+            extra.extend_from_slice(&NTFS_ATTR_TAG_TIMES.to_le_bytes());
+            extra.extend_from_slice(&NTFS_ATTR_SIZE.to_le_bytes());
+            extra.extend_from_slice(&win_time.to_le_bytes());
+            extra.extend_from_slice(&WINDOWS_TIME_NOT_AVAILABLE.to_le_bytes());
+            extra.extend_from_slice(&WINDOWS_TIME_NOT_AVAILABLE.to_le_bytes());
+            extra
+        } else {
+            let mut extra = Vec::with_capacity(9);
+            extra.extend_from_slice(&EXTID_EXTT.to_le_bytes());
+            extra.extend_from_slice(&5u16.to_le_bytes());
+            extra.push(0x01);
+            extra.extend_from_slice(&(unix_seconds as i32).to_le_bytes());
+            extra
+        }
     }
 }
 
@@ -185,6 +249,7 @@ struct CentralRecord {
     name: Vec<u8>,
     entry: StoredEntry,
     dos_datetime: u32,
+    timestamp_extra: Vec<u8>,
     offset: u64,
 }
 
@@ -197,8 +262,9 @@ pub struct ZipWriter<W: Write> {
     out: W,
     offset: u64,
     central: Vec<CentralRecord>,
+    names: HashSet<String>,
     open: Option<OpenEntry>,
-    finished: bool,
+    poisoned: bool,
 }
 
 /// 正在写的那个条目。
@@ -206,8 +272,65 @@ struct OpenEntry {
     name: Vec<u8>,
     entry: StoredEntry,
     dos_datetime: u32,
+    timestamp_extra: Vec<u8>,
     offset: u64,
     written: u64,
+    crc: crate::crc32::Crc32,
+}
+
+/// 校验条目名并返回其 UTF-8 字节长度（供 16 位长度字段使用）。
+pub(crate) fn validate_entry_name(name: &str) -> Result<u16> {
+    validate_entry_path(name)?;
+    if name.ends_with('/') {
+        return Err(CoreError::DirectoryEntryName(name.to_string()));
+    }
+    let bytes = name.len();
+    u16::try_from(bytes).map_err(|_| CoreError::EntryNameTooLong { bytes })
+}
+
+/// 校验条目路径：拒绝空名、绝对路径、盘符/冒号、`.`/`..` 分量与重复分隔符。
+///
+/// 正斜杠与反斜杠都按路径分隔符处理，避免 Windows 解压时把 `..\x`、`C:\x` 解释成
+/// 越界路径；单个末尾正斜杠仍允许，用于输入里的目录条目。转写器与写入器共用这一份
+/// 规则，避免写出的包被自己的转写器拒绝。
+pub(crate) fn validate_entry_path(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(CoreError::EmptyEntryName);
+    }
+    if is_unsafe_entry_path(name) {
+        return Err(CoreError::UnsafeEntryPath(name.to_string()));
+    }
+    Ok(())
+}
+
+fn is_unsafe_entry_path(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes[0] == b'/' || bytes[0] == b'\\' || bytes.contains(&b':') {
+        return true;
+    }
+    let mut segment_start = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte != b'/' && byte != b'\\' {
+            continue;
+        }
+        let segment = &bytes[segment_start..index];
+        if segment.is_empty() || segment == b"." || segment == b".." {
+            return true;
+        }
+        if index == bytes.len() - 1 {
+            if byte == b'\\' {
+                return true;
+            }
+            segment_start = bytes.len();
+            break;
+        }
+        segment_start = index + 1;
+    }
+    if segment_start == bytes.len() {
+        return false;
+    }
+    let segment = &bytes[segment_start..];
+    segment.is_empty() || segment == b"." || segment == b".."
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -219,8 +342,9 @@ impl<W: Write> ZipWriter<W> {
             out,
             offset: 0,
             central: Vec::new(),
+            names: HashSet::new(),
             open: None,
-            finished: false,
+            poisoned: false,
         }
     }
 
@@ -229,25 +353,31 @@ impl<W: Write> ZipWriter<W> {
         self.offset
     }
 
-    /// 开始一个条目：写出本地文件头。
+    /// 开始一个条目：写出本地文件头。重复的条目名会被拒绝（与 JDK `ZipOutputStream` 一致）。
     pub fn begin_entry(&mut self, name: &str, entry: StoredEntry, time: EntryTime) -> Result<()> {
+        self.ensure_usable()?;
         if self.open.is_some() {
-            return Err(CoreError::Io("上一个条目还没结束就开始了新条目".to_string()));
+            return Err(CoreError::Io(
+                "上一个条目还没结束就开始了新条目".to_string(),
+            ));
         }
-        if name.is_empty() {
-            return Err(CoreError::EmptyEntryName);
+        let name_len = validate_entry_name(name)?;
+        if !self.names.insert(name.to_string()) {
+            return Err(CoreError::DuplicateEntryName(name.to_string()));
         }
-        if name.ends_with('/') {
-            return Err(CoreError::DirectoryEntryName(name.to_string()));
-        }
-
         let name_bytes = name.as_bytes();
         let dos_datetime = time.dos_datetime();
+        let timestamp_extra = time.timestamp_extra();
         let offset = self.offset;
 
         // Zip64：size 超过 32 位字段上限时，32 位字段写 0xFFFFFFFF 并把真值放扩展字段。
         let zip64 = entry.size >= u64::from(MAX32);
-        let extra = if zip64 { zip64_local_extra(entry.size) } else { Vec::new() };
+        let mut extra = if zip64 {
+            zip64_local_extra(entry.size)
+        } else {
+            Vec::new()
+        };
+        extra.extend_from_slice(&timestamp_extra);
         let size32 = if zip64 { MAX32 } else { entry.size as u32 };
         let version = if zip64 { VERSION_ZIP64 } else { VERSION };
 
@@ -260,7 +390,7 @@ impl<W: Write> ZipWriter<W> {
         head.extend_from_slice(&entry.crc.to_le_bytes());
         head.extend_from_slice(&size32.to_le_bytes());
         head.extend_from_slice(&size32.to_le_bytes());
-        head.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        head.extend_from_slice(&name_len.to_le_bytes());
         head.extend_from_slice(&(extra.len() as u16).to_le_bytes());
         head.extend_from_slice(name_bytes);
         head.extend_from_slice(&extra);
@@ -270,29 +400,35 @@ impl<W: Write> ZipWriter<W> {
             name: name_bytes.to_vec(),
             entry,
             dos_datetime,
+            timestamp_extra,
             offset,
             written: 0,
+            crc: crate::crc32::Crc32::new(),
         });
         Ok(())
     }
 
     /// 写条目数据。
     pub fn write_data(&mut self, bytes: &[u8]) -> Result<()> {
+        self.ensure_usable()?;
         let open = self
             .open
             .as_mut()
             .ok_or_else(|| CoreError::Io("没有正在写的条目".to_string()))?;
         open.written += bytes.len() as u64;
+        open.crc.update(bytes);
         self.write_all(bytes)
     }
 
-    /// 结束条目：校验大小，登记到中央目录。
+    /// 结束条目：校验大小与 CRC，登记到中央目录。
     pub fn end_entry(&mut self) -> Result<()> {
+        self.ensure_usable()?;
         let open = self
             .open
             .take()
             .ok_or_else(|| CoreError::Io("没有正在写的条目".to_string()))?;
         if open.written != open.entry.size {
+            self.poisoned = true;
             return Err(CoreError::Io(format!(
                 "条目 {} 声明 {} 字节但实际写了 {} 字节",
                 String::from_utf8_lossy(&open.name),
@@ -300,10 +436,21 @@ impl<W: Write> ZipWriter<W> {
                 open.written
             )));
         }
+        let actual_crc = open.crc.finish();
+        if actual_crc != open.entry.crc {
+            self.poisoned = true;
+            return Err(CoreError::Io(format!(
+                "条目 {} 的 CRC 不匹配：声明 0x{:08x}，实际 0x{:08x}",
+                String::from_utf8_lossy(&open.name),
+                open.entry.crc,
+                actual_crc
+            )));
+        }
         self.central.push(CentralRecord {
             name: open.name,
             entry: open.entry,
             dos_datetime: open.dos_datetime,
+            timestamp_extra: open.timestamp_extra,
             offset: open.offset,
         });
         Ok(())
@@ -313,10 +460,10 @@ impl<W: Write> ZipWriter<W> {
     ///
     /// 与 JDK 的 `finish() + flush()` 对应：写出结构、刷空缓冲，**不**关闭调用方的流。
     pub fn finish(mut self) -> Result<W> {
+        self.ensure_usable()?;
         if self.open.is_some() {
             return Err(CoreError::Io("还有条目没结束就调用了 finish".to_string()));
         }
-        self.finished = true;
 
         let cd_offset = self.offset;
         let mut cd_size = 0u64;
@@ -326,14 +473,19 @@ impl<W: Write> ZipWriter<W> {
             let size64 = rec.entry.size >= u64::from(MAX32);
             let off64 = rec.offset >= u64::from(MAX32);
             let zip64 = size64 || off64;
-            let extra = if zip64 {
+            let mut extra = if zip64 {
                 zip64_central_extra(rec.entry.size, rec.offset)
             } else {
                 Vec::new()
             };
+            extra.extend_from_slice(&rec.timestamp_extra);
             let version = if zip64 { VERSION_ZIP64 } else { VERSION };
             let size32 = if size64 { MAX32 } else { rec.entry.size as u32 };
             let offset32 = if off64 { MAX32 } else { rec.offset as u32 };
+            let name_len =
+                u16::try_from(rec.name.len()).map_err(|_| CoreError::EntryNameTooLong {
+                    bytes: rec.name.len(),
+                })?;
 
             let mut item = Vec::with_capacity(46 + rec.name.len() + extra.len());
             item.extend_from_slice(&SIG_CENTRAL.to_le_bytes());
@@ -345,7 +497,7 @@ impl<W: Write> ZipWriter<W> {
             item.extend_from_slice(&rec.entry.crc.to_le_bytes());
             item.extend_from_slice(&size32.to_le_bytes());
             item.extend_from_slice(&size32.to_le_bytes());
-            item.extend_from_slice(&(rec.name.len() as u16).to_le_bytes());
+            item.extend_from_slice(&name_len.to_le_bytes());
             item.extend_from_slice(&(extra.len() as u16).to_le_bytes());
             item.extend_from_slice(&0u16.to_le_bytes()); // commentLen
             item.extend_from_slice(&0u16.to_le_bytes()); // diskStart
@@ -360,8 +512,9 @@ impl<W: Write> ZipWriter<W> {
         self.write_all(&cd)?;
 
         let count = self.central.len();
+        let count_overflows = count >= usize::from(MAX16);
         let need_zip64_eocd =
-            count > usize::from(MAX16) || cd_size >= u64::from(MAX32) || cd_offset >= u64::from(MAX32);
+            count_overflows || cd_size >= u64::from(MAX32) || cd_offset >= u64::from(MAX32);
 
         if need_zip64_eocd {
             // Zip64 EOCD record（56 字节）+ locator（20 字节），EOCD 的溢出字段写哨兵。
@@ -391,11 +544,25 @@ impl<W: Write> ZipWriter<W> {
         eocd.extend_from_slice(&SIG_EOCD.to_le_bytes());
         eocd.extend_from_slice(&0u16.to_le_bytes()); // disk
         eocd.extend_from_slice(&0u16.to_le_bytes()); // disk with cd
-        let count16 = if need_zip64_eocd { MAX16 } else { count as u16 };
+        let count16 = if count_overflows { MAX16 } else { count as u16 };
         eocd.extend_from_slice(&count16.to_le_bytes());
         eocd.extend_from_slice(&count16.to_le_bytes());
-        eocd.extend_from_slice(&(if cd_size >= u64::from(MAX32) { MAX32 } else { cd_size as u32 }).to_le_bytes());
-        eocd.extend_from_slice(&(if cd_offset >= u64::from(MAX32) { MAX32 } else { cd_offset as u32 }).to_le_bytes());
+        eocd.extend_from_slice(
+            &(if cd_size >= u64::from(MAX32) {
+                MAX32
+            } else {
+                cd_size as u32
+            })
+            .to_le_bytes(),
+        );
+        eocd.extend_from_slice(
+            &(if cd_offset >= u64::from(MAX32) {
+                MAX32
+            } else {
+                cd_offset as u32
+            })
+            .to_le_bytes(),
+        );
         eocd.extend_from_slice(&0u16.to_le_bytes()); // commentLen
         self.write_all(&eocd)?;
         self.out.flush()?;
@@ -403,8 +570,20 @@ impl<W: Write> ZipWriter<W> {
     }
 
     fn write_all(&mut self, bytes: &[u8]) -> Result<()> {
-        self.out.write_all(bytes)?;
+        if let Err(error) = self.out.write_all(bytes) {
+            self.poisoned = true;
+            return Err(error.into());
+        }
         self.offset += bytes.len() as u64;
+        Ok(())
+    }
+
+    fn ensure_usable(&self) -> Result<()> {
+        if self.poisoned {
+            return Err(CoreError::Io(
+                "ZipWriter 已失效：此前写入或条目校验失败，拒绝继续写出".to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -412,6 +591,14 @@ impl<W: Write> ZipWriter<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TempDirGuard(std::path::PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn dos_datetime_matches_jdk_for_a_known_instant() {
@@ -444,5 +631,463 @@ mod tests {
         assert_eq!(date >> 9, 0, "1980 年 ⇒ 0");
         assert_eq!((date >> 5) & 0x0F, 1, "钳到 1 月");
         assert_eq!(date & 0x1F, 1, "钳到 1 日");
+    }
+
+    #[test]
+    fn dos_datetime_matches_jdk_before_1980_and_after_2107() {
+        let before_1980 = EntryTime {
+            millis: (315_532_800 - 2) * 1000,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(before_1980.dos_datetime(), 0x0021_0000);
+
+        let last_representable = EntryTime {
+            millis: 4_354_819_198_000,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(last_representable.dos_datetime(), 0xFF9F_BF7D);
+
+        let first_after_2107 = EntryTime {
+            millis: 4_354_819_200_000,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(first_after_2107.dos_datetime(), 0x0021_0000);
+
+        let far_future = EntryTime {
+            millis: i64::MAX,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(far_future.dos_datetime(), 0x2D11_399B);
+    }
+
+    #[test]
+    fn timestamp_extra_matches_jdk_outside_1980_to_2099() {
+        let normal = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        assert!(normal.timestamp_extra().is_empty());
+
+        let before_1980 = EntryTime {
+            millis: 86_400_000,
+            utc_offset_seconds: 0,
+        };
+        assert_eq!(
+            before_1980.timestamp_extra(),
+            vec![0x55, 0x54, 5, 0, 1, 0x80, 0x51, 0x01, 0x00]
+        );
+
+        let year_2108 = EntryTime {
+            millis: 4_354_819_200_000,
+            utc_offset_seconds: 0,
+        };
+        let extra = year_2108.timestamp_extra();
+        assert_eq!(extra.len(), 36);
+        assert_eq!(&extra[0..12], &[0x0A, 0, 32, 0, 0, 0, 0, 0, 1, 0, 24, 0]);
+        assert_eq!(
+            i64::from_le_bytes(extra[12..20].try_into().unwrap()),
+            159_992_928_000_000_000
+        );
+        assert_eq!(
+            i64::from_le_bytes(extra[20..28].try_into().unwrap()),
+            i64::MIN
+        );
+        assert_eq!(
+            i64::from_le_bytes(extra[28..36].try_into().unwrap()),
+            i64::MIN
+        );
+    }
+
+    #[test]
+    fn zip64_and_timestamp_extras_keep_jdk_order() {
+        let time = EntryTime {
+            millis: 4_370_544_000_000,
+            utc_offset_seconds: 0,
+        };
+        let mut zip = ZipWriter::new(Vec::new());
+        zip.begin_entry(
+            "x",
+            StoredEntry {
+                size: u64::from(MAX32),
+                crc: 0,
+            },
+            time,
+        )
+        .unwrap();
+        let local = &zip.out;
+        let name_len = u16::from_le_bytes(local[26..28].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(local[28..30].try_into().unwrap()) as usize;
+        assert_eq!(extra_len, 20 + 36);
+        let extra = &local[30 + name_len..30 + name_len + extra_len];
+        assert_eq!(
+            u16::from_le_bytes(extra[..2].try_into().unwrap()),
+            ZIP64_EXTRA_ID
+        );
+        assert_eq!(
+            u16::from_le_bytes(extra[20..22].try_into().unwrap()),
+            EXTID_NTFS
+        );
+
+        let offset = u64::from(MAX32);
+        let bytes = ZipWriter {
+            out: Vec::new(),
+            offset,
+            central: vec![CentralRecord {
+                name: b"x".to_vec(),
+                entry: StoredEntry {
+                    size: offset,
+                    crc: 0,
+                },
+                dos_datetime: time.dos_datetime(),
+                timestamp_extra: time.timestamp_extra(),
+                offset,
+            }],
+            names: HashSet::new(),
+            open: None,
+            poisoned: false,
+        }
+        .finish()
+        .unwrap();
+        let cname_len = u16::from_le_bytes(bytes[28..30].try_into().unwrap()) as usize;
+        let cextra_len = u16::from_le_bytes(bytes[30..32].try_into().unwrap()) as usize;
+        assert_eq!(cextra_len, 28 + 36);
+        let cextra = &bytes[46 + cname_len..46 + cname_len + cextra_len];
+        assert_eq!(
+            u16::from_le_bytes(cextra[..2].try_into().unwrap()),
+            ZIP64_EXTRA_ID
+        );
+        assert_eq!(
+            u16::from_le_bytes(cextra[28..30].try_into().unwrap()),
+            EXTID_NTFS
+        );
+    }
+
+    #[test]
+    fn zip64_central_extra_only_writes_fields_whose_32_bit_slot_is_a_sentinel() {
+        let size = 123u64;
+        let offset = 0x1_0000_0000u64;
+        let offset_only = zip64_central_extra(size, offset);
+        assert_eq!(offset_only.len(), 12);
+        assert_eq!(u16::from_le_bytes(offset_only[2..4].try_into().unwrap()), 8);
+        assert_eq!(
+            u64::from_le_bytes(offset_only[4..12].try_into().unwrap()),
+            offset
+        );
+
+        let large_size = 0x1_0000_0000u64;
+        let size_only = zip64_central_extra(large_size, size);
+        assert_eq!(size_only.len(), 20);
+        assert_eq!(u16::from_le_bytes(size_only[2..4].try_into().unwrap()), 16);
+        assert_eq!(
+            u64::from_le_bytes(size_only[4..12].try_into().unwrap()),
+            large_size
+        );
+        assert_eq!(
+            u64::from_le_bytes(size_only[12..20].try_into().unwrap()),
+            large_size
+        );
+    }
+
+    #[test]
+    fn central_directory_uses_an_offset_only_zip64_extra_beyond_4gib() {
+        let offset = 0x1_0000_0000u64;
+        let zip = ZipWriter {
+            out: Vec::new(),
+            offset,
+            central: vec![CentralRecord {
+                name: b"001.jpg".to_vec(),
+                entry: StoredEntry {
+                    size: 3,
+                    crc: 0x1234_5678,
+                },
+                dos_datetime: 0,
+                timestamp_extra: Vec::new(),
+                offset,
+            }],
+            names: HashSet::new(),
+            open: None,
+            poisoned: false,
+        };
+        let bytes = zip.finish().unwrap();
+        assert_eq!(bytes[0..4], SIG_CENTRAL.to_le_bytes());
+        assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()), 3);
+        assert_eq!(u32::from_le_bytes(bytes[24..28].try_into().unwrap()), 3);
+        assert_eq!(u32::from_le_bytes(bytes[42..46].try_into().unwrap()), MAX32);
+        let name_len = u16::from_le_bytes(bytes[28..30].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(bytes[30..32].try_into().unwrap()) as usize;
+        assert_eq!(extra_len, 12);
+        let extra = &bytes[46 + name_len..46 + name_len + extra_len];
+        assert_eq!(
+            u16::from_le_bytes(extra[0..2].try_into().unwrap()),
+            ZIP64_EXTRA_ID
+        );
+        assert_eq!(u16::from_le_bytes(extra[2..4].try_into().unwrap()), 8);
+        assert_eq!(u64::from_le_bytes(extra[4..12].try_into().unwrap()), offset);
+    }
+
+    #[test]
+    fn eocd_keeps_the_actual_count_when_zip64_is_needed_only_by_offset() {
+        let offset = 0x1_0000_0000u64;
+        let zip = ZipWriter {
+            out: Vec::new(),
+            offset,
+            central: vec![CentralRecord {
+                name: b"001.jpg".to_vec(),
+                entry: StoredEntry {
+                    size: 3,
+                    crc: 0x1234_5678,
+                },
+                dos_datetime: 0,
+                timestamp_extra: Vec::new(),
+                offset,
+            }],
+            names: HashSet::new(),
+            open: None,
+            poisoned: false,
+        };
+        let bytes = zip.finish().unwrap();
+        let eocd = bytes.len() - 22;
+        assert_eq!(
+            u32::from_le_bytes(bytes[eocd..eocd + 4].try_into().unwrap()),
+            SIG_EOCD
+        );
+        assert_eq!(
+            u16::from_le_bytes(bytes[eocd + 8..eocd + 10].try_into().unwrap()),
+            1
+        );
+        assert_eq!(
+            u16::from_le_bytes(bytes[eocd + 10..eocd + 12].try_into().unwrap()),
+            1,
+            "Zip64 仅由偏移触发时，EOCD 条目数仍应写真实值 1"
+        );
+        let zip64 = bytes
+            .windows(4)
+            .position(|w| w == SIG_ZIP64_EOCD.to_le_bytes())
+            .expect("必须写 Zip64 EOCD");
+        assert_eq!(
+            u64::from_le_bytes(bytes[zip64 + 32..zip64 + 40].try_into().unwrap()),
+            1
+        );
+    }
+
+    #[test]
+    fn zip_writer_rejects_a_wrong_declared_crc() {
+        let mut zip = ZipWriter::new(Vec::new());
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        zip.begin_entry("001.jpg", StoredEntry { size: 3, crc: 0 }, time)
+            .unwrap();
+        zip.write_data(b"abc").unwrap();
+        let err = zip.end_entry().unwrap_err();
+        assert!(
+            err.to_string().contains("CRC"),
+            "应报 CRC 不匹配，实际：{err}"
+        );
+    }
+
+    #[test]
+    fn zip_writer_rejects_a_name_longer_than_16_bits() {
+        let long_name = "a".repeat(usize::from(u16::MAX) + 1);
+        let mut zip = ZipWriter::new(Vec::new());
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        let err = zip
+            .begin_entry(&long_name, StoredEntry::of(b""), time)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("65535"),
+            "应报条目名超长，实际：{err}"
+        );
+        assert_eq!(zip.offset(), 0, "校验失败时不能写出本地头");
+    }
+
+    #[test]
+    fn zip_writer_poisoned_by_a_failed_end_entry_refuses_to_finish() {
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        let mut zip = ZipWriter::new(Vec::new());
+        zip.begin_entry(
+            "001.jpg",
+            StoredEntry {
+                size: 2,
+                crc: crc32(b"A"),
+            },
+            time,
+        )
+        .unwrap();
+        zip.write_data(b"A").unwrap();
+        assert!(zip.end_entry().is_err());
+
+        let err = zip.finish().unwrap_err();
+        assert!(
+            err.to_string().contains("失效"),
+            "end_entry 失败后必须毒化写入器，实际：{err}"
+        );
+    }
+
+    #[test]
+    fn zip_writer_poisoned_by_a_failed_write_data_refuses_to_finish() {
+        use std::io::{self, Write};
+
+        #[derive(Debug, Default)]
+        struct FailOnSecondWrite {
+            calls: usize,
+            bytes: Vec<u8>,
+        }
+
+        impl Write for FailOnSecondWrite {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.calls += 1;
+                if self.calls == 1 {
+                    self.bytes.extend_from_slice(buf);
+                    Ok(buf.len())
+                } else {
+                    Err(io::Error::other("写失败"))
+                }
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 0,
+        };
+        let mut sink = FailOnSecondWrite::default();
+        let mut zip = ZipWriter::new(&mut sink);
+        zip.begin_entry("001.jpg", StoredEntry::of(b"A"), time)
+            .unwrap();
+        assert!(zip.write_data(b"A").is_err());
+        let err = zip.finish().unwrap_err();
+        assert!(
+            err.to_string().contains("失效"),
+            "write_data 失败后必须毒化写入器，实际：{err}"
+        );
+        assert!(
+            !sink
+                .bytes
+                .windows(4)
+                .any(|w| w == SIG_CENTRAL.to_le_bytes()),
+            "写数据失败后不能继续写出中央目录"
+        );
+    }
+
+    #[test]
+    fn an_offset_only_zip64_archive_can_be_read_by_jdk_and_python() {
+        use std::fs::{self, OpenOptions};
+        use std::io::{Seek, SeekFrom};
+        use std::process::Command;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/tmp")
+            .join(format!(
+                "pixfold-zip64-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir_all(&dir).unwrap();
+        let _cleanup = TempDirGuard(dir.clone());
+        let zip_path = dir.join("offset-only.zip");
+        let java_path = dir.join("ReadZip64.java");
+
+        OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&zip_path)
+            .unwrap();
+        #[cfg(windows)]
+        {
+            let status = Command::new("fsutil")
+                .args(["sparse", "setflag"])
+                .arg(&zip_path)
+                .status()
+                .expect("fsutil 应可执行");
+            assert!(status.success(), "fsutil sparse setflag 失败");
+        }
+
+        let offset = 0x1_0000_0000u64;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&zip_path)
+            .unwrap();
+        file.set_len(offset).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+
+        let mut zip = ZipWriter::new(file);
+        zip.offset = offset;
+        let time = EntryTime {
+            millis: 1_700_000_000_000,
+            utc_offset_seconds: 28_800,
+        };
+        zip.begin_entry("001.jpg", StoredEntry::of(b"A"), time)
+            .unwrap();
+        zip.write_data(b"A").unwrap();
+        zip.end_entry().unwrap();
+        drop(zip.finish().unwrap());
+
+        fs::write(
+            &java_path,
+            r#"
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+public class ReadZip64 {
+    public static void main(String[] args) throws Exception {
+        try (ZipFile zip = new ZipFile(args[0])) {
+            ZipEntry entry = zip.getEntry("001.jpg");
+            if (entry == null) throw new AssertionError("missing entry");
+            byte[] data = zip.getInputStream(entry).readAllBytes();
+            if (data.length != 1 || data[0] != 'A') {
+                throw new AssertionError("bad payload");
+            }
+        }
+    }
+}
+"#,
+        )
+        .unwrap();
+        let java = Command::new("java")
+            .arg(&java_path)
+            .arg(&zip_path)
+            .output()
+            .expect("java 应可执行");
+        assert!(
+            java.status.success(),
+            "JDK ZipFile 回读失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&java.stdout),
+            String::from_utf8_lossy(&java.stderr)
+        );
+
+        let uv_cache = dir.join("uv-cache");
+        let python = Command::new("uv")
+            .args([
+                "run",
+                "--no-project",
+                "python",
+                "-c",
+                "import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    assert z.read('001.jpg') == b'A'\n",
+            ])
+            .env("UV_CACHE_DIR", &uv_cache)
+            .arg(&zip_path)
+            .output()
+            .expect("uv 应可执行");
+        assert!(
+            python.status.success(),
+            "Python zipfile 回读失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&python.stdout),
+            String::from_utf8_lossy(&python.stderr)
+        );
     }
 }

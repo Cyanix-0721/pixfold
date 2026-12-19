@@ -10,5 +10,7 @@ members = ["pixfold-core"]
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+# JNI 入口用 catch_unwind 把 panic 转成 Java 异常；若保持 abort，Kotlin 的
+# try/catch 接不住，spill 的 Drop 清理也会被跳过。见 R2 方案 A。
+panic = "unwind"
 strip = "symbols"

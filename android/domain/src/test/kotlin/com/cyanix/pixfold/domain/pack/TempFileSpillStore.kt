@@ -43,7 +43,7 @@ class TempFileSpillStore(private val directory: File) : SpillStore {
         override fun read(buffer: ByteArray): Int {
             check(!discarded) { "槽位已丢弃" }
             check(!writable) { "槽位还没 finishWrite 就被读" }
-            return raf.read(buffer)
+            return raf.read(buffer).coerceAtLeast(0)
         }
 
         override fun discard() {

@@ -33,7 +33,7 @@ description: PixFold 三轨实时 UI 预览与真机直达调试——(1) 修改
 | 退出展示模式回到真实 `PixFoldApp` | `uv run scripts/live_device.py exit` |
 
 - **常用 `scene`**：`catalog`、`home`、`settings`、`workspace_dialog`、`chips`、`chips_two_level`、`sort`、`library`、`metadata`、`pack_preview`、`pack_progress`、`rename_plan`、`execution_report`、`undo_dialog`、`image_preview`（按系统返回回目录或退出，不遮挡真实 insets）。
-- **默认设备与自动连接**：省略 `--serial` 与 `ADB_SERIAL` 时，优先选用唯一在线设备，否则默认 `192.168.43.1:4444`；任意 `host:port` 目标未在线时自动执行 `adb connect` 并校验上线。
+- **默认设备与自动连接**：省略 `--serial` 与 `ADB_SERIAL` 时，优先选用唯一在线设备，否则默认 `192.168.1.1:4444`；任意 `host:port` 目标未在线时自动执行 `adb connect` 并校验上线。
 
 ## 模式 C：Compose Preview 侧栏与 AS Split Preview（`PixFoldComposePreviews.kt`）
 

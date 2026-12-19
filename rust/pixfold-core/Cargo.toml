@@ -10,7 +10,7 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-# JNI 绑定。这是本 crate **唯一**的第三方依赖，理由见 src/lib.rs「零第三方依赖」一节：
+# JNI 绑定。理由见 src/lib.rs「依赖边界」一节：
 # 手写 JNI 函数表要按槽位对齐 `jni.h`，错一个位置就是随机崩溃（症状是「偶发」，
 # 最难查）。这一层的正确性不值得自己赌一遍。
 #

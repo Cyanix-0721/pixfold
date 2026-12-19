@@ -23,25 +23,50 @@ class Zip64AssessmentTest {
     }
 
     @Test
-    fun `条目数刚好等于上限不需要 Zip64`() {
+    fun `65534 条不需要 Zip64`() {
+        val result = assessZip64Need(entryCount = Zip32Limits.MAX_ENTRIES - 1, maxEntrySize = 0L)
+        assertIs<Zip64Requirement.NotNeeded>(result)
+    }
+
+    @Test
+    fun `条目数达到 65535 时按 JDK 边界需要 Zip64`() {
         val result = assessZip64Need(entryCount = Zip32Limits.MAX_ENTRIES, maxEntrySize = 0L)
+        assertIs<Zip64Requirement.Needed>(result)
+        assertEquals(Zip64Reason.TooManyEntries, result.reason)
+    }
+
+    @Test
+    fun `单条目 4GB 减 2 不需要 Zip64`() {
+        val result = assessZip64Need(entryCount = 1, maxEntrySize = Zip32Limits.MAX_ENTRY_SIZE - 1)
         assertIs<Zip64Requirement.NotNeeded>(result)
     }
 
     @Test
-    fun `条目大小刚好等于上限不需要 Zip64`() {
+    fun `单条目达到 4GB 减 1 时按 JDK 边界需要 Zip64`() {
         val result = assessZip64Need(entryCount = 1, maxEntrySize = Zip32Limits.MAX_ENTRY_SIZE)
+        assertIs<Zip64Requirement.Needed>(result)
+        assertEquals(Zip64Reason.EntryTooLarge, result.reason)
+    }
+
+    @Test
+    fun `中央目录偏移 4GB 减 2 不需要 Zip64`() {
+        val result = assessZip64Need(
+            entryCount = 1,
+            maxEntrySize = 0L,
+            centralDirOffset = Zip32Limits.MAX_CENTRAL_DIR_OFFSET - 1,
+        )
         assertIs<Zip64Requirement.NotNeeded>(result)
     }
 
     @Test
-    fun `中央目录偏移刚好等于上限不需要 Zip64`() {
+    fun `中央目录偏移达到 4GB 减 1 时按 JDK 边界需要 Zip64`() {
         val result = assessZip64Need(
             entryCount = 1,
             maxEntrySize = 0L,
             centralDirOffset = Zip32Limits.MAX_CENTRAL_DIR_OFFSET,
         )
-        assertIs<Zip64Requirement.NotNeeded>(result)
+        assertIs<Zip64Requirement.Needed>(result)
+        assertEquals(Zip64Reason.CentralDirOffsetTooLarge, result.reason)
     }
 
     // ---- assessZip64Need: Needed - TooManyEntries ----

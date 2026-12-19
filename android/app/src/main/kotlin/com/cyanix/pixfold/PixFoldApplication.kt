@@ -2,6 +2,7 @@ package com.cyanix.pixfold
 
 import android.app.Application
 import android.util.Log
+import com.cyanix.pixfold.nativebridge.FileSpillStore
 import com.cyanix.pixfold.nativebridge.NativeCbzCodec
 
 /**
@@ -21,6 +22,11 @@ import com.cyanix.pixfold.nativebridge.NativeCbzCodec
 class PixFoldApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        runCatching {
+            FileSpillStore.cleanupStale(cacheDir)
+        }.onFailure {
+            Log.w(TAG, "清理残留的 CBZ spill 文件失败", it)
+        }
         val installed = NativeCbzCodec.installIfAvailable()
         if (!installed) {
             Log.w(TAG, "Rust 核心不可用，退回 Kotlin 实现（检查 libpixfold_core.so 是否打进 APK）")

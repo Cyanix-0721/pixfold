@@ -55,6 +55,7 @@ Kotlin (domain)                       Rust (pixfold-core)
 3. **DOS 时间按本地时区换算** —— ZIP 的时间字段没有时区。Rust 侧收 `EntryTime { millis, utc_offset_seconds }`，
    偏移由 Kotlin 的 `TimeZone.getDefault().getOffset(t)/1000` 传（`utcOffsetSecondsAt`）。
    传 0 会让产物与 Kotlin 版差 8 小时（东八区），对拍立刻红。
+   本地年份落在 1980–2099 之外时，JDK 还会写 EXTT（<1980）或 NTFS（≥2100）扩展时间字段，Rust 同样复刻。
 
 ## 3. 工具链（从零搭，交接文档说的那个坑）
 
@@ -109,7 +110,7 @@ bash android/gate.sh
 # 只跑 Rust 的测试（不需要 Android 工具链）
 cd rust && cargo test --target x86_64-pc-windows-gnu
 
-# 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 有 InputDirectory 依赖，会自己重跑）
+# 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 只把源码与 Cargo 清单声明为输入并排除 target，会自己重跑）
 ```
 
 ## 6. 本轮**没做**的（诚实登记）
@@ -117,8 +118,8 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
 - ~~**真机核对**：未做~~ → **已做（2026-12-16）见 §9**。
 - **桌面 CLI 复用**：本轮只在 `rust/pixfold-core/examples/desktop_cli.rs` 留了一个可编译入口
   （`cargo run --example desktop_cli -- <cbz> <xml> <out>`），未做正式 CLI。
-- **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 > 65535 或
-  cd size/offset ≥ 4 GiB → Zip64 EOCD + locator）。65536 条目的用例已被 JDK `ZipFile` 读回
+- **Zip64**：已实现写入侧（条目大小 ≥ 4 GiB → local/central 的 Zip64 扩展字段；条目数 ≥ 65535 或
+  cd size/offset ≥ 4 GiB → Zip64 EOCD + locator；恰好 65535 条也按 JDK 写 Zip64 EOCD）。65536 条目的用例已被 JDK `ZipFile` 读回
   （`entries=65537`）。**「单条目 ≥ 4 GiB」那条分支没跑过真数据**（造 4 GiB 太贵）——只有代码推演。
   （2026-12-16 用户裁决：现实不存在单个图片 4GB 以上、打包后 >4GB 都很少 ⇒ 该分支**不再验**，记作已知空白。）
 - **`setUseZip64` 的接线**：Kotlin 侧本来也没接（`Zip64Assessment` 有判定、无接线），本轮未改变。
@@ -156,3 +157,75 @@ cd rust && cargo test --target x86_64-pc-windows-gnu
   Zip64 EOCD total 1600 / cd_offset 5,078,882,531。
 - 单条目 ≥4GiB 的 Zip64 扩展字段分支：**未验、不再验**（用户 2026-12-16：现实不存在单图 4GB 以上）——已知空白。
 - **结论：Rust 核心迁移完成。**
+
+## 10. Rust 核心 review 既有 P2 登记（2026-12-18，S5 已收口第 7–10 条）
+
+以下问题在 `d4/rust-core-review-fixes` 的 review 中确认。第 1–6 条仍为后续事项；第 7–10 条已由
+§11 的 S5 在本分支修复并验证。
+
+1. **空间预检低估**：`PackPreflight.kt` 仍按「页字节和 + 512」估算，不含 ZIP 条目头、中央目录和
+   `ComicInfo.xml`；`SafMetaUpdater.kt` 对原包只加 32 MiB 余量，DEFLATED 输入转成 STORED 后可能
+   膨胀远超该余量。预检通过仍可能在写入中途耗尽空间。
+2. **打包覆盖写非原子**：`SafPackPlatform.kt` 仍是原地截断写，失败后删除目标文件，旧 CBZ 与
+   新包可能一起丢失；应改为临时包完成后替换原包。另 `lastOpenedUri` 是无同步单槽状态，
+   并发或跨卷操作时 `discard` 可能删错临时产物。
+3. **中央目录整段内存**：`zip.rs` 的 `ZipWriter::finish` 仍先拼整段 `Vec<u8>`；加入重名预检的
+   `HashSet` 后，每条目名字同时保存在记录与集合中，65536 条目时会有数 MB 级额外内存。
+4. **spill 清理残留**：`JavaSpillSlot` 没有 `Drop`，panic 或进程被杀时只能等下次启动
+   `cleanupStale`；构造或删除失败也会留下文件。生产路径不调用 `cleanupAll`，而
+   `cleanupStale` 在应用启动时同步扫描 `cacheDir`，条目多时需关注启动耗时。
+5. **错误类型仍有丢失**：加密、CRC 不匹配、截断等多数分支仍映射为 `CoreError::Io(String)`；
+   页流 close 失败可能覆盖主错误，且发生时机晚于 Kotlin 回退实现。后续可按 `UpdateFailure`
+   的六类做结构化映射，至少区分空间不足与格式不支持。
+6. **小项清单**：JNI 部分错误路径的局部引用/FD；`StrictZipInputStream` 依赖 libcore 内部读法
+   且缺少真机钉（2026-12-19 已在 PJX110 / Android 16 上经 S4 `app_process` 17/17 核对，见 §11）；Gradle Rust 任务输入未包含工具链与 Cargo 配置；`desktop_cli` 先截断输出再
+   校验输入；`lib.rs` 的 Zip64/年份越界边界说明；STORED 条目 `csize != usize` 未显式拒绝；
+   `inline_limit` 负数 cast 与单次写 `as i32` 溢出。
+7. **（S5 已修）中央目录内容不交叉验证**：`rewrite.rs` 的 `finish_archive` 只做结构读取与条目数三方对账，
+   不核对中央目录条目名、local offset、CRC、大小与本地头是否一致，也不校验 EOCD 的
+   `cd_offset`/disk 与 Zip64 locator 的 offset/disk。实测改名、`cd_offset=999999`、`disk=1`、
+   locator offset=999999 均放行；顺序读以本地头为准，输出内容仍正确，属已知严格程度边界。
+8. **（S5 已修）路径校验不拦反斜杠**：`zip.rs` 的 `validate_entry_path` 拒绝绝对 `/` 与独立 `..` 分量，
+   但 `..\evil.jpg`、`C:\evil.jpg`、`a/./b.jpg`、`a//b.jpg` 放行。Android/SAF 风险低，
+   桌面 Windows 解压存在穿越形态；writer 与 rewrite 共用同一规则，收紧时两侧一起改。
+9. **（S5 已修）测试覆盖缺口**：S1 矩阵已补 32/64 位描述符、version/Zip64 extra 线索、signed/unsigned、
+   CRC/大小错值与描述符后接普通条目；仍缺被丢弃条目排空、超 inline limit 的强制 Zip64 回退、
+   中央目录条目数大于本地条目数、Zip64 EOCD 计数不一致，以及非空包 EOCD comment 截断。
+10. **（S5 已修）小项**：`JavaSpillSlot::discard` 恢复 pending exception 后漏删局部引用（每槽最多漏 1 个，
+    native 帧返回即回收）；`android.rs` 模块注释写“3 个入口”实际为 2 个；`throw_panic` 在
+   `throw_new` 失败时静默返回 -1，Kotlin 侧 `check(written >= 0)` 有兜底，暂不改。
+
+## 11. 2026-12-18 补充深度 review（S1–S5）
+
+补充交接单 S1–S5 在当前分支 `d4/rust-core-review-fixes` 的收口记录：
+
+- **S1 描述符宽度双试探对账**：移除按 `version`/Zip64 extra 猜宽度的
+  `uses_zip64_descriptor_for_header`；Rust 先按 32 位读 8 字节对账，不匹配再把同一 8 字节的
+  低/高半拼成 `csize64` 并补读 `usize64`；Kotlin `StrictZipInputStream` 的强制描述符路径同样先验
+  32 位再验 64 位。覆盖 version=45/20、有无 Zip64 extra、signed/unsigned、4/8 字节描述符、
+  CRC/大小错值与描述符后接下一页，Rust 与 Kotlin 输出逐字节一致。
+- **S2 EOCD 尾随字节**：Rust `read_eocd_after_signature` 与 Kotlin `TailReader` 读完 EOCD
+  comment 后强制确认 EOF；尾随垃圾、两个完整包拼接均拒绝，正常包与带 comment 包不回归。
+- **S3 Kotlin 手工 inflate 出口**：`readForcedZip64Entry` 在 `needsDictionary()` 为真，或
+  `inflate` 返回 0 且既未完成也不再需要输入时抛 `ZipException`，不再死循环。桌面 JVM 的 raw
+  DEFLATE 缺字典会先抛 `DataFormatException: invalid distance too far back`，无法单独构造
+  `needsDictionary`；测试通过 `StrictZipInputStream` 注入 zlib-wrapped 字典流覆盖真实循环状态，
+  并加 3 秒超时守卫。
+- **S5 中央目录/EOCD 对账与路径收紧**：Rust `rewrite.rs` 与 Kotlin `CbzMetaRewriter.kt` 现在会
+  保留每个本地条目事实（包括被丢弃的目录项和旧 `ComicInfo.xml`），并在读到尾部时逐项核对中央目录的
+  名称字节、本地头偏移、CRC、压缩/未压缩大小与分卷号，拒绝重复引用、漏覆盖和条目数不一致；同时
+  校验 EOCD/Zip64 EOCD 的磁盘、条目数、中央目录大小、偏移以及 Zip64 locator 的偏移/磁盘字段。
+  `zip.rs` 与新增的 `ZipEntryPath.kt` 统一拒绝绝对路径、冒号/盘符、`.`/`..` 分量、重复分隔符与末尾
+  反斜杠，单个末尾 `/` 仍保留给目录条目；`JavaSpillSlot::discard` 恢复 pending exception 后补删
+  局部引用，`android.rs` 入口数注释同步修正。
+- **S4 真机（已于 2026-12-19 完成）**：在 `192.168.1.1:4444`（`PJX110` / Android 16 / SDK 36 / Dalvik `2.1.0`）上以 `app_process` 加载 `domain.jar` 独立运行 17 组验证用例（覆盖强制 Zip64 小条目 signed/unsigned、丢弃旧 `ComicInfo.xml`、超 8 MiB spill 落盘与清理（`8,388,609` B、`created=1`/`discarded=1`/`remainingFiles=0`、`177ms`）、截断描述符、S1 双宽度矩阵/错值/不吞下一条、S2 尾随字节/拼接包/comment/Zip64 EOCD、S3 `needsDictionary()` 与无进展 inflater 快速报错、S5 中央目录/EOCD/Zip64 locator 对账与路径校验、Android 36 `STORED + bit 3` 拒绝、非 ZIP/空包/加密/截断本地头、1 字节分片流），结果 **`SUMMARY passed=17 failed=0`**。另安装 `5c9b725` 新编 `app-debug.apk`（`43,371,106` B）并启动（PID `11882`），`nativeloader` 日志确认 `libpixfold_core.so` 加载 `ok`，`crash` 缓冲区 0 行；未动真实 `test` 工作区（未在真机用真实漫画复跑 `5c9b725` 的 `NativeCbzCodec` 端到端 SAF 打包/改写），测试产物已从 `/data/local/tmp` 清理。
+- **验证**：Rust 默认 93 项、`--features jni-bridge` 95 项全过；完整四道闸门
+  `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 27s`、
+  66/66 任务实际执行；app 1256 项、domain 1019 项全过，无失败。S5 登记项见 §10 第 7–10 条。
+- **S5 验证**：Rust 全量 101 项通过（22 unit + 2 golden + 3 jni_guards + 55 rewrite + 19 writer），
+  `cargo fmt --all -- --check` 与 `cargo check --offline --features jni-bridge` 通过；完整四道闸门
+  `android/gate.sh --rerun-tasks --no-daemon` → `gate-last.rc=0`、`BUILD SUCCESSFUL in 3m 28s`、
+  66/66 任务实际执行；app 1263 项、domain 1019 项全过。变异验证：Rust 短路中央目录元数据校验后
+  `central_directory_metadata_must_match_the_local_header` 变红；Kotlin 短路同一校验后
+  `CbzCodecContractTest` 的对应契约测试变红；Rust/Kotlin 路径规则短路后各自的路径矩阵测试也变红，
+  均已还原。2026-12-19 复跑四道闸门 `android/gate.sh`（`5c9b725`）：`gate-last.rc=0`、`BUILD SUCCESSFUL in 2m 23s`、app 1263 / domain 1019 全过；S4 真机 17/17 已收口。

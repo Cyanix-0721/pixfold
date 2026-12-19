@@ -25,7 +25,8 @@
 
 use crate::crc32::Crc32;
 use crate::error::{CoreError, Result};
-use crate::zip::{EntryTime, StoredEntry, ZipWriter};
+use crate::zip::{EntryTime, StoredEntry, ZipWriter, validate_entry_name};
+use std::collections::HashSet;
 use std::io::{Read, Write};
 
 /// 元数据条目的固定名（ComicInfo 标准约定，大小写敏感）。
@@ -73,13 +74,14 @@ pub type PageOpener<'a> = &'a mut dyn FnMut(&str) -> Option<Box<dyn Read + 'a>>;
 ///
 /// - `open`：按 item id 开流。**本函数负责关闭**它开出来的每个流（`Box` 掉落即关）。
 /// - `on_page_written`：每写完一页回调 `(已完成页数, 总页数)`。**放在条目真正写完之后**，
-///   提前报会让进度条跑到实际写入前面。
+///   提前报会让进度条跑到实际写入前面；回调返回错误时立即停止后续页面。
 /// - `single_pass_limit`：单趟缓冲上限，生产传 [`SINGLE_PASS_LIMIT_BYTES`]。
 ///
 /// # 错误
 ///
 /// 某一页在**写入阶段**打不开 ⇒ [`CoreError::PageUnavailable`]。此时输出流里已有不完整
 /// 字节，调用方应当丢弃产物（Kotlin 侧 `CbzOutputSink.discardFor` 就是干这个的）。
+/// 页面回调自身返回的错误也会原样向上传播。
 pub fn write_cbz<W, F>(
     out: W,
     comic_info_xml: &str,
@@ -91,10 +93,18 @@ pub fn write_cbz<W, F>(
 ) -> Result<W>
 where
     W: Write,
-    F: FnMut(usize, usize),
+    F: FnMut(usize, usize) -> Result<()>,
 {
     if time.millis <= 0 {
         return Err(CoreError::NonPositiveTime(time.millis));
+    }
+    let mut names = HashSet::new();
+    names.insert(COMIC_INFO_ENTRY);
+    for page in pages {
+        validate_entry_name(&page.file_name)?;
+        if !names.insert(page.file_name.as_str()) {
+            return Err(CoreError::DuplicateEntryName(page.file_name.clone()));
+        }
     }
 
     let mut zip = ZipWriter::new(out);
@@ -116,8 +126,9 @@ where
         let mut buffered = true;
 
         {
-            let mut stream = open(&page.item_id)
-                .ok_or_else(|| CoreError::PageUnavailable { item_id: page.item_id.clone() })?;
+            let mut stream = open(&page.item_id).ok_or_else(|| CoreError::PageUnavailable {
+                item_id: page.item_id.clone(),
+            })?;
             loop {
                 let n = stream.read(&mut io_buffer)?;
                 if n == 0 {
@@ -137,12 +148,20 @@ where
             }
         }
 
-        zip.begin_entry(&page.file_name, StoredEntry { size, crc: crc.finish() }, time)?;
+        zip.begin_entry(
+            &page.file_name,
+            StoredEntry {
+                size,
+                crc: crc.finish(),
+            },
+            time,
+        )?;
         if buffered {
             zip.write_data(&page_buffer)?;
         } else {
-            let mut stream = open(&page.item_id)
-                .ok_or_else(|| CoreError::PageUnavailable { item_id: page.item_id.clone() })?;
+            let mut stream = open(&page.item_id).ok_or_else(|| CoreError::PageUnavailable {
+                item_id: page.item_id.clone(),
+            })?;
             loop {
                 let n = stream.read(&mut io_buffer)?;
                 if n == 0 {
@@ -152,7 +171,7 @@ where
             }
         }
         zip.end_entry()?;
-        on_page_written(index + 1, pages.len());
+        on_page_written(index + 1, pages.len())?;
     }
 
     zip.finish()
@@ -184,6 +203,6 @@ pub fn write_cbz_in_memory<W: Write>(
         &mut opener,
         time,
         SINGLE_PASS_LIMIT_BYTES,
-        |_, _| {},
+        |_, _| Ok(()),
     )
 }

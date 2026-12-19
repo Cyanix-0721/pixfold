@@ -1,10 +1,15 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
@@ -175,14 +180,20 @@ roborazzi {
  *
  * ## 输入输出声明
  *
- * `rustDir` 声明成 [InputDirectory] 后，改了 Rust 源码 Gradle 就会重跑这个任务；
- * 没改则跳过。这比 `alwaysRun` 诚实，也比手工记得重编可靠。
+ * 只把 Rust 源码和 Cargo 清单声明为输入，不包含 `rust/target` —— Cargo 自己会写
+ * target；若整个 `rustDir` 是 [InputDirectory]，任务会修改自己的输入，增量构建永远
+ * 无法命中缓存。这比 `alwaysRun` 诚实，也比手工记得重编可靠。
  */
 abstract class CargoNdkBuildTask : DefaultTask() {
 
     /** Rust crate 根目录（含 `Cargo.toml`）。 */
-    @get:InputDirectory
+    @get:Internal
     abstract val rustDir: DirectoryProperty
+
+    /** 参与编译的 Rust 输入，刻意排除 `rust/target`。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rustInputs: ConfigurableFileCollection
 
     /** NDK 根目录。 */
     @get:InputDirectory
@@ -317,6 +328,17 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     group = "rust"
     description = "把 rust/pixfold-core 交叉编译成 Android 各 ABI 的 .so"
     rustDir.set(rootProject.layout.projectDirectory.dir("../rust"))
+    rustInputs.from(
+        rootProject.fileTree("../rust") {
+            include(
+                "Cargo.toml",
+                "Cargo.lock",
+                "pixfold-core/Cargo.toml",
+                "pixfold-core/build.rs",
+                "pixfold-core/src/**",
+            )
+        },
+    )
     ndkDir.set(
         File(
             providers.gradleProperty("pixfold.ndk").orNull
@@ -424,8 +446,12 @@ dependencies {
  * 把 `rust/pixfold-core` 编译成宿主平台的动态库（给 JVM 单测加载）。
  */
 abstract class CargoHostBuildTask : DefaultTask() {
-    @get:InputDirectory
+    @get:Internal
     abstract val rustDir: DirectoryProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rustInputs: ConfigurableFileCollection
 
     @get:Input
     abstract val cargoExecutable: org.gradle.api.provider.Property<String>
@@ -461,6 +487,17 @@ val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
     group = "rust"
     description = "把 rust/pixfold-core 编译成宿主动态库（JVM 单测加载）"
     rustDir.set(rootProject.layout.projectDirectory.dir("../rust"))
+    rustInputs.from(
+        rootProject.fileTree("../rust") {
+            include(
+                "Cargo.toml",
+                "Cargo.lock",
+                "pixfold-core/Cargo.toml",
+                "pixfold-core/build.rs",
+                "pixfold-core/src/**",
+            )
+        },
+    )
     cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
         providers.gradleProperty("pixfold.rustToolchain").orNull
