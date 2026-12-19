@@ -187,10 +187,14 @@ fun MetadataPage(
      * 只在当前卷 `outputExists == true` 时出现，与库页入口同一条判据。
      */
        onUpdateMeta: ((ComicVolume) -> Unit)? = null,
-       /** 卷芯片瀑布流展开态（与打包页共享，见 `LibrarySteps`）。 */
-       waterfallExpanded: Boolean? = null,
-       onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
-   ) {
+    /** 卷芯片瀑布流展开态（与打包页共享，见 `LibrarySteps`）。 */
+    waterfallExpanded: Boolean? = null,
+    onWaterfallExpandedChange: ((Boolean) -> Unit)? = null,
+    /** 是否显示顶部两级卷切换芯片行；图集工作台单卷嵌入时传 false。 */
+    showVolumeSelector: Boolean = true,
+    /** 是否显示底部批量设置区；图集工作台单卷嵌入时传 false。 */
+    showBatchSection: Boolean = true,
+) {
     // **必须带 key**(2026-10-22 修)。
     //
     // 无参 `remember` 只会在首次组合时用 `libraryState` 播种,之后上层把新状态传下来
@@ -244,44 +248,46 @@ fun MetadataPage(
         // 2026-10-19 用户要求「打包漫画的元数据步骤也改下支持刚才的双层芯片选取」⇒
         // 由单级 [VolumeChipRow] 换成两级 [VolumeChipRows]。**2 级卷芯片与单本 1 级芯片
         // 沿用原来的 `volumeChipTag`** —— 既有 20 余处测试按它点卷,语义没变。
-        VolumeChipRows(
-            volumes = state.volumes,
-            activeId = state.activeVolume.id,
-            onSelect = { update(selectVolume(state, it)) },
-            topTags = ChipRowTags(
-                selectorTag = TAG_VOLUME_SERIES_ROW,
-                chipTag = ::volumeGroupTag,
-                allEntryTag = TAG_VOLUME_GROUP_ALL,
-            ),
-            childTags = ChipRowTags(
-                selectorTag = TAG_VOLUME_SELECTOR,
-                chipTag = ::volumeChipTag,
-                allEntryTag = TAG_VOLUME_ALL,
-            ),
-            singleTopChipTag = ::volumeChipTag,
-            topChipDescription = { group ->
-                if (group.isSeries) {
-                    stringResource(R.string.meta_series_cd, group.name)
-                } else {
-                    stringResource(R.string.meta_volume_chip_cd, group.members.first().id)
-                }
-            },
-            topChipLabel = { group ->
-                // 系列芯片显示组名 + 卷数;单本芯片显示卷标题(与 2 级行同一文案,
-                // 因为单本只有自己一卷,再标「1 卷」是噪声)。
-                if (group.isSeries) {
-                    stringResource(R.string.meta_series_chip, group.name, group.members.size)
-                } else {
-                    group.name
-                }
-            },
-            topAllEntryText = { n -> pluralStringResource(R.plurals.volume_group_all, n, n) },
-            childChipDescription = { v -> stringResource(R.string.meta_volume_chip_cd, v.id) },
-            childChipLabel = { v -> v.title.ifEmpty { v.id } },
-            childAllEntryText = { n -> pluralStringResource(R.plurals.volume_all, n, n) },
-            waterfallExpanded = waterfallExpanded,
-            onWaterfallExpandedChange = onWaterfallExpandedChange,
-        )
+        if (showVolumeSelector) {
+            VolumeChipRows(
+                volumes = state.volumes,
+                activeId = state.activeVolume.id,
+                onSelect = { update(selectVolume(state, it)) },
+                topTags = ChipRowTags(
+                    selectorTag = TAG_VOLUME_SERIES_ROW,
+                    chipTag = ::volumeGroupTag,
+                    allEntryTag = TAG_VOLUME_GROUP_ALL,
+                ),
+                childTags = ChipRowTags(
+                    selectorTag = TAG_VOLUME_SELECTOR,
+                    chipTag = ::volumeChipTag,
+                    allEntryTag = TAG_VOLUME_ALL,
+                ),
+                singleTopChipTag = ::volumeChipTag,
+                topChipDescription = { group ->
+                    if (group.isSeries) {
+                        stringResource(R.string.meta_series_cd, group.name)
+                    } else {
+                        stringResource(R.string.meta_volume_chip_cd, group.members.first().id)
+                    }
+                },
+                topChipLabel = { group ->
+                    // 系列芯片显示组名 + 卷数;单本芯片显示卷标题(与 2 级行同一文案,
+                    // 因为单本只有自己一卷,再标「1 卷」是噪声)。
+                    if (group.isSeries) {
+                        stringResource(R.string.meta_series_chip, group.name, group.members.size)
+                    } else {
+                        group.name
+                    }
+                },
+                topAllEntryText = { n -> pluralStringResource(R.plurals.volume_group_all, n, n) },
+                childChipDescription = { v -> stringResource(R.string.meta_volume_chip_cd, v.id) },
+                childChipLabel = { v -> v.title.ifEmpty { v.id } },
+                childAllEntryText = { n -> pluralStringResource(R.plurals.volume_all, n, n) },
+                waterfallExpanded = waterfallExpanded,
+                onWaterfallExpandedChange = onWaterfallExpandedChange,
+            )
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -383,15 +389,17 @@ fun MetadataPage(
                 }
             }
 
-            item(key = "batch") {
-                BatchSection(
-                    applied = batchApplied,
-                    onApply = { field, value, force ->
-                        val (next, result) = batchApplyToLibrary(state, field, value, force)
-                        update(next)
-                        batchApplied = result.appliedCount to result.skippedCount
-                    },
-                )
+            if (showBatchSection) {
+                item(key = "batch") {
+                    BatchSection(
+                        applied = batchApplied,
+                        onApply = { field, value, force ->
+                            val (next, result) = batchApplyToLibrary(state, field, value, force)
+                            update(next)
+                            batchApplied = result.appliedCount to result.skippedCount
+                        },
+                    )
+                }
             }
         }
 

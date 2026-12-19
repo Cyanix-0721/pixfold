@@ -106,6 +106,7 @@ class PixFoldSessionViewModelTest {
             PixFoldApp(
                 session = session,
                 probeDispatcher = Dispatchers.Unconfined,
+                useLegacyHome = true, // 过渡期：从旧双卡片首页进入工作流 A
             )
         }
         rule.waitForIdle()
@@ -161,6 +162,7 @@ class PixFoldSessionViewModelTest {
             PixFoldApp(
                 session = session,
                 probeDispatcher = Dispatchers.Unconfined,
+                useLegacyHome = true, // 过渡期：从旧双卡片首页进入工作流 B
             )
         }
         rule.waitForIdle()
@@ -203,6 +205,7 @@ class PixFoldSessionViewModelTest {
                 PixFoldApp(
                     session = session,
                     probeDispatcher = Dispatchers.Unconfined,
+                    useLegacyHome = true, // 过渡期：验证返回旧双卡片首页触发重置
                 )
             }
         }

@@ -11,6 +11,11 @@ import coil3.request.CachePolicy
 import com.cyanix.pixfold.data.coil.CoilThumbnailSource
 import com.cyanix.pixfold.data.coil.ImageLoaderCoilImageFetcher
 import com.cyanix.pixfold.data.saf.AndroidSafSource
+import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
+import com.cyanix.pixfold.domain.bench.buildInitialBenchState
+import com.cyanix.pixfold.domain.bench.defaultDeliveryEndpointFor
+import com.cyanix.pixfold.domain.bench.reconcileBenchState
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.NamingState
@@ -25,6 +30,7 @@ import com.cyanix.pixfold.ui.organize.ViewMode
 import com.cyanix.pixfold.ui.workspace.CachingThumbnailSource
 import com.cyanix.pixfold.ui.workspace.PreviewImageCacheSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceController
+import com.cyanix.pixfold.ui.workspace.WorkspaceState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +66,12 @@ class PixFoldSession(
     var organizeState: OrganizeState by mutableStateOf(organizeStateOf(emptyList()))
     var namingState: NamingState by mutableStateOf(NamingState(namingSchemeSeedOf(emptyList())))
     var activeLibraryVolumeId: String? by mutableStateOf(null)
+    /** S1 工作区处理台状态：返回首页时保留确认/忽略与展开态，仅切换工作区时重置。 */
+    var benchState: WorkspaceBenchState by mutableStateOf(
+        buildInitialBenchState(workspaceKey = null, collections = emptyList()),
+    )
+    /** S1 图集工作台各集合的交付终点覆盖；仅切换工作区时重置。 */
+    var workbenchEndpoints: Map<String, DeliveryEndpoint> by mutableStateOf(emptyMap())
 
     var isClosed: Boolean = false
         private set
@@ -70,6 +82,9 @@ class PixFoldSession(
     private var organizeInitialized: Boolean = false
     private var organizeWorkspaceKey: String? = null
     private var lastReconciledCollections: List<ImageCollection> = emptyList()
+    private var benchInitialized: Boolean = false
+    private var benchWorkspaceKey: String? = null
+    private var lastBenchCollections: List<ImageCollection> = emptyList()
 
     /**
      * 仅在会话首次启动时执行冷启动恢复（`prime` 或 `restore`）。
@@ -127,6 +142,74 @@ class PixFoldSession(
             lastReconciledCollections = collections
             organizeState = reconcileOrganizeState(organizeState, collections)
             namingState = reconcileNamingState(namingState, collections)
+        }
+    }
+
+    /**
+     * 组合期同步工作区处理台状态：
+     * - 仅切换工作区（或回到 [WorkspaceState.None]）时重置确认/忽略、展开态与交付终点；
+     * - 同工作区 [WorkspaceState.Ready] 集合变更时调用 [reconcileBenchState] 保留人工决定；
+     * - [WorkspaceState.Loading] / [WorkspaceState.Denied] / [WorkspaceState.Failed] 不拿空表覆盖已有状态。
+     */
+    fun syncBenchState(
+        workspaceState: WorkspaceState,
+        collections: List<ImageCollection>,
+    ) {
+        when (workspaceState) {
+            WorkspaceState.None -> {
+                if (!benchInitialized || benchWorkspaceKey != null || lastBenchCollections.isNotEmpty()) {
+                    benchInitialized = true
+                    benchWorkspaceKey = null
+                    lastBenchCollections = emptyList()
+                    benchState = buildInitialBenchState(workspaceKey = null, collections = emptyList())
+                    workbenchEndpoints = emptyMap()
+                }
+            }
+            is WorkspaceState.Idle -> {
+                val key = workspaceState.handle.treeUri
+                if (!benchInitialized || benchWorkspaceKey != key) {
+                    benchInitialized = true
+                    benchWorkspaceKey = key
+                    lastBenchCollections = emptyList()
+                    benchState = buildInitialBenchState(workspaceKey = key, collections = emptyList())
+                    workbenchEndpoints = emptyMap()
+                }
+            }
+            is WorkspaceState.Ready -> {
+                val key = workspaceState.handle.treeUri
+                if (!benchInitialized || benchWorkspaceKey != key) {
+                    benchInitialized = true
+                    benchWorkspaceKey = key
+                    lastBenchCollections = collections
+                    benchState = buildInitialBenchState(workspaceKey = key, collections = collections)
+                    workbenchEndpoints = emptyMap()
+                } else if (lastBenchCollections != collections) {
+                    lastBenchCollections = collections
+                    benchState = reconcileBenchState(benchState, key, collections)
+                    val validIds = collections.mapTo(HashSet()) { it.id }
+                    val pruned = workbenchEndpoints.filterKeys { it in validIds }
+                    if (pruned.size != workbenchEndpoints.size) {
+                        workbenchEndpoints = pruned
+                    }
+                }
+            }
+            WorkspaceState.Loading, is WorkspaceState.Denied, is WorkspaceState.Failed -> Unit
+        }
+    }
+
+    /** 读取指定图集当前生效的交付终点（用户覆盖优先，否则按领域建议默认）。 */
+    fun endpointFor(collection: ImageCollection): DeliveryEndpoint =
+        workbenchEndpoints[collection.id] ?: defaultDeliveryEndpointFor(collection)
+
+    /** 更新指定图集的交付终点。 */
+    fun setEndpoint(collectionId: String, endpoint: DeliveryEndpoint) {
+        workbenchEndpoints = workbenchEndpoints + (collectionId to endpoint)
+    }
+
+    /** 清除指定图集的交付终点覆盖（回到默认建议）。 */
+    fun clearEndpoint(collectionId: String) {
+        if (collectionId in workbenchEndpoints) {
+            workbenchEndpoints = workbenchEndpoints - collectionId
         }
     }
 

@@ -206,6 +206,8 @@ fun PackPreviewPage(
      * 这个是「还没按，先告诉你风险」。两者可以同时为 null。
      */
     pagePreflight: PackUiPreflight? = null,
+    /** 是否显示顶部卷切换芯片行；图集工作台单卷嵌入时传 false。 */
+    showVolumeSelector: Boolean = true,
 ) {
     LocalRecompositionObserver.current?.let { observe ->
         SideEffect { observe("PackPreviewPage") }
@@ -257,22 +259,24 @@ fun PackPreviewPage(
         // `VolumeChipRow`。2026-10-23 起判据从「常驻 5 个」改为「收起态最多 3 行芯片」
         // (`CHIP_COLLAPSE_LINES`),溢出时给「全部 N 卷」虚线芯片原地展开。
         // 芯片标签保留本页特有语义:未勾选的卷要标出来,否则用户会误以为它也会被打包。
-        VolumeChipRow(
-            volumes = libraryState.volumes,
-            activeId = volume.id,
-            onSelect = { onLibraryChange(selectVolume(libraryState, it)) },
-            selectorTag = TAG_PACK_VOLUME_SELECTOR,
-            chipTag = ::packVolumeChipTag,
-            allEntryTag = TAG_PACK_VOLUME_ALL,
-            chipDescription = { id -> stringResource(R.string.pack_volume_chip_cd, id) },
-            chipLabel = { v -> v.title.ifEmpty { v.id } },
-            chipSuffix = { v ->
-                // 「未勾选」是固定短标记,单独走后缀:它不该被名称的长度上限截掉。
-                if (v.included) "" else stringResource(R.string.pack_volume_suffix_excluded)
-            },
-            waterfallExpanded = waterfallExpanded,
-            onWaterfallExpandedChange = onWaterfallExpandedChange,
-        )
+        if (showVolumeSelector) {
+            VolumeChipRow(
+                volumes = libraryState.volumes,
+                activeId = volume.id,
+                onSelect = { onLibraryChange(selectVolume(libraryState, it)) },
+                selectorTag = TAG_PACK_VOLUME_SELECTOR,
+                chipTag = ::packVolumeChipTag,
+                allEntryTag = TAG_PACK_VOLUME_ALL,
+                chipDescription = { id -> stringResource(R.string.pack_volume_chip_cd, id) },
+                chipLabel = { v -> v.title.ifEmpty { v.id } },
+                chipSuffix = { v ->
+                    // 「未勾选」是固定短标记,单独走后缀:它不该被名称的长度上限截掉。
+                    if (v.included) "" else stringResource(R.string.pack_volume_suffix_excluded)
+                },
+                waterfallExpanded = waterfallExpanded,
+                onWaterfallExpandedChange = onWaterfallExpandedChange,
+            )
+        }
 
         LazyColumn(
             modifier = Modifier

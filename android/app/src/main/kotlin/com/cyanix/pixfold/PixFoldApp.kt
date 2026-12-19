@@ -11,7 +11,10 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -34,6 +37,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
+import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
@@ -55,6 +60,8 @@ import com.cyanix.pixfold.ui.components.DialogBlurHost
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
+import com.cyanix.pixfold.nav.ActivityRoute
+import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
 import com.cyanix.pixfold.nav.DestinationSurface
 import com.cyanix.pixfold.nav.HomeRoute
 import com.cyanix.pixfold.nav.LicensesRoute
@@ -70,6 +77,10 @@ import com.cyanix.pixfold.nav.SettingsRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
+import com.cyanix.pixfold.ui.bench.ActivityPlaceholderScreen
+import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
+import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
+import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
@@ -166,6 +177,12 @@ fun PixFoldApp(
      * 为 `null` 时（所有既有 Compose UI 测试）在本地 `remember` 独立会话并于离场时释放资源。
      */
     session: PixFoldSession? = null,
+    /**
+     * 过渡开关：是否渲染旧版双卡片 [HomeScreen]。
+     *
+     * 默认 `false` = 新版 S1 [WorkspaceBenchScreen]；仅过渡期的既有 2 卡首页测试显式传 `true`。
+     */
+    useLegacyHome: Boolean = false,
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -231,6 +248,7 @@ fun PixFoldApp(
     // 懒启动下等待「加载完成后再跳」的目标工作流。用户点首页大卡时先记下要去哪，
     // 等扫到非空内容才真正导航；失败/空目录就留在首页，用户能直接换目录。
     var pendingWorkflow by remember { mutableStateOf<NavKey?>(null) }
+    var pendingWorkbenchTab by remember { mutableStateOf(WorkbenchTab.Pages) }
     // 冷启动：生产走懒启动（只恢复句柄，扫描推迟到用户点进工作流）。
     // 经 `ensureWorkspaceStarted` 幂等守护：配置变更重建 Activity 复用同一会话时不再重跑，
     // 避免把已 Ready 的工作区打回 Idle/Loading。
@@ -247,6 +265,12 @@ fun PixFoldApp(
     // 仅在工作区句柄真正切换时清空缩略图与预览缓存（旋转屏幕与同工作区刷新保留 LRU）。
     LaunchedEffect(activeSession, workspaceHandle?.treeUri) {
         activeSession.onWorkspaceHandleObserved(workspaceHandle?.treeUri)
+    }
+    // 新版工作区处理台在未选工作区空态自动读取最近工作区列表。
+    LaunchedEffect(workspaceController, workspaceState, useLegacyHome) {
+        if (!useLegacyHome && workspaceState is WorkspaceState.None) {
+            workspaceController.openList()
+        }
     }
 
     // ---- 回前台自动刷新（D4「工作区实时刷新」2026-10-19 用户裁决）----
@@ -510,6 +534,11 @@ fun PixFoldApp(
                 workspaceKey = workspaceHandle?.treeUri,
                 collections = organizeCollections,
             )
+            // ---- S1 工作区处理台状态（返回首页保留确认/忽略与展开态，仅切换工作区时重置）----
+            activeSession.syncBenchState(
+                workspaceState = workspaceState,
+                collections = collections,
+            )
             // 刷新后原先选中的集合可能已被删掉：派生当前真正可用的集合 id，并在副作用回写。
             val currentCollectionId = organizeCollections.firstOrNull { it.id == activeSession.activeCollectionId }?.id
                 ?: organizeCollections.firstOrNull()?.id.orEmpty()
@@ -550,59 +579,220 @@ fun PixFoldApp(
                         // 缩放在「贴合卡片 / 不变形 / 流畅」三者间不可兼得(remeasure 掉帧、
                         // FillBounds 变形),故不再做缩放转场,统一走横滑,彻底避开该矛盾。
                         OrganizeRoute::class in involvedKeys ||
-                            LibraryRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
+                            LibraryRoute::class in involvedKeys ||
+                            CollectionWorkbenchRoute::class in involvedKeys ||
+                            ActivityRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
                     }
                 },
             ) {
                 composable<HomeRoute> {
-                    // 首页两支入口的统一处理：懒启动的 Idle 态（只恢复了句柄、还没扫）
-                    // 先触发加载并记下去向，扫描成功后由上面的 LaunchedEffect 补导航；
-                    // 其余状态（Ready / 旧路径）照旧立刻进入。
-                    val openWorkflow: (NavKey) -> Unit = { target ->
-                        val idle = workspaceState as? WorkspaceState.Idle
-                        if (idle != null) {
-                            pendingWorkflow = target
-                            workspaceController.load(idle.handle)
-                        } else {
-                            backStack.add(target)
+                    if (useLegacyHome) {
+                        // 首页两支入口的统一处理：懒启动的 Idle 态（只恢复了句柄、还没扫）
+                        // 先触发加载并记下去向，扫描成功后由上面的 LaunchedEffect 补导航；
+                        // 其余状态（Ready / 旧路径）照旧立刻进入。
+                        val openWorkflow: (NavKey) -> Unit = { target ->
+                            val idle = workspaceState as? WorkspaceState.Idle
+                            if (idle != null) {
+                                pendingWorkflow = target
+                                workspaceController.load(idle.handle)
+                            } else {
+                                backStack.add(target)
+                            }
+                        }
+
+                        // 用户 2026-10-14 裁决:「默认返回到主页改为触发重置。**只有工作流内部切换不会自动重置**」。
+                        //
+                        // **为什么复位挂在「回到主页」这一侧,而不是 `OrganizeRoute` 的 `DisposableEffect`**:
+                        // 预览页是**根导航的兄弟目的地**(见上方 :100-113),`navigate(PreviewRoute)` 一样会让
+                        // `OrganizeRoute` 离开组合 —— 在离场时复位,预览读到的 `PageOrderState` 会当场变成
+                        // 自动序,点开的图与网格对不上(正是 2026-09-25 修过的那类缺陷)。
+                        // 挂在 `HomeRoute` 上则只在"真的回到主页"时触发;首次启动时复位到初值是幂等的。
+                        //
+                        // 复位三样:页序/排序规则(`organizeState`)、命名结构与覆盖(`namingState`)、
+                        // 当前集合(`activeCollectionId`)。工作流 B 的共享状态全在 `LibrarySteps`
+                        // 内部自持,离开组合即自然归零,无需在此处写第二遍。
+                        LaunchedEffect(Unit) {
+                            activeSession.resetWorkflowSessions(
+                                workspaceKey = readyWorkspaceHandle?.treeUri,
+                                rootPath = libraryRootPath,
+                                collections = organizeCollections,
+                                baseVolumes = baseVolumes,
+                            )
+                        }
+                        DestinationSurface {
+                            HomeScreen(
+                                onOpenOrganize = { openWorkflow(OrganizeRoute) },
+                                onOpenLibrary = { openWorkflow(LibraryRoute) },
+                                onOrganizeCardBounds = { organizeCardBounds = it },
+                                onLibraryCardBounds = { libraryCardBounds = it },
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                // 工作区条 + 入口准入（2026-10-24 用户裁决 乙/甲/乙）。
+                                //
+                                // **选完停首页，不自动跳**（裁决 2 = 甲）：两条工作流是平级任务，
+                                // 扫描完就替用户跳进某一条等于替他决定了要做什么。选完这条会变成
+                                // 「当前工作区：xxx [更换]」，用户自己点进去。
+                                workspaceState = workspaceState,
+                                onPickWorkspace = { pickWorkspaceFolder.launch(null) },
+                                onOpenWorkspaceList = openWorkspaceList,
+                            )
+                        }
+                    } else {
+                        val volumeByCollectionId = remember(libraryVolumes) {
+                            libraryVolumes.associateBy { it.id }
+                        }
+                        DestinationSurface {
+                            WorkspaceBenchScreen(
+                                workspaceState = workspaceState,
+                                benchState = activeSession.benchState,
+                                onBenchStateChange = { activeSession.benchState = it },
+                                onPickWorkspace = { pickWorkspaceFolder.launch(null) },
+                                onOpenWorkspaceList = openWorkspaceList,
+                                onStartScan = { handle -> workspaceController.load(handle) },
+                                recentWorkspaces = workspaceController.listings,
+                                onOpenRecentWorkspace = { listing ->
+                                    if (listing.granted) {
+                                        workspaceController.load(listing.entry.handle)
+                                    } else {
+                                        pickWorkspaceFolder.launch(null)
+                                    }
+                                },
+                                volumeByCollectionId = volumeByCollectionId,
+                                scanningRemainingDirs = workspaceController.scanningRemainingDirs,
+                                onOpenCollection = { id ->
+                                    pendingWorkbenchTab = WorkbenchTab.Pages
+                                    backStack.add(CollectionWorkbenchRoute(id))
+                                },
+                                onOpenCollectionRename = { id ->
+                                    activeSession.setEndpoint(id, DeliveryEndpoint.OrganizeToFolder)
+                                    pendingWorkbenchTab = WorkbenchTab.Delivery
+                                    backStack.add(CollectionWorkbenchRoute(id))
+                                },
+                                onOpenCollectionPack = { id ->
+                                    activeSession.setEndpoint(id, DeliveryEndpoint.PackToCbz)
+                                    pendingWorkbenchTab = WorkbenchTab.Delivery
+                                    backStack.add(CollectionWorkbenchRoute(id))
+                                },
+                                onOpenActivity = { backStack.add(ActivityRoute) },
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                            )
                         }
                     }
+                }
 
-                    // 用户 2026-10-14 裁决:「默认返回到主页改为触发重置。**只有工作流内部切换不会自动重置**」。
-                    //
-                    // **为什么复位挂在「回到主页」这一侧,而不是 `OrganizeRoute` 的 `DisposableEffect`**:
-                    // 预览页是**根导航的兄弟目的地**(见上方 :100-113),`navigate(PreviewRoute)` 一样会让
-                    // `OrganizeRoute` 离开组合 —— 在离场时复位,预览读到的 `PageOrderState` 会当场变成
-                    // 自动序,点开的图与网格对不上(正是 2026-09-25 修过的那类缺陷)。
-                    // 挂在 `HomeRoute` 上则只在"真的回到主页"时触发;首次启动时复位到初值是幂等的。
-                    //
-                    // 复位三样:页序/排序规则(`organizeState`)、命名结构与覆盖(`namingState`)、
-                    // 当前集合(`activeCollectionId`)。工作流 B 的共享状态全在 `LibrarySteps`
-                    // 内部自持,离开组合即自然归零,无需在此处写第二遍。
-                    LaunchedEffect(Unit) {
-                        activeSession.resetWorkflowSessions(
-                            workspaceKey = readyWorkspaceHandle?.treeUri,
-                            rootPath = libraryRootPath,
-                            collections = organizeCollections,
-                            baseVolumes = baseVolumes,
+                composable<ActivityRoute> {
+                    DestinationSurface {
+                        ActivityPlaceholderScreen(
+                            onBack = { backStack.popOne() },
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                         )
                     }
+                }
+
+                composable<CollectionWorkbenchRoute> { route ->
+                    // 与 LibraryRoute 复用同一条按需异步卷探测路径，离场即取消在途探测。
+                    LaunchedEffect(
+                        readyWorkspaceHandle,
+                        baseVolumes,
+                        outputExistsProbe,
+                        existingComicInfoProbe,
+                    ) {
+                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                        val uri = handle.treeUri.toUri()
+                        val rootName = handle.displayName
+                        volumeLoader.requestProbe(
+                            workspaceKey = handle.treeUri,
+                            rootPath = libraryRootPath,
+                            baseVolumes = baseVolumes,
+                        ) { vols ->
+                            val session by lazy {
+                                SafVolumeProbeSession(
+                                    context = context,
+                                    treeUri = uri,
+                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
+                                )
+                            }
+                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
+                                session.probe(vols)
+                            } else {
+                                val exists = outputExistsProbe ?: session
+                                val info = existingComicInfoProbe ?: session
+                                applyExistingComicInfo(
+                                    volumes = markOutputExists(vols, exists),
+                                    probe = info,
+                                )
+                            }
+                        }
+                    }
+                    DisposableEffect(volumeLoader) {
+                        onDispose { volumeLoader.cancelProbe() }
+                    }
+                    val targetCollection = collections.firstOrNull { it.id == route.collectionId }
+                    val targetVolume = libraryVolumes.firstOrNull { it.id == route.collectionId }
+                    val renameActions = remember(packTreeUri) {
+                        packTreeUri?.let { SafRenameActions(context) }
+                    }
+                    val undoActions = remember(packTreeUri) {
+                        packTreeUri?.let { SafUndoActions(context) }
+                    }
+                    val workbenchPackExecutor = remember(packTreeUri, workspaceHandle?.displayName) {
+                        packTreeUri?.let { uri ->
+                            SafPackExecutor(
+                                context = context,
+                                treeUri = uri,
+                                rootDisplayName = workspaceHandle.displayName,
+                            )
+                        }
+                    }
                     DestinationSurface {
-                        HomeScreen(
-                            onOpenOrganize = { openWorkflow(OrganizeRoute) },
-                            onOpenLibrary = { openWorkflow(LibraryRoute) },
-                            onOrganizeCardBounds = { organizeCardBounds = it },
-                            onLibraryCardBounds = { libraryCardBounds = it },
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            // 工作区条 + 入口准入（2026-10-24 用户裁决 乙/甲/乙）。
-                            //
-                            // **选完停首页，不自动跳**（裁决 2 = 甲）：两条工作流是平级任务，
-                            // 扫描完就替用户跳进某一条等于替他决定了要做什么。选完这条会变成
-                            // 「当前工作区：xxx [更换]」，用户自己点进去。
-                            workspaceState = workspaceState,
-                            onPickWorkspace = { pickWorkspaceFolder.launch(null) },
-                            onOpenWorkspaceList = openWorkspaceList,
+                        CollectionWorkbenchScreen(
+                            collection = targetCollection,
+                            volume = targetVolume,
+                            rootPath = libraryRootPath,
+                            organizeState = activeSession.organizeState,
+                            onOrganizeStateChange = { activeSession.organizeState = it },
+                            namingState = activeSession.namingState,
+                            onNamingStateChange = { activeSession.namingState = it },
+                            endpoint = targetCollection?.let { activeSession.endpointFor(it) }
+                                ?: DeliveryEndpoint.OrganizeToFolder,
+                            onEndpointChange = { next ->
+                                if (targetCollection != null) {
+                                    activeSession.setEndpoint(targetCollection.id, next)
+                                }
+                            },
+                            onVolumeChange = { updated ->
+                                volumeLoader.applyUserEdit(
+                                    libraryVolumes.map { if (it.id == updated.id) updated else it },
+                                )
+                            },
+                            onBack = { backStack.popOne() },
+                            initialTab = pendingWorkbenchTab,
+                            initialSortMode = activeSession.activeSortMode,
+                            onSortModeChange = { activeSession.activeSortMode = it },
+                            portraitDefaultColumns = settings.portraitDefaultColumns,
+                            landscapeDefaultColumns = settings.landscapeDefaultColumns,
+                            previewImageSource = previewImageSource,
+                            renameActions = renameActions,
+                            undoActions = undoActions,
+                            packExecutor = workbenchPackExecutor,
+                            onResetCollection = {
+                                if (targetCollection != null) {
+                                    activeSession.clearEndpoint(targetCollection.id)
+                                    activeSession.organizeState = resetSingleCollectionOrganize(
+                                        activeSession.organizeState,
+                                        targetCollection,
+                                    )
+                                    val imageIds = targetCollection.images.mapTo(HashSet()) { it.id }
+                                    activeSession.namingState = activeSession.namingState.copy(
+                                        overrides = activeSession.namingState.overrides - imageIds,
+                                    )
+                                    baseVolumes.firstOrNull { it.id == targetCollection.id }?.let { base ->
+                                        volumeLoader.applyUserEdit(
+                                            libraryVolumes.map { if (it.id == base.id) base else it },
+                                        )
+                                    }
+                                }
+                            },
                         )
                     }
                 }

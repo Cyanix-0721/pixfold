@@ -314,7 +314,7 @@ class HomeWorkspaceTest {
      */
     @Test
     fun `未点条之前不存在工作区列表弹窗`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧首页工作区条
 
         rule.onNodeWithTag(TAG_WORKSPACE_DIALOG).assertDoesNotExist()
     }
@@ -341,7 +341,7 @@ class HomeWorkspaceTest {
      */
     @Test
     fun `就绪态点工作区条打开列表弹窗`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧首页工作区条
 
         rule.onNodeWithTag(TAG_WORKSPACE_BAR).performClick()
 
@@ -362,7 +362,7 @@ class HomeWorkspaceTest {
      */
     @Test
     fun `弹窗里点添加文件夹不崩且弹窗还在`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧首页工作区条
 
         rule.onNodeWithTag(TAG_WORKSPACE_BAR).performClick()
         rule.onNodeWithTag(TAG_WORKSPACE_ADD).performClick()
@@ -375,7 +375,7 @@ class HomeWorkspaceTest {
     @Test
     fun `懒启动冷启动不扫描 点整理卡才加载并进入工作流`() {
         val source = ReadyWorkspaceSource()
-        rule.setContent { PixFoldApp(workspaceSource = source, lazyWorkspaceStart = true) }
+        rule.setContent { PixFoldApp(workspaceSource = source, lazyWorkspaceStart = true, useLegacyHome = true) } // 过渡期：校验旧首页懒启动
 
         // 冷启动后首页已能显示上次工作区,但一次目录扫描都没发生。
         rule.onNodeWithTag(TAG_WORKSPACE_BAR).assertIsDisplayed()
@@ -412,7 +412,7 @@ class HomeWorkspaceTest {
     @Test
     fun `拖工作区行上报的是被拖那条与目标那条`() {
         val source = TwoEntrySource()
-        rule.setContent { PixFoldApp(workspaceSource = source) }
+        rule.setContent { PixFoldApp(workspaceSource = source, useLegacyHome = true) } // 过渡期：校验旧首页工作区列表弹窗
         rule.onNodeWithTag(TAG_WORKSPACE_BAR).performClick()
 
         dragWorkspaceRow(workspaceRowTag(source.uriA), workspaceRowTag(source.uriB))
@@ -442,7 +442,7 @@ class HomeWorkspaceTest {
     @Test
     fun `使用中标记只出现在当前那一行`() {
         val source = TwoEntrySource()
-        rule.setContent { PixFoldApp(workspaceSource = source) }
+        rule.setContent { PixFoldApp(workspaceSource = source, useLegacyHome = true) } // 过渡期：校验旧首页工作区列表弹窗
         rule.onNodeWithTag(TAG_WORKSPACE_BAR).performClick()
 
         rule.onAllNodesWithText(TestText.of(R.string.workspace_in_use))

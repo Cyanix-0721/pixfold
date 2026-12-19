@@ -58,14 +58,14 @@ class AppNavigationTest {
 
     @Test
     fun `workflow A entry actually opens the grid page`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.onNodeWithTag(TAG_GRID).assertIsDisplayed()
     }
 
     @Test
     fun `list view mode survives opening and closing a preview`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         // 切到列表视图
         rule.onNodeWithTag(TAG_MODE_LIST_OPTION).performClick()
@@ -82,7 +82,7 @@ class AppNavigationTest {
 
     @Test
     fun `tapping a thumbnail opens preview and close returns`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.onNodeWithTag(TAG_GRID).assertIsDisplayed()
 
@@ -95,7 +95,7 @@ class AppNavigationTest {
 
     @Test
     fun `preview opened from grid allows paging`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.onAllNodesWithTag(TAG_GRID_CARD)[0].performClick()
 
@@ -114,7 +114,7 @@ class AppNavigationTest {
         // 大卡"(用户裁决 3 = 乙)之后,这条路走不到了;注入了就绪工作区的本用例,
         // 卷 id 直接来自 `collections`(见 `ComicVolumesFrom`: `id = collection.id`)。
         // 断言的强度没降:仍是"某张具体的卷卡片在",而不是"页面在"。
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_b)).performClick()
         rule.onNodeWithTag(TAG_LIBRARY_PAGE).assertIsDisplayed()
         rule.onAllNodesWithTag(volumeCardTag("trip")).assertCountEquals(1)
@@ -135,7 +135,7 @@ class AppNavigationTest {
 
     @Test
     fun `preview shows the very card that was tapped when page order differs from declaration order`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
         rule.expandChipWaterfall()
@@ -150,7 +150,7 @@ class AppNavigationTest {
 
     @Test
     fun `preview follows the collection currently being sorted`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
         rule.expandChipWaterfall()
@@ -172,7 +172,7 @@ class AppNavigationTest {
     // 声明的首图是 `第十二话`,页序首图才是 `第一话`,断言用后者的 id。
     @Test
     fun `renaming in the preview reaches the naming page and is reflected there`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
         rule.expandChipWaterfall()
@@ -212,7 +212,7 @@ class AppNavigationTest {
     // 漏上报时根里仍是旧值,重建后命名页就会退回建议名。
     @Test
     fun `edits made in the naming step survive a round trip that recreates the step container`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         // 2026-12-06 用户裁决：集合瀑布流默认收起 —— 点集合芯片前先点把手展开。
         rule.expandChipWaterfall()
@@ -247,7 +247,7 @@ class AppNavigationTest {
 
     @Test
     fun `starting from a notification opens the pack step directly`() {
-        rule.setContent { PixFoldApp(openPackOnStart = true, workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(openPackOnStart = true, workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：断言旧双卡片隐藏
         rule.waitForIdle()
 
         // 首页的入口卡片必须已经不在：否则说明压根没导航。
@@ -259,7 +259,7 @@ class AppNavigationTest {
     @Test
     fun `a normal launch still starts on the home screen`() {
         // 反向断言：没有那个 extra 时绝不能自己跳进工作流。
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页入口
         rule.waitForIdle()
 
         rule.onAllNodesWithText(TestText.of(R.string.home_workflow_b)).assertCountEquals(1)
