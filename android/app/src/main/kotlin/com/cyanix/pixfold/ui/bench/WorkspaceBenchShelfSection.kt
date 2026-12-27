@@ -272,13 +272,26 @@ private fun ContinueLastRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
-                Text(
-                    text = "${truncateMiddle(collection.name, maxChars = 14)} · $meta",
-                    style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = collection.name,
+                        style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = " · $meta",
+                        style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
@@ -506,15 +519,15 @@ private fun ShelfGroupHeader(
     onToggleSelectSeries: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = if (group.isLooseGroup) {
-        "${stringResource(R.string.shelf_loose_group_title)} · ${group.cards.size}"
+    val titlePart = if (group.isLooseGroup) {
+        stringResource(R.string.shelf_loose_group_title)
     } else {
-        val vols = pluralStringResource(
-            R.plurals.shelf_volume_count,
-            group.cards.size,
-            group.cards.size,
-        )
-        "${group.name} · $vols"
+        group.name
+    }
+    val countPart = if (group.isLooseGroup) {
+        " · ${group.cards.size}"
+    } else {
+        " · ${pluralStringResource(R.plurals.shelf_volume_count, group.cards.size, group.cards.size)}"
     }
     Row(
         modifier = modifier
@@ -523,14 +536,26 @@ private fun ShelfGroupHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = titlePart,
+                style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = countPart,
+                style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         TextButton(
             onClick = onToggleSelectSeries,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -666,13 +691,13 @@ private fun ShelfGridCard(
                     }
                 }
             }
-            Text(
-                text = truncateMiddleVisual(card.title, maxVisualUnits = 184),
+            TwoLineMiddleEllipsisText(
+                text = card.title,
                 style = MaterialTheme.typography.bodySmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 minLines = 2,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = metaLine,

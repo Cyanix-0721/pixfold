@@ -185,11 +185,11 @@ private fun RecentWorkspaceRow(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = truncateMiddle(label, maxChars = 28),
+                text = label,
                 style = MaterialTheme.typography.bodyMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.MiddleEllipsis,
             )
             Text(
                 text = status,
@@ -295,17 +295,6 @@ internal fun IdleWorkspaceContent(
                         Text(
                             text = stringResource(R.string.bench_start_scan),
                             style = MaterialTheme.typography.labelLargeEmphasized,
-                            maxLines = 1,
-                        )
-                    }
-                    TextButton(
-                        onClick = onOpenWorkspaceList,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bench_switch_workspace),
                             maxLines = 1,
                         )
                     }

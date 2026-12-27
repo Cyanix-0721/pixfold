@@ -138,7 +138,7 @@ fun ProposalRow(
     val hasConflict = proposal.hasConflict
     val isRenamed = proposal.finalName != proposal.image.fileName
     // 要进 semantics{},故先在组合上下文里解析
-    val resetCd = stringResource(R.string.a_table_restore_cd, id)
+    val resetCd = stringResource(R.string.a_table_restore_cd, proposal.image.fileName)
     val editCd = stringResource(R.string.workbench_folder_edit_item_cd, proposal.image.fileName)
     val isCollapsedCompact = compact && !expandedForEdit
 
@@ -225,7 +225,7 @@ fun ProposalRow(
                             MaterialTheme.colorScheme.onSurface
                         },
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(

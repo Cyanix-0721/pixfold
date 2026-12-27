@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -141,6 +142,12 @@ const val TAG_WORKBENCH_BACK_TO_PAGES = "workbench-back-to-pages"
 const val TAG_WORKBENCH_CBZ_SUMMARY = "workbench-cbz-summary"
 const val TAG_WORKBENCH_CBZ_GO_INFO = "workbench-cbz-go-info"
 
+/** [WorkbenchTab] 的配置变更保存器（按 ordinal 存取，不依赖 Java 序列化，R8 安全）。 */
+internal val WorkbenchTabSaver: Saver<WorkbenchTab, Int> = Saver(
+    save = { it.ordinal },
+    restore = { WorkbenchTab.entries.getOrElse(it) { WorkbenchTab.Pages } },
+)
+
 /**
  * 图集工作台（S1 三段壳）：紧凑封面头 + `页面 / 信息 / 交付` 分段。
  *
@@ -192,8 +199,10 @@ fun CollectionWorkbenchScreen(
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     val colId = collection?.id
-    var activeTab by remember(colId, initialTab) { mutableStateOf(initialTab) }
-    var previewIndex by remember(colId) { mutableStateOf<Int?>(null) }
+    var activeTab by rememberSaveable(colId, initialTab, stateSaver = WorkbenchTabSaver) {
+        mutableStateOf(initialTab)
+    }
+    var previewIndex by rememberSaveable(colId) { mutableStateOf<Int?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var resetEpoch by remember(colId) { mutableIntStateOf(0) }
 
@@ -208,8 +217,8 @@ fun CollectionWorkbenchScreen(
     var folderTemplateSheetOpen by remember(colId) { mutableStateOf(false) }
 
     // 整理到文件夹的本地执行态
-    var folderPlanMode by remember(colId) { mutableStateOf(false) }
-    var folderSummaryExpanded by remember(colId) { mutableStateOf(false) }
+    var folderPlanMode by rememberSaveable(colId) { mutableStateOf(false) }
+    var folderSummaryExpanded by rememberSaveable(colId) { mutableStateOf(false) }
     var renameCleanEmptyDirs by remember(colId) { mutableStateOf(false) }
     var renameConfirmFlow by remember(colId) { mutableStateOf(ConfirmFlowState()) }
     var renameReport by remember(colId) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
@@ -243,7 +252,9 @@ fun CollectionWorkbenchScreen(
     val baseBookPages = remember(collection, probedSource) {
         baseBookPagesOf(collection, probedSource)
     }
-    var bookEditMode by remember(colId, initialBookEditMode) { mutableStateOf(initialBookEditMode) }
+    var bookEditMode by rememberSaveable(colId, initialBookEditMode) {
+        mutableStateOf(initialBookEditMode)
+    }
     var bookEditDraft by remember(colId, initialBookEditDraft) {
         mutableStateOf(initialBookEditDraft ?: initialBookEditDraft(baseBookPages))
     }
@@ -494,11 +505,11 @@ fun CollectionWorkbenchScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = truncateMiddle(collection.name, maxChars = 12),
+                                text = collection.name,
                                 style = MaterialTheme.typography.titleLargeEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.MiddleEllipsis,
                             )
                             Text(
                                 text = summaryLine,

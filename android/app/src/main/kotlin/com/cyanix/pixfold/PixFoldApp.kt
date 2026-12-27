@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import com.cyanix.pixfold.data.saf.SafUndoActions
 import com.cyanix.pixfold.data.task.TaskCompletionNotification
 import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
+import com.cyanix.pixfold.ui.bench.WorkbenchTabSaver
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
@@ -308,7 +310,9 @@ fun PixFoldApp(
     // 懒启动下等待「加载完成后再跳」的目标工作流。用户点首页大卡时先记下要去哪，
     // 等扫到非空内容才真正导航；失败/空目录就留在首页，用户能直接换目录。
     var pendingWorkflow by remember { mutableStateOf<NavKey?>(null) }
-    var pendingWorkbenchTab by remember { mutableStateOf(WorkbenchTab.Pages) }
+    var pendingWorkbenchTab by rememberSaveable(stateSaver = WorkbenchTabSaver) {
+        mutableStateOf(WorkbenchTab.Pages)
+    }
     // S8 分享入口状态（独立于常规工作区，支持未授权工作区时直接打开分享 CBZ/ZIP/多图）
     var activeSharePlan by remember { mutableStateOf<ShareImportPlan?>(null) }
     var shareVolumesById by remember {

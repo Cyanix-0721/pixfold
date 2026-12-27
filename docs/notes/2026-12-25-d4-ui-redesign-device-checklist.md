@@ -17,12 +17,12 @@
 
 ## ① 冷启动 & 工作区处理台 / 书架（S1 + M1–M9 + U1–U4）
 
-- [ ] **Release R8 APK 安装与冷启冒烟**：真机安装 R8 精简包并遍历核心路径，验证 Nav3 `@Serializable NavKey`、S5 命名模板与 S6 活动历史序列化 DTO（`889eed8`）、`PixFoldNative` JNI、`AboutLibraries`、`PixFoldSessionViewModel` 与 `material3 1.5.0-rc01` 在混淆压缩后运行期零崩溃。
-- [ ] **未选工作区空态 & 懒启动待扫描（`None` / `Idle`）**：
+- [x] **Release R8 APK 安装与冷启冒烟（r3 只读部分）**：2026-12-25 `app-release-debugsigned.apk`（`5.72 MB`，`mapping.txt` `71.5 MB`）原地覆盖安装 `PID=25335` 零崩溃；冷启 `Idle`、扫描 `16 目录 · 8155 图`、真实 CBZ 懒探测、`AboutLibraries`（`106 项`）、工作区弹窗、活动空态、设置与 S5 模板/规则抽屉均正常（S5 自定义模板与 S6 非空活动历史持久化仍待后续写数据实测）。
+- [x] **未选工作区空态 & 懒启动待扫描（`None` / `Idle`）**（r3 复核 `Idle` 不自动全量扫描、点「开始扫描」正常出结果；未选工作区 `None` 分支仍保持待测）。
   - 未选工作区时隐藏无效「待整理 / 书架」分段，仅展示开放画布 Hero、唯一全宽 `选择文件夹` 主按钮、单层 `最近工作区`（未授权图标高亮 `primary`、点击走重授权）及底部分享提示。
   - 已选工作区冷启后停在 `Idle` 不自动全量扫描；点击「开始扫描」触发扫描态 `LoadingIndicator` 与剩余目录提示，无卡顿。
 - [ ] **待整理目录树（S1 / S2）**：
-  - 仅保留目录树视图（无 `[封面] [目录树]` 切换）；「按目录分组 | 按前缀分组」等宽铺满摘要正下方；展开/收起使用线性 `ic_chevron_right`（旋 90°）；嵌套父目录原样显示、不猜测作者。
+  - 仅保留目录树视图（无 `[封面] [目录树]` 切换）；「按目录分组 | 按前缀分组」等宽铺满摘要正下方；展开/收起使用线框文件夹图标（合上闭合 / 展开斜盖 `primary` 高亮）；嵌套父目录原样显示、不猜测作者。
   - 实测改类型 / 拆 / 并 / 忽略 / 恢复与底栏唯一主按钮「全部确认」，全部确认后自动切换至「书架」；确认分组/认定改动不触碰文件系统。
 - [ ] **3 列书架与大目录懒探测流畅度（S1 / S2 / M1）**：
   - 3 列 2:3 封面、2 行视觉宽度中段省略标题、`tnum` 元信息、无彩色胶囊堆叠；同名系列已确认 ZIP/CBZ 正确并入同名系列行，孤立归档回落散图组并保序。
@@ -38,7 +38,7 @@
 - [ ] **S2 统一导入与归档只读预览**：
   - 真实 `.zip` / `.cbz` 进入工作台「页面」分段时异步探测中央目录、正确加载封面与总页数；展示只读提示条；缺 `ComicInfo.xml` 时显示横幅且点「去补全」直跳「信息」分段。
   - 页面网格 4 列排版与 `1a` 紧凑列数按钮（`⊞ N`）点击/无障碍播报正常；长文件名网格与列表行中段省略保留尾码，固定卡片 `primary` 描边与 `PinToggle` 颜色过渡清晰。
-- [ ] **全屏 `ImagePreview` 全面屏适配与手势（U4 / `d4/ui-polish-m3e`）**：
+- [x] **全屏 `ImagePreview` 全面屏适配与手势（U4 / `d4/ui-polish-m3e`）**（2026-12-25 r3 实测 `1599 张` CBZ 只读预览：顶部胶囊/`48dp` 关闭按钮与底部 `HorizontalFloatingToolbar` 距底 `22dp` 无遮挡；单击沉浸隐藏、双击 `2.0×` 复位胶囊、左滑 `0002.jpg` 不闪黑）。
   - 核对挖孔状态栏与底部手势条 insets 下顶部文件名胶囊、48dp tonal 关闭按钮与底部活力 `HorizontalFloatingToolbar`（上一页 / 页码 / 重命名 / 下一页；归档只读态无改名入口）无遮挡、无边缘手势误触。
   - 实测单击沉浸态隐藏/恢复浮层、双击 `1×↔2×` 弹性缩放、双指缩放平移、缩放 `> 1.05×` 复位胶囊归位、以及未缩放左右跟手滑页不闪黑。
 - [ ] **S3 终点 1 — `整理到文件夹`（原地终态）**：
@@ -121,7 +121,16 @@
   - 将系统字体调至 **1.3×**（ColorOS OEM 字体，361dp 窄屏）复核连接式切换组（主题模式 3 连、网格/列表 2 连、全部/仅问题 2 连）及 S1–S8 核心界面中英文零裁切、零溢出。
 - [ ] **60/120Hz 动效与模糊手感**：
   - 实测 `MotionScheme.expressive()` 弹簧形变、`DialogBlurHost` 打开/关闭弹窗时 `0dp↔12dp` 高斯模糊与压暗平滑无闪烁、长按拖拽 `DragGhost` 浮起描边在 OLED 纯黑下辨识度、`ScrollToTopButton` 弹性缩放进退场与系统边缘手势共存。
-- [ ] **真机收尾清理（`pixfold-device-testing`）**：
+- [x] **真机收尾清理（`pixfold-device-testing`）**（2026-12-25 r3 完毕：`font_scale=1.0`、`wm user-rotation free`、`/data/local/tmp/*.xml|*.png` 残留 `0`、`stayon=false`、`am force-stop`、`logcat -b crash -d` `0` 行）。
   - 确认设备 `test` 工作区无新增测试文件或未授权遗留改动。
   - 清理 `/data/local/tmp/` 下的临时截图、UI dump 或调试文件。
   - 核对 `adb logcat -b crash -d` 长度为 0，并向用户完整回报本轮实测读数与勾选状态（推送与合回 `dev` 由用户决策）。
+
+---
+
+## r3 实测新发现待修清单（2026-12-25 · PJX110 Release R8 → r4 已全部闭环）
+
+1. [x] **S7 `1599` 页底栏截断**：根因 = `PageActionBar` 内部 `Spacer(weight(1f))` 与 `leading` `weight(1f)` 平分宽度；新增 `leadingFillWidth = true` 后 r4 `pf4_01_s7_1599.png` 实测宽 `357px→743px`（`102dp→212dp`），完整显示 `共 1599 张 / +0 增 · 0 替 · -0 删`。
+2. [x] **`1.3×` 4 列网格中段省略吞页码尾号**：`DraggableThumbCard` 收紧 `horizontal = 6.dp` + `letterSpacing = 0.sp` + `tnum` 后 r4 `pf4_02_grid_13x.png` 实测 `0029.jpg`..`0043.jpg` 全部完整显示无省略。
+3. [x] **横竖屏切换工作台 Tab 重置**：`activeTab` / `pendingWorkbenchTab` 等改用 R8 安全 `WorkbenchTabSaver` + `rememberSaveable` 后 r4 `pf4_03_landscape_delivery.png` 旋转仍停在 `交付` Tab（注：横屏 `361dp` 矮高下摘要卡可视区偏窄，可滚动，留作后续紧凑横屏优化点）。
+4. [x] **单行改名重置按钮 TalkBack 暴露原始 SAF URI**：`ProposalTable.kt` 改传 `proposal.image.fileName` 后 r4 `pf4_04_reset_cd.xml` 实测 `cd='恢复建议值 000.jpg'`。

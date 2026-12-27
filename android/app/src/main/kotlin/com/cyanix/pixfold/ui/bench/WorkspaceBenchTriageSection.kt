@@ -306,7 +306,11 @@ internal fun TriageSectionContent(
                         Icon(
                             painter = painterResource(R.drawable.ic_chevron_right),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (ignoredExpanded) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier
                                 .size(18.dp)
                                 .rotate(if (ignoredExpanded) 90f else 0f),
@@ -346,11 +350,11 @@ internal fun TriageSectionContent(
                             },
                             content = {
                                 Text(
-                                    text = truncateMiddle(candidate.displayName, maxChars = 22),
+                                    text = candidate.displayName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.MiddleEllipsis,
                                 )
                             },
                         )
@@ -493,12 +497,20 @@ private fun TriageFolderRow(
             .semantics { contentDescription = toggleCd },
         leadingContent = {
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                painter = painterResource(
+                    if (node.isExpanded) {
+                        R.drawable.ic_folder_expanded
+                    } else {
+                        R.drawable.ic_folder_closed
+                    },
+                ),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(if (node.isExpanded) 90f else 0f),
+                tint = if (node.isExpanded) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp),
             )
         },
         supportingContent = {
@@ -512,11 +524,11 @@ private fun TriageFolderRow(
         },
         content = {
             Text(
-                text = truncateMiddle(node.name, maxChars = 24),
+                text = node.name,
                 style = MaterialTheme.typography.bodyMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.MiddleEllipsis,
             )
         },
     )
@@ -587,7 +599,7 @@ private fun TriageCandidateRow(
     }
     val titleContent: @Composable () -> Unit = {
         Text(
-            text = truncateMiddle(candidate.displayName, maxChars = 22),
+            text = candidate.displayName,
             style = MaterialTheme.typography.bodyMediumEmphasized,
             color = if (candidate.disposition == CandidateDisposition.Confirmed) {
                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -595,7 +607,7 @@ private fun TriageCandidateRow(
                 MaterialTheme.colorScheme.onSurface
             },
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.MiddleEllipsis,
         )
     }
     val trailing: (@Composable () -> Unit)? = if (mergeMode) {

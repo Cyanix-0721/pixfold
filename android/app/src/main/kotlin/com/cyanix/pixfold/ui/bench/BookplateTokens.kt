@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +113,79 @@ private fun charVisualUnit(ch: Char): Int = when {
     ch in '\u0020'..'\u007E' || ch == '·' -> 6
     ch == '…' -> 9
     else -> 12
+}
+
+/**
+ * 真实测量驱动的 2 行「首尾省略」文本：在可用宽度下未溢出时显示原文；
+ * 溢出时按 55% 头 + `…` + 45% 尾二分查找最大可完整显示预算，并用 `Clip` 收口，杜绝双省略。
+ */
+@Composable
+fun TwoLineMiddleEllipsisText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    minLines: Int = 2,
+    maxLines: Int = 2,
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = constraints.maxWidth
+        val display = if (maxWidthPx <= 0 || text.isEmpty()) {
+            text
+        } else {
+            val fullMeasure = measurer.measure(
+                text = text,
+                style = style,
+                maxLines = maxLines,
+                constraints = constraints.copy(minWidth = 0, minHeight = 0),
+            )
+            if (!fullMeasure.hasVisualOverflow) {
+                text
+            } else {
+                var lo = 2
+                var hi = text.length - 1
+                var best = "…"
+                while (lo <= hi) {
+                    val mid = (lo + hi) ushr 1
+                    val candidate = fitMiddleBudget(text, mid)
+                    val measured = measurer.measure(
+                        text = candidate,
+                        style = style,
+                        maxLines = maxLines,
+                        constraints = constraints.copy(minWidth = 0, minHeight = 0),
+                    )
+                    if (!measured.hasVisualOverflow) {
+                        best = candidate
+                        lo = mid + 1
+                    } else {
+                        hi = mid - 1
+                    }
+                }
+                best
+            }
+        }
+        Text(
+            text = display,
+            style = style,
+            color = color,
+            minLines = minLines,
+            maxLines = maxLines,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+private fun fitMiddleBudget(text: String, maxChars: Int): String {
+    if (text.length <= maxChars || maxChars <= 1) return text
+    val budget = maxChars - 1
+    val head = ((budget * 55) + 50) / 100
+    val tail = (budget - head).coerceAtLeast(0)
+    return buildString {
+        append(text.take(head.coerceAtLeast(1)))
+        append('…')
+        if (tail > 0) append(text.takeLast(tail))
+    }
 }
 
 /**

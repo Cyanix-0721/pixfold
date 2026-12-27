@@ -286,7 +286,11 @@ fun ShareLandingScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                         ) {
-                            Text(truncateMiddle(plan.collection.name, maxChars = 20))
+                            Text(
+                                text = plan.collection.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
                         }
                     }
                 }
@@ -304,7 +308,11 @@ fun ShareLandingScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                         ) {
-                            Text(truncateMiddle(plan.collection.name, maxChars = 20))
+                            Text(
+                                text = plan.collection.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
                         }
                     }
                 }
@@ -357,11 +365,11 @@ private fun SharedArchiveRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = truncateMiddle(collection.name, maxChars = 22),
+                    text = collection.name,
                     style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
                     text = subtitle,

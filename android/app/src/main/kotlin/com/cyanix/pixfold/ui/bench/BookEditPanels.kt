@@ -355,6 +355,7 @@ fun BookEditPagesPanel(
         }
 
         PageActionBar(
+            leadingFillWidth = true,
             leading = {
                 Text(
                     text = stringResource(
@@ -368,6 +369,7 @@ fun BookEditPagesPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             trailing = {
@@ -378,7 +380,11 @@ fun BookEditPagesPanel(
                         .heightIn(min = 48.dp)
                         .testTag(TAG_BOOK_EDIT_GO_DELIVERY),
                 ) {
-                    Text(stringResource(R.string.book_edit_go_delivery))
+                    Text(
+                        text = stringResource(R.string.book_edit_go_delivery),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             },
         )

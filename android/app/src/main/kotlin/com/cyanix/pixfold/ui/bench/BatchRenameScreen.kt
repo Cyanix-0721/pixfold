@@ -41,8 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -639,14 +642,43 @@ fun BatchRenameScreen(
                                     softWrap = false,
                                     modifier = Modifier.widthIn(min = 32.dp),
                                 )
-                                Text(
-                                    text = schemeSummaryText,
-                                    style = MaterialTheme.typography.labelMedium.withTnum(),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                val summarySep = " · "
+                                val sepIdx = schemeSummaryText.indexOf(summarySep)
+                                if (sepIdx > 0) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clearAndSetSemantics {
+                                                text = AnnotatedString(schemeSummaryText)
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = schemeSummaryText.substring(0, sepIdx),
+                                            style = MaterialTheme.typography.labelMedium.withTnum(),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.MiddleEllipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Text(
+                                            text = schemeSummaryText.substring(sepIdx),
+                                            style = MaterialTheme.typography.labelMedium.withTnum(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = schemeSummaryText,
+                                        style = MaterialTheme.typography.labelMedium.withTnum(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                                 Icon(
                                     painter = painterResource(R.drawable.ic_chevron_right),
                                     contentDescription = null,

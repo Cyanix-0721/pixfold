@@ -743,7 +743,7 @@ private fun ThemeModeToggleGroup(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        painter = painterResource(themeModeIcon(mode)),
+                        painter = painterResource(themeModeIcon(mode, checked = checked)),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1247,10 +1247,10 @@ internal fun openExternalUrl(context: android.content.Context, url: String, fail
 
 // ---------------- 枚举 -> 文案 / 图标(集中在一处,避免散落) ----------------
 
-private fun themeModeIcon(mode: ThemeMode): Int = when (mode) {
+private fun themeModeIcon(mode: ThemeMode, checked: Boolean): Int = when (mode) {
     ThemeMode.System -> R.drawable.ic_contrast
-    ThemeMode.Light -> R.drawable.ic_light_mode
-    ThemeMode.Dark -> R.drawable.ic_dark_mode
+    ThemeMode.Light -> if (checked) R.drawable.ic_light_mode_filled else R.drawable.ic_light_mode
+    ThemeMode.Dark -> if (checked) R.drawable.ic_dark_mode_filled else R.drawable.ic_dark_mode
 }
 
 private fun themeModeLabel(mode: ThemeMode): Int = when (mode) {
