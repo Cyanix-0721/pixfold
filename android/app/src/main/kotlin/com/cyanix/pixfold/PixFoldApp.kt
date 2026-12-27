@@ -58,9 +58,13 @@ import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
 import com.cyanix.pixfold.data.RawShareRequest
+import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
 import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.data.cleanupStaleSharedImports
+import com.cyanix.pixfold.data.clearAllSharedImports
+import com.cyanix.pixfold.data.measureSharedImportsCache
 import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
 import com.cyanix.pixfold.domain.bench.ActivityKind
@@ -485,6 +489,11 @@ fun PixFoldApp(
     // 拿着旧 Configuration 的字符串（lint `LocalContextGetResourceValueCall`）。
     var interruptedSnapshot by remember {
         mutableStateOf<com.cyanix.pixfold.domain.task.PackTaskSnapshot?>(null)
+    }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            cleanupStaleSharedImports(context.cacheDir)
+        }
     }
     LaunchedEffect(Unit) {
         val taskStore = com.cyanix.pixfold.data.task.PackTaskStore(context)
@@ -1431,12 +1440,26 @@ fun PixFoldApp(
                 }
 
                 composable<SettingsRoute> {
+                    var shareCacheStats by remember { mutableStateOf(SharedImportsCacheStats(0, 0L)) }
+                    LaunchedEffect(Unit) {
+                        shareCacheStats = withContext(Dispatchers.IO) {
+                            measureSharedImportsCache(context.cacheDir)
+                        }
+                    }
                     DestinationSurface {
                         SettingsScreen(
                             settings = displayedSettings,
                             onChange = updateSettings,
                             onBack = { backStack.popOne() },
                             onOpenLicenses = { backStack.add(LicensesRoute) },
+                            shareCacheStats = shareCacheStats,
+                            onClearShareCache = {
+                                withContext(Dispatchers.IO) {
+                                    val freed = clearAllSharedImports(context.cacheDir)
+                                    shareCacheStats = measureSharedImportsCache(context.cacheDir)
+                                    freed
+                                }
+                            },
                         )
                     }
                 }

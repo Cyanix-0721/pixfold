@@ -10,13 +10,20 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.cyanix.pixfold.PixFoldApp
+import com.cyanix.pixfold.data.RawShareRequest
+import com.cyanix.pixfold.data.cleanupStaleSharedImports
+import com.cyanix.pixfold.data.clearAllSharedImports
 import com.cyanix.pixfold.data.clearShareIntentExtras
 import com.cyanix.pixfold.data.extractShareRequest
+import com.cyanix.pixfold.data.measureSharedImportsCache
+import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.data.saf.SafArchiveReader
 import com.cyanix.pixfold.data.saf.SafPageBytes
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.SharedIncomingItem
+import com.cyanix.pixfold.domain.bench.SharedItemKind
 import com.cyanix.pixfold.domain.bench.buildShareImportPlan
+import com.cyanix.pixfold.domain.bench.classifySharedItem
 import com.cyanix.pixfold.domain.settings.InMemorySettingsStore
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.model.SourceItem
@@ -269,6 +276,147 @@ class S8ShareImportTest {
             assertContentEquals(page2Bytes, pageBytes.openStream(looseUri)?.use { it.readBytes() })
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun stageSharedRequestToCache_sniffs_extensionless_cbz_zip_and_image_under_octet_stream() {
+        val context = RuntimeEnvironment.getApplication()
+        val tempDir = File(context.cacheDir, "s8_sniff_test_${System.nanoTime()}").apply { mkdirs() }
+        val batchId = "sniff_${System.nanoTime()}"
+        try {
+            val cbzNoExt = File(tempDir, "comic_blob")
+            ZipOutputStream(FileOutputStream(cbzNoExt)).use { zos ->
+                zos.putNextEntry(ZipEntry("ComicInfo.xml"))
+                zos.write("<ComicInfo />".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("001.jpg"))
+                zos.write(byteArrayOf(0x01, 0x02))
+                zos.closeEntry()
+            }
+            val zipNoExt = File(tempDir, "archive_blob")
+            ZipOutputStream(FileOutputStream(zipNoExt)).use { zos ->
+                zos.putNextEntry(ZipEntry("001.jpg"))
+                zos.write(byteArrayOf(0x03, 0x04))
+                zos.closeEntry()
+            }
+            val pngNoExt = File(tempDir, "image_blob").apply {
+                writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D))
+            }
+            val textNoExt = File(tempDir, "plain_blob").apply {
+                writeText("not an archive or image")
+            }
+
+            val staged = stageSharedRequestToCache(
+                context = context,
+                request = RawShareRequest(
+                    uris = listOf(cbzNoExt, zipNoExt, pngNoExt, textNoExt).map { Uri.fromFile(it) },
+                    mimeType = "application/octet-stream",
+                    sourceAppLabel = "QQ",
+                ),
+                batchId = batchId,
+            )
+
+            assertEquals(4, staged.size)
+            assertEquals(SharedItemKind.Cbz, classifySharedItem(staged[0].displayName, staged[0].mimeType))
+            assertEquals(SharedItemKind.Zip, classifySharedItem(staged[1].displayName, staged[1].mimeType))
+            assertEquals(SharedItemKind.Image, classifySharedItem(staged[2].displayName, staged[2].mimeType))
+            assertEquals(SharedItemKind.Unsupported, classifySharedItem(staged[3].displayName, staged[3].mimeType))
+        } finally {
+            tempDir.deleteRecursively()
+            File(context.cacheDir, "shared_imports/$batchId").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cleanupStaleSharedImports_removes_only_expired_batch_dirs() {
+        val tempCache = File(
+            RuntimeEnvironment.getApplication().cacheDir,
+            "s8_cleanup_test_${System.nanoTime()}",
+        )
+        val root = File(tempCache, "shared_imports")
+        val now = 1_800_000_000_000L
+        val hourMs = 60L * 60 * 1000L
+        try {
+            val expired = File(root, "expired_batch").apply {
+                mkdirs()
+                File(this, "old.cbz").writeBytes(byteArrayOf(1))
+                setLastModified(now - 25 * hourMs)
+            }
+            val fresh = File(root, "fresh_batch").apply {
+                mkdirs()
+                File(this, "new.cbz").writeBytes(byteArrayOf(2))
+                setLastModified(now - hourMs)
+            }
+
+            cleanupStaleSharedImports(cacheDir = tempCache, nowEpochMillis = now)
+
+            assertEquals(false, expired.exists())
+            assertTrue(fresh.exists())
+        } finally {
+            tempCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun measureSharedImportsCache_counts_nested_files_and_bytes() {
+        val tempCache = File(
+            RuntimeEnvironment.getApplication().cacheDir,
+            "s8_measure_test_${System.nanoTime()}",
+        )
+        try {
+            val emptyStats = measureSharedImportsCache(tempCache)
+            assertTrue(emptyStats.isEmpty)
+            assertEquals(0, emptyStats.fileCount)
+            assertEquals(0L, emptyStats.totalBytes)
+
+            val root = File(tempCache, "shared_imports")
+            File(root, "batch_a").apply {
+                mkdirs()
+                File(this, "vol1.cbz").writeBytes(ByteArray(128))
+                File(this, "vol2.cbz").writeBytes(ByteArray(256))
+            }
+            File(root, "batch_b/nested").apply {
+                mkdirs()
+                File(this, "page.png").writeBytes(ByteArray(64))
+            }
+
+            val stats = measureSharedImportsCache(tempCache)
+            assertEquals(false, stats.isEmpty)
+            assertEquals(3, stats.fileCount)
+            assertEquals(448L, stats.totalBytes)
+        } finally {
+            tempCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun clearAllSharedImports_deletes_all_batches_and_returns_freed_stats() {
+        val tempCache = File(
+            RuntimeEnvironment.getApplication().cacheDir,
+            "s8_clear_all_test_${System.nanoTime()}",
+        )
+        val root = File(tempCache, "shared_imports")
+        try {
+            val fresh = File(root, "fresh_batch").apply {
+                mkdirs()
+                File(this, "new.cbz").writeBytes(ByteArray(300))
+            }
+            val another = File(root, "another_batch").apply {
+                mkdirs()
+                File(this, "p1.jpg").writeBytes(ByteArray(120))
+                File(this, "p2.jpg").writeBytes(ByteArray(80))
+            }
+
+            val freed = clearAllSharedImports(tempCache)
+
+            assertEquals(3, freed.fileCount)
+            assertEquals(500L, freed.totalBytes)
+            assertEquals(false, fresh.exists())
+            assertEquals(false, another.exists())
+            assertTrue(measureSharedImportsCache(tempCache).isEmpty)
+        } finally {
+            tempCache.deleteRecursively()
         }
     }
 }

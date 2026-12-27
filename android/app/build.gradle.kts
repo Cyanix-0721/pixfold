@@ -258,9 +258,8 @@ abstract class CargoNdkBuildTask : DefaultTask() {
                     add("--features")
                     add("jni-bridge")
                 }
-                // .mise.toml 声明 rust 之后，run-gradle.bat 的 `mise exec` 会注入 RUSTUP_TOOLCHAIN
-                // （指向 mise 装的 msvc host）⇒ cargo 会用 msvc 工具链 + scoop 的 link.exe 而链接失败。
-                // 显式压回去：这里要的始终是 GNU host。
+                // .mise.toml 声明 rust 之后，run-gradle.bat 的 `mise exec` 会注入 RUSTUP_TOOLCHAIN，
+                // 这里显式锁定工具链（默认 stable-x86_64-pc-windows-msvc，可用 -Ppixfold.rustToolchain 覆盖）以防漂移。
                 environment("RUSTUP_TOOLCHAIN", toolchain.get())
                 environment("CARGO_TARGET_${envTriple.uppercase()}_LINKER", clang.absolutePath)
                 environment("CC_$envTriple", clang.absolutePath)
@@ -349,7 +348,7 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
         providers.gradleProperty("pixfold.rustToolchain").orNull
-            ?: "stable-x86_64-pc-windows-gnu",
+            ?: "stable-x86_64-pc-windows-msvc",
     )
     // 即使 debug 构建也用 release profile：Rust 的 debug 产物有 9 MB、且慢一个量级，
     // 而这一层是纯 IO（没有要单步进去的 Rust 逻辑）。
@@ -437,7 +436,7 @@ dependencies {
 }
 // ==================== host 版 Rust 库（JVM 单测用） ====================
 //
-// JVM 单测跑在 Windows 的 JVM 上，要加载的是 x86_64-pc-windows-gnu 的 `pixfold_core.dll`
+// JVM 单测跑在 Windows 的 JVM 上，要加载的是 x86_64-pc-windows-msvc 的 `pixfold_core.dll`
 // —— 与 Android 的 .so 同一个 crate、同一个 `jni-bridge` feature，只是目标三元组不同。
 //
 // 由此，**同一套契约测试能对两份实现都跑**：Kotlin 默认实现（`KotlinCbzCodec`）与
@@ -468,8 +467,8 @@ abstract class CargoHostBuildTask : DefaultTask() {
 
     @TaskAction
     fun build() {
-        // host 三元组固定为 windows-gnu：本仓库的构建宿主是 Windows + MinGW（无 MSVC）。
-        val triple = "x86_64-pc-windows-gnu"
+        // host 三元组默认 windows-msvc：Windows 宿主装有 Visual Studio Build Tools（VCTools）提供 link.exe 与 Windows SDK。
+        val triple = "x86_64-pc-windows-msvc"
         execOps.exec {
             workingDir = rustDir.get().asFile
             executable = cargoExecutable.get()
@@ -501,7 +500,7 @@ val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
     cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
         providers.gradleProperty("pixfold.rustToolchain").orNull
-            ?: "stable-x86_64-pc-windows-gnu",
+            ?: "stable-x86_64-pc-windows-msvc",
     )
     outputDir.set(layout.buildDirectory.dir("rustHostLib"))
 }

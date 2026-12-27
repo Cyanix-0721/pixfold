@@ -14,7 +14,7 @@
 | S6 | `542147d` | 活动中心（按日分组历史、三档筛选、报告复用、撤销、仅重试失败项、完成 Snackbar 与持久化）+ 单测 |
 | S7 | `2254da3` | 改书（页面替换 / 添加 / 删除、差异预览、`ArchiveEntryUri` 重打包、`pageOrder` 同步修复）+ 单测 |
 | S8 | `c8b1a6a` | 分享入口（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`、扩展名优先判定、单/多本 CBZ/ZIP 与多图直达、临时只读副本提示与 SAF 另存目录）+ 单测 |
-| S9 | 本次提交 | 视觉清扫（移除两处嵌套双描边、活动列表行去胶囊、「更新元数据报告」精准标题、全 `ui/bench` `RoundedCornerShape(` 守卫与 S6 标题断言）+ 本文档 |
+| S9 | `e329224` | 视觉清扫（移除两处嵌套双描边、活动列表行去胶囊、「更新元数据报告」精准标题、全 `ui/bench` `RoundedCornerShape(` 守卫与 S6 标题断言）+ 本文档 |
 
 **红线守卫确认**：全夜间零改动 `android/domain/{sort,naming,pack,comic}`、`SchemeEditor.kt` 与 `android/app/src/test/snapshots/`；未连接任何真机、未运行 `adb`、未执行 `git push`。
 
@@ -40,10 +40,11 @@
 
 | # | 事项 | 当前实现 | 推荐默认 |
 | --- | --- | --- | --- |
-| 1 | 活动历史保留上限 | `MAX_ACTIVITY_RECORDS = 100` 条（FIFO 自动裁剪） | 维持 100 条；若希望按天保留（如 30 天）可另行调整 |
-| 2 | 分享临时缓存清理策略 | `cacheDir/shared_imports/` 满 24 小时在下次分享时自动清理 | 维持自动清理；若经常分享大体积 CBZ 可在设置页补手动清理按钮 |
-| 3 | S6 / S7 / S8 / S9 视觉画廊复核 | 已全部通过离线逐图目视检查并完成 S9 细节清扫 | 明早浏览画廊，提出任何文案/间距/配色微调意见 |
-| 4 | 推送与合回 `dev` 时机 | 7 个提交均在本地 `d4/ui-redesign`（未推送） | 真机核对通过后由用户推送并合回 `dev`（遵循 `AGENTS.md` §6） |
+| 1 | 活动历史保留上限 | `MAX_ACTIVITY_RECORDS = 100` 条（FIFO 自动裁剪） | **已裁决（2026-12-25）：维持 100 条** |
+| 2 | 分享临时缓存清理策略 | `cacheDir/shared_imports/` 满 24h 自动清理（冷启动与下次分享），并已在设置页「存储 → 清理分享临时缓存」新增手动清理入口（含占用统计、二次确认弹窗与释放反馈） | **已裁决并落地（2026-12-25）** |
+| 3 | S6 `ExecutionReportPage.titleOverride` | 复用同一 `ExecutionReportPage`，仅对 `UpdateMetadata` 标题显示为「更新元数据报告」 | **已裁决（2026-12-24）：保留现状** |
+| 4 | S6–S9 预览画廊确认 | `s6_visual_preview.md`–`s9_visual_preview.md` + 设置页缓存清理 `settings_cache_visual_preview.md`（r3） | **已确认（2026-12-25）；待用户确认提交与择机真机核对** |
+| 5 | 推送与合回 `dev` 时机 | 已有 9 个本地提交在 `d4/ui-redesign`（未推送）；本轮 MSVC + 分享缓存清理改动待用户确认提交 | 真机核对后由用户推送并合回 `dev`（遵循 `AGENTS.md` §6） |
 
 ## 4. 明早真机核对总清单（S5–S9）
 
@@ -63,3 +64,14 @@
   - 分享多张图片：确认直达「分享散图」工作台；选择 SAF 另存目录后可真实导出新 CBZ；旋转屏幕不重复触发导入。
 - **S9 全局视觉**：
   - 纯黑 OLED 深色模式、普通深色模式与浅色模式下核对无嵌套双描边、无胶囊堆叠、数字等宽对齐（`tnum`）、边缘无多余框线。
+
+## 5. 2026-12-24 / 2026-12-25 追记
+
+1. **Rust 工具链切 MSVC 接线迁移（已完成 · 2026-12-25）**：
+   - [android/app/build.gradle.kts](../../android/app/build.gradle.kts) 3 处 `windows-gnu` 默认值及注释已全部迁为 `stable-x86_64-pc-windows-msvc` / `x86_64-pc-windows-msvc`；[environment.md](environment.md) §12.9、[rust-core-migration.md](rust-core-migration.md) 与 [INDEX.md](../INDEX.md) 已同步。
+   - 实测 `:app:cargoBuildHost :app:cargoBuildAndroid --no-build-cache --rerun` 通过（`BUILD SUCCESSFUL in 41s`）：产出 `pixfold_core.dll`（393,216 B）、`arm64-v8a/libpixfold_core.so`（559,184 B）、`x86_64/libpixfold_core.so`（620,096 B）；`cargo test --target x86_64-pc-windows-msvc` **101 项全绿**（22 unit + 2 golden + 3 jni_guards + 55 rewrite + 19 writer）。
+2. **S8 加固与 README 已先提交（2026-12-25）**：
+   - S8 三项加固（`86311a1`）与 `README.md` 的 MSVC 说明（`85743bc`）已独立提交至本地 `d4/ui-redesign`（未推送）。
+3. **设置页「存储 → 清理分享临时缓存」已落地（2026-12-25，待用户确认提交）**：
+   - 新增 `SharedImportsCacheStats` / `measureSharedImportsCache` / `clearAllSharedImports`、中英资源与 `SettingsScreen`「存储」分区 + 二次确认弹窗，已完成 r1–r3 离线预览自检与 2 次变异击杀。
+

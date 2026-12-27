@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
+import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
@@ -122,6 +123,7 @@ class SettingsScreenTest {
             TAG_SETTINGS_COLUMNS_LANDSCAPE,
             TAG_SETTINGS_PREDICTIVE_BACK,
             TAG_SETTINGS_REFRESH_RATE,
+            TAG_SETTINGS_CLEAR_SHARE_CACHE,
             TAG_SETTINGS_VERSION,
             TAG_SETTINGS_REPO,
             TAG_SETTINGS_RELEASE,
@@ -528,5 +530,63 @@ class SettingsScreenTest {
         currentSettings = currentSettings.copy(portraitDefaultColumns = 3)
         rule.waitForIdle()
         assertEquals(3, rendered?.portraitDefaultColumns)
+    }
+
+    @Test
+    fun `clear share cache row is disabled when cache is empty`() {
+        show()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `clear share cache opens confirm dialog, invokes callback, and updates feedback`() {
+        var clearCalls = 0
+        val initialStats = SharedImportsCacheStats(fileCount = 3, totalBytes = 5L * 1024L * 1024L)
+        rule.setContent {
+            var settings by remember { mutableStateOf(PixFoldSettings()) }
+            var stats by remember { mutableStateOf(initialStats) }
+            PixFoldTheme(settings = settings) {
+                SettingsScreen(
+                    settings = settings,
+                    onChange = { settings = it },
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    shareCacheStats = stats,
+                    onClearShareCache = {
+                        clearCalls += 1
+                        val freed = stats
+                        stats = SharedImportsCacheStats(0, 0L)
+                        freed
+                    },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val row = rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE)
+        row.performScrollTo()
+        row.assertIsEnabled()
+        row.performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG).assertExists()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        assertEquals(1, clearCalls, "确认清理后应调用一次 onClearShareCache 回调")
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsNotEnabled()
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val filesText = appContext.resources.getQuantityString(R.plurals.settings_share_cache_files, 3, 3)
+        val expectedText = appContext.getString(
+            R.string.settings_clear_share_cache_done,
+            filesText,
+            "5.0 MB",
+        )
+        rule.onAllNodesWithText(expectedText, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+            .let { assertTrue(it, "清理完成后应展示释放反馈文案: $expectedText") }
     }
 }

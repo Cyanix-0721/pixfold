@@ -8,11 +8,15 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
+import com.cyanix.pixfold.data.saf.readZipCentralDirectory
 import com.cyanix.pixfold.domain.bench.SharedIncomingItem
+import com.cyanix.pixfold.domain.bench.SharedItemKind
+import com.cyanix.pixfold.domain.bench.classifySharedItem
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.util.UUID
 
 private const val TAG = "ShareIntentParser"
@@ -98,6 +102,46 @@ fun resolveAppLabel(context: Context, packageName: String): String? = try {
     null
 }
 
+/** `cacheDir/shared_imports/` 暂存目录的统计结果。 */
+data class SharedImportsCacheStats(
+    val fileCount: Int,
+    val totalBytes: Long,
+) {
+    val isEmpty: Boolean get() = fileCount == 0 && totalBytes == 0L
+}
+
+/** 统计 `cacheDir/shared_imports/` 下所有普通文件的数量与字节总和。 */
+fun measureSharedImportsCache(cacheDir: File): SharedImportsCacheStats {
+    val root = File(cacheDir, SHARED_IMPORTS_DIR)
+    if (!root.exists() || !root.isDirectory) return SharedImportsCacheStats(0, 0L)
+    var count = 0
+    var bytes = 0L
+    root.walkTopDown()
+        .filter { it.isFile }
+        .forEach { file ->
+            count += 1
+            bytes += file.length().coerceAtLeast(0L)
+        }
+    return SharedImportsCacheStats(fileCount = count, totalBytes = bytes)
+}
+
+/** 手动清空 `cacheDir/shared_imports/` 下所有临时分享副本，返回实际释放的文件数与字节数。 */
+fun clearAllSharedImports(cacheDir: File): SharedImportsCacheStats {
+    val before = measureSharedImportsCache(cacheDir)
+    val root = File(cacheDir, SHARED_IMPORTS_DIR)
+    if (root.exists() && root.isDirectory) {
+        val children = root.listFiles() ?: emptyArray()
+        for (child in children) {
+            runCatching { child.deleteRecursively() }
+        }
+    }
+    val after = measureSharedImportsCache(cacheDir)
+    return SharedImportsCacheStats(
+        fileCount = (before.fileCount - after.fileCount).coerceAtLeast(0),
+        totalBytes = (before.totalBytes - after.totalBytes).coerceAtLeast(0L),
+    )
+}
+
 /** 尽力清理超过 [maxAgeMillis] 的临时分享副本目录。 */
 fun cleanupStaleSharedImports(
     cacheDir: File,
@@ -174,10 +218,16 @@ private fun stageSingleUri(
         }
     } ?: return null
 
+    val effectiveMime = if (classifySharedItem(safeName, resolvedMime) == SharedItemKind.Unsupported) {
+        sniffFallbackMime(dest) ?: resolvedMime
+    } else {
+        resolvedMime
+    }
+
     SharedIncomingItem(
         uri = Uri.fromFile(dest).toString(),
         displayName = safeName,
-        mimeType = resolvedMime,
+        mimeType = effectiveMime,
         sizeBytes = if (copiedBytes > 0L) copiedBytes else queriedMeta.sizeBytes,
     )
 } catch (e: Exception) {
@@ -209,6 +259,52 @@ private fun queryOpenableMeta(resolver: ContentResolver, uri: Uri): OpenableMeta
         OpenableMeta(null, 0L)
     }
 }
+
+/**
+ * 当分享文件缺少有效扩展名且 MIME 过于宽泛时，按文件头魔数兜底识别归档或常见图片类型。
+ */
+internal fun sniffFallbackMime(file: File): String? = runCatching {
+    if (!file.isFile) return null
+    val header = ByteArray(12)
+    val len = FileInputStream(file).use { input ->
+        var offset = 0
+        while (offset < header.size) {
+            val read = input.read(header, offset, header.size - offset)
+            if (read <= 0) break
+            offset += read
+        }
+        offset
+    }
+    when {
+        len >= 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+            ((header[2] == 0x03.toByte() && header[3] == 0x04.toByte()) ||
+                (header[2] == 0x05.toByte() && header[3] == 0x06.toByte())) -> {
+            val index = RandomAccessFile(file, "r").use { raf ->
+                readZipCentralDirectory(raf.channel, raf.length())
+            } ?: return null
+            if (index.hasComicInfo) "application/vnd.comicbook+zip" else "application/zip"
+        }
+        len >= 8 &&
+            header[0] == 0x89.toByte() && header[1] == 0x50.toByte() &&
+            header[2] == 0x4E.toByte() && header[3] == 0x47.toByte() &&
+            header[4] == 0x0D.toByte() && header[5] == 0x0A.toByte() &&
+            header[6] == 0x1A.toByte() && header[7] == 0x0A.toByte() -> "image/png"
+        len >= 3 &&
+            header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() &&
+            header[2] == 0xFF.toByte() -> "image/jpeg"
+        len >= 6 &&
+            header[0] == 'G'.code.toByte() && header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() && header[3] == '8'.code.toByte() &&
+            (header[4] == '7'.code.toByte() || header[4] == '9'.code.toByte()) &&
+            header[5] == 'a'.code.toByte() -> "image/gif"
+        len >= 12 &&
+            header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
+            header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() &&
+            header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte() -> "image/webp"
+        else -> null
+    }
+}.getOrNull()
 
 private fun openStreamForUri(resolver: ContentResolver, uri: Uri): InputStream? =
     if (uri.scheme == ContentResolver.SCHEME_FILE) {

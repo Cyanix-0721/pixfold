@@ -21,9 +21,10 @@
 
 ### 平台层与清单（`:app`）
 - `android/app/src/main/AndroidManifest.xml`：`MainActivity` 新增 `ACTION_SEND` / `ACTION_SEND_MULTIPLE` `<intent-filter>`（`application/vnd.comicbook+zip`、`application/zip`、`image/*`、`*/*`）。
-- `android/app/src/main/kotlin/com/cyanix/pixfold/data/ShareIntentParser.kt`：SDK 36 类型安全 `getParcelableExtra` / `getParcelableArrayListExtra`、`ClipData` 兜底、`clearShareIntentExtras`、来源包名与标签解析、过期缓存清理与流式拷贝至暂存目录。
+- `android/app/src/main/kotlin/com/cyanix/pixfold/data/ShareIntentParser.kt`：SDK 36 类型安全 `getParcelableExtra` / `getParcelableArrayListExtra`、`ClipData` 兜底、`clearShareIntentExtras`、来源包名与标签解析、过期缓存清理、流式拷贝至暂存目录，以及无扩展名 + 泛型 MIME 时的文件头魔数嗅探兜底（ZIP 中央目录校验 `ComicInfo.xml` 区分 CBZ/ZIP + PNG/JPEG/GIF/WebP）。
 - `android/app/src/main/kotlin/com/cyanix/pixfold/data/saf/ZipArchiveReader.kt` & `SafPackPlatform.kt`：支持 `file://` URI 直接通过 `ParcelFileDescriptor` / `FileInputStream` 只读访问暂存副本。
-- `android/app/src/main/kotlin/com/cyanix/pixfold/MainActivity.kt`：`onCreate`（`savedInstanceState == null`）与 `onNewIntent` 解析并清空分享参数，透传 `incomingShare` 状态。
+- `android/app/src/main/kotlin/com/cyanix/pixfold/MainActivity.kt` & `AndroidManifest.xml`：声明 `android:launchMode="singleTop"` 对齐 `onNewIntent` 与通知 `FLAG_ACTIVITY_CLEAR_TOP`；`onCreate`（`savedInstanceState == null`）与 `onNewIntent` 解析并清空分享参数，透传 `incomingShare` 状态。
+- `android/app/src/main/kotlin/com/cyanix/pixfold/PixFoldApp.kt`：冷启动后台 `LaunchedEffect(Unit)` 顺带执行 `cleanupStaleSharedImports(context.cacheDir)` 清理超 24h 临时副本。
 - `android/app/compose_stability.conf`：登记 5 个 S8 不可变领域类型。
 
 ### 界面与导航（`:app`）
@@ -35,12 +36,16 @@
 
 ### 预览与测试
 - `android/app/src/test/kotlin/com/cyanix/pixfold/ui/bench/S8ShareImportRenderTest.kt`：3 场景 × 纯黑/浅色 6 张离线截图（经 r1–r3 目视收紧换行与孤字）。
-- `android/app/src/test/kotlin/com/cyanix/pixfold/ui/bench/S8ShareImportTest.kt`：6 项 UI 交互与平台单测（无 `@GraphicsMode(NATIVE)`）。
+- `android/app/src/test/kotlin/com/cyanix/pixfold/ui/bench/S8ShareImportTest.kt`：10 项 UI 交互与平台单测（无 `@GraphicsMode(NATIVE)`，含无扩展名魔数嗅探、超 24h 暂存目录清理、缓存占用统计与全量手动清理）。
+- `android/app/src/main/kotlin/com/cyanix/pixfold/ui/settings/SettingsScreen.kt`、`values*/settings_strings.xml`、`PixFoldApp.kt`：2026-12-25 新增「存储 → 清理分享临时缓存」手动入口（展示文件数与字节占用、二次确认弹窗、释放反馈、空缓存置灰）；配套 `SettingsScreenTest`（+2 用例）与 `SettingsShareCacheRenderTest`（3 场景 × 双主题，经 r1–r3 修正副标题与弹窗正文断词）。
 
 ## 3. 变异验证
 
 - **M1**：注释 `classifySharedItem` 中 `ext == "cbz"` 分支 → `ShareImportStateTest` **4/9 失败（KILLED）** → 已恢复。
 - **M2**：`buildShareImportPlan` 中 `collections.size == 1` 改为 `false` → `S8ShareImportTest.singleCbzShare_bypasses_home_shows_banner_probes_pages_and_consumes_once` **失败（KILLED）** → 已恢复。
+- **M3**（加固）：`stageSingleUri` 中 `sniffFallbackMime(dest)` 改为 `null` → `S8ShareImportTest.stageSharedRequestToCache_sniffs_extensionless_cbz_zip_and_image_under_octet_stream` **失败（KILLED）** → 已恢复。
+- **M4**（手动清理数据层，2026-12-25）：注释 `clearAllSharedImports` 中的 `child.deleteRecursively()` → `S8ShareImportTest.clearAllSharedImports_deletes_all_batches_and_returns_freed_stats` **失败（KILLED，`S8ShareImportTest.kt:413`）** → 已恢复。
+- **M5**（手动清理 UI 层，2026-12-25）：屏蔽 `SettingsScreen` 确认弹窗中的 `onClearShareCache()` 调用 → `SettingsScreenTest.clear share cache opens confirm dialog, invokes callback, and updates feedback` **失败（KILLED，`SettingsScreenTest.kt:578`）** → 已恢复。
 
 ## 4. 待真机核对清单
 

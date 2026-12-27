@@ -5,6 +5,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -247,7 +248,7 @@ class BookplateTokensTest {
     }
 
     @Test
-    fun bookplatePrimitives_and_activityPlaceholder_meet_a11y_and_viewport() {
+    fun bookplatePrimitives_and_activityCenter_meet_a11y_and_viewport() {
         var fontScale by mutableFloatStateOf(1.0f)
         var backClicks = 0
         var activityBackClicks = 0
@@ -285,8 +286,12 @@ class BookplateTokensTest {
                         }
                         HairlineDivider()
                     }
-                    ActivityPlaceholderScreen(
+                    ActivityCenterScreen(
+                        records = emptyList(),
                         onBack = { activityBackClicks++ },
+                        onUndoRecord = { _, _ -> error("unused") },
+                        onRetryFailed = { null },
+                        contentInsets = WindowInsets(0),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -305,18 +310,18 @@ class BookplateTokensTest {
         rule.waitForIdle()
         rule.onNodeWithTag("seg-shelf").assertIsSelected()
 
-        rule.onNodeWithText("活动记录将在 S6 接入").assertIsDisplayed()
+        rule.onNodeWithTag(TAG_ACTIVITY_EMPTY).assertIsDisplayed()
         rule.onNodeWithContentDescription("活动").assertIsDisplayed()
         assertEquals(0, backClicks)
         assertEquals(0, activityBackClicks)
     }
 
     @Test
-    fun activityPlaceholder_back_button_invokes_callback() {
+    fun bookplateTopBar_back_button_invokes_callback() {
         var backClicks = 0
         rule.setContent {
             PixFoldNativeTestHost(settings = pureBlackSettings) {
-                ActivityPlaceholderScreen(onBack = { backClicks++ })
+                BookplateTopBar(title = "活动", onBack = { backClicks++ })
             }
         }
         rule.waitForIdle()
@@ -374,7 +379,7 @@ class BookplateTokensTest {
         val benchDir = appFile("src/main/kotlin/com/cyanix/pixfold/ui/bench")
         assertTrue(benchDir.isDirectory, "目录不存在: ${benchDir.path}")
         val files = benchDir.listFiles { f -> f.isFile && f.extension == "kt" }?.sortedBy { it.name }.orEmpty()
-        assertTrue(files.size >= 10, "ui/bench 文件数量异常: ${files.size}")
+        assertTrue(files.size >= 9, "ui/bench 文件数量异常: ${files.size}")
         files.forEach { file ->
             val content = file.readText()
             assertFalse(

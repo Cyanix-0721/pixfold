@@ -47,9 +47,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.cyanix.pixfold.BuildConfig
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
@@ -101,6 +105,8 @@ import com.cyanix.pixfold.ui.theme.dangerOutlineButtonColors
 import com.cyanix.pixfold.ui.theme.isAffectedByColorSpec
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.theme.resolveSeedArgb
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * M3 禁用态内容的不透明度(Material Design 规范值 38%)。
@@ -138,6 +144,9 @@ const val TAG_SETTINGS_COLUMNS_PORTRAIT = "settings-columns-portrait"
 const val TAG_SETTINGS_COLUMNS_LANDSCAPE = "settings-columns-landscape"
 const val TAG_SETTINGS_PREDICTIVE_BACK = "settings-predictive-back"
 const val TAG_SETTINGS_REFRESH_RATE = "settings-refresh-rate"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE = "settings-clear-share-cache"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG = "settings-clear-share-cache-dialog"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM = "settings-clear-share-cache-confirm"
 const val TAG_SETTINGS_VERSION = "settings-version"
 const val TAG_SETTINGS_REPO = "settings-repo"
 const val TAG_SETTINGS_RELEASE = "settings-release"
@@ -182,6 +191,8 @@ fun SettingsScreen(
     versionName: String = BuildConfig.VERSION_NAME,
     versionCode: Int = BuildConfig.VERSION_CODE,
     supportedRefreshRates: List<Int> = rememberSupportedRefreshRates(),
+    shareCacheStats: SharedImportsCacheStats = SharedImportsCacheStats(0, 0L),
+    onClearShareCache: (suspend () -> SharedImportsCacheStats)? = null,
 ) {
     val context = LocalContext.current
     val openFailedMessage = stringResource(R.string.settings_open_failed)
@@ -410,6 +421,61 @@ fun SettingsScreen(
                 )
             }
 
+            // ================= 存储 =================
+            val coroutineScope = rememberCoroutineScope()
+            var currentCacheStats by remember(shareCacheStats) { mutableStateOf(shareCacheStats) }
+            var clearingShareCache by remember { mutableStateOf(false) }
+            var clearedFeedback by remember { mutableStateOf<SharedImportsCacheStats?>(null) }
+            var showClearShareCacheDialog by remember { mutableStateOf(false) }
+            LaunchedEffect(shareCacheStats) {
+                if (!shareCacheStats.isEmpty) {
+                    clearedFeedback = null
+                }
+            }
+            val cacheEnabled = !currentCacheStats.isEmpty && !clearingShareCache && onClearShareCache != null
+            val cacheDescription = when {
+                clearingShareCache -> stringResource(R.string.settings_clear_share_cache_clearing)
+                clearedFeedback != null -> {
+                    val freed = requireNotNull(clearedFeedback)
+                    val filesText = pluralStringResource(
+                        R.plurals.settings_share_cache_files,
+                        freed.fileCount,
+                        freed.fileCount,
+                    )
+                    stringResource(
+                        R.string.settings_clear_share_cache_done,
+                        filesText,
+                        formatShareCacheBytes(freed.totalBytes),
+                    )
+                }
+                currentCacheStats.isEmpty -> stringResource(R.string.settings_clear_share_cache_empty)
+                else -> {
+                    val filesText = pluralStringResource(
+                        R.plurals.settings_share_cache_files,
+                        currentCacheStats.fileCount,
+                        currentCacheStats.fileCount,
+                    )
+                    stringResource(
+                        R.string.settings_clear_share_cache_desc,
+                        filesText,
+                        formatShareCacheBytes(currentCacheStats.totalBytes),
+                    )
+                }
+            }
+            SectionHeader(stringResource(R.string.settings_section_storage))
+            SegmentedGroup {
+                ActionRow(
+                    label = stringResource(R.string.settings_clear_share_cache),
+                    description = cacheDescription,
+                    iconRes = R.drawable.ic_folder_open,
+                    iconTone = SettingIconTone.Behavior,
+                    tag = TAG_SETTINGS_CLEAR_SHARE_CACHE,
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                    enabled = cacheEnabled,
+                    onClick = { showClearShareCacheDialog = true },
+                )
+            }
+
             // ================= 关于 =================
             SectionHeader(stringResource(R.string.settings_section_about))
             SegmentedGroup {
@@ -486,6 +552,34 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(24.dp))
+
+            if (showClearShareCacheDialog && onClearShareCache != null) {
+                PixFoldConfirmDialog(
+                    onDismissRequest = { showClearShareCacheDialog = false },
+                    title = stringResource(R.string.settings_clear_share_cache_title),
+                    body = stringResource(R.string.settings_clear_share_cache_body),
+                    confirmText = stringResource(R.string.settings_clear_share_cache_confirm),
+                    onConfirm = {
+                        showClearShareCacheDialog = false
+                        if (!clearingShareCache) {
+                            clearingShareCache = true
+                            coroutineScope.launch {
+                                val freed = try {
+                                    onClearShareCache()
+                                } finally {
+                                    clearingShareCache = false
+                                }
+                                clearedFeedback = freed
+                                currentCacheStats = SharedImportsCacheStats(0, 0L)
+                            }
+                        }
+                    },
+                    dismissText = stringResource(R.string.settings_reset_cancel),
+                    isDangerous = true,
+                    confirmTag = TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM,
+                    modifier = Modifier.testTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG),
+                )
+            }
 
             if (showResetDialog) {
                 PixFoldConfirmDialog(
@@ -1070,24 +1164,40 @@ private fun ActionRow(
     tag: String,
     shapes: ListItemShapes,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
+    val labelColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA)
+    }
+    val valueColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_CONTENT_ALPHA)
+    }
     PixFoldSegmentedItem(
         onClick = onClick,
         shapes = shapes,
+        enabled = enabled,
         contentPadding = SETTINGS_ROW_PADDING,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
             .semantics { contentDescription = label },
         leadingContent = {
-            SettingLeadingIcon(iconRes = iconRes, tone = iconTone)
+            SettingLeadingIcon(
+                iconRes = iconRes,
+                tone = iconTone,
+                enabled = enabled,
+            )
         },
         supportingContent = description?.let { desc ->
             {
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = valueColor,
                 )
             }
         },
@@ -1095,7 +1205,7 @@ private fun ActionRow(
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = valueColor,
                 modifier = Modifier.size(20.dp),
             )
         },
@@ -1103,8 +1213,18 @@ private fun ActionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = labelColor,
         )
+    }
+}
+
+private fun formatShareCacheBytes(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    return when {
+        safe < 1024L -> "$safe B"
+        safe < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", safe / 1024.0)
+        safe < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+        else -> String.format(Locale.US, "%.2f GB", safe / (1024.0 * 1024.0 * 1024.0))
     }
 }
 

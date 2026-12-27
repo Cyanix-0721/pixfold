@@ -309,8 +309,6 @@
     <!-- ============ Activity center (S6) ============ -->
     <string name="activity_title">Activity</string>
     <string name="activity_back_cd" tools:ignore="UnusedResources">Back</string>
-    <string name="activity_placeholder_title">Activity history arrives in S6</string>
-    <string name="activity_placeholder_body">Run history, undo entries, and retry for failed items will live here.</string>
     <string name="activity_filter_all">All</string>
     <string name="activity_filter_undoable">Undoable</string>
     <string name="activity_filter_failed">Failed</string>

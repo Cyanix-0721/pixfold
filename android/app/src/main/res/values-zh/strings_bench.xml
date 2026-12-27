@@ -282,8 +282,6 @@
     <!-- ============ 活动中心（S6） ============ -->
     <string name="activity_title">活动</string>
     <string name="activity_back_cd">返回</string>
-    <string name="activity_placeholder_title">活动记录将在 S6 接入</string>
-    <string name="activity_placeholder_body">执行历史、可撤销记录与失败项重试会统一收纳在此处。</string>
     <string name="activity_filter_all">全部</string>
     <string name="activity_filter_undoable">可撤销</string>
     <string name="activity_filter_failed">有失败</string>
