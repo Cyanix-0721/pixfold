@@ -1,7 +1,9 @@
 package com.cyanix.pixfold.ui.library
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -36,10 +40,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -291,14 +297,31 @@ fun PackPreviewPage(
             )
         }
 
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .testTag(TAG_PACK_LIST),
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                .weight(1f),
         ) {
+            val fontScale = LocalDensity.current.fontScale
+            val pageGridColumns = when {
+                maxWidth >= 680.dp -> 2
+                maxWidth >= 520.dp && fontScale <= 1.15f -> 2
+                else -> 1
+            }
+            val badgeMinWidth = when {
+                preview.pages.size >= 1000 -> 40.dp
+                preview.pages.size >= 100 -> 34.dp
+                preview.pages.size >= 10 -> 28.dp
+                else -> 24.dp
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(TAG_PACK_LIST),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
             if (topHeaderContent != null) {
                 item(key = "top-header") {
                     topHeaderContent()
@@ -426,60 +449,107 @@ fun PackPreviewPage(
                             )
                         }
                     }
+                    if (pageGridColumns == 1) {
+                        PagePreviewColumnHeader(
+                            badgeMinWidth = badgeMinWidth,
+                            cellHorizontalPadding = 12.dp,
+                            dividerHorizontalPadding = 8.dp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PagePreviewColumnHeader(
+                                badgeMinWidth = badgeMinWidth,
+                                cellHorizontalPadding = 10.dp,
+                                dividerHorizontalPadding = 6.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (preview.pages.size > 1) {
+                                PagePreviewColumnHeader(
+                                    badgeMinWidth = badgeMinWidth,
+                                    cellHorizontalPadding = 10.dp,
+                                    dividerHorizontalPadding = 6.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
 
             val pageCount = preview.pages.size
-            itemsIndexed(
-                items = preview.pages,
-                key = { _, page -> "page-${page.item.id}" },
-                contentType = { _, _ -> "page" },
-            ) { i, page ->
-                PixFoldSegmentedItem(
-                    shapes = ListItemDefaults.segmentedShapes(index = i, count = pageCount.coerceAtLeast(1)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .testTag(packPageRowTag(i)),
-                ) {
+            if (pageGridColumns == 1) {
+                itemsIndexed(
+                    items = preview.pages,
+                    key = { _, page -> "page-${page.item.id}" },
+                    contentType = { _, _ -> "page" },
+                ) { i, page ->
+                    PagePreviewRowCard(
+                        pageIndex = i,
+                        rowIndex = i,
+                        rowCount = pageCount,
+                        originalFileName = page.item.fileName,
+                        newFileName = page.fileName,
+                        isManual = volume.pageOrder.isManual(page.item.id),
+                        badgeMinWidth = badgeMinWidth,
+                        cellHorizontalPadding = 12.dp,
+                        dividerHorizontalPadding = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                    )
+                }
+            } else {
+                val rowCount = (pageCount + 1) / 2
+                items(
+                    count = rowCount,
+                    key = { r -> "page-pair-${preview.pages[r * 2].item.id}" },
+                    contentType = { "page-pair" },
+                ) { r ->
+                    val leftIdx = r * 2
+                    val leftPage = preview.pages[leftIdx]
+                    val rightIdx = leftIdx + 1
+                    val rightPage = preview.pages.getOrNull(rightIdx)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = "${i + 1}",
-                                style = MaterialTheme.typography.labelSmallEmphasized,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                        Text(
-                            text = page.fileName,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        PagePreviewRowCard(
+                            pageIndex = leftIdx,
+                            rowIndex = r,
+                            rowCount = rowCount,
+                            originalFileName = leftPage.item.fileName,
+                            newFileName = leftPage.fileName,
+                            isManual = volume.pageOrder.isManual(leftPage.item.id),
+                            badgeMinWidth = badgeMinWidth,
+                            cellHorizontalPadding = 10.dp,
+                            dividerHorizontalPadding = 6.dp,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = "← ${page.item.fileName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (volume.pageOrder.isManual(page.item.id)) {
-                            // 人工调整过的页:预览必须能看出来(归档原型用蓝字标注同一意图)
-                            PixFoldStatusPill(
-                                text = stringResource(R.string.pack_page_manual),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        if (rightPage != null) {
+                            PagePreviewRowCard(
+                                pageIndex = rightIdx,
+                                rowIndex = r,
+                                rowCount = rowCount,
+                                originalFileName = rightPage.item.fileName,
+                                newFileName = rightPage.fileName,
+                                isManual = volume.pageOrder.isManual(rightPage.item.id),
+                                badgeMinWidth = badgeMinWidth,
+                                cellHorizontalPadding = 10.dp,
+                                dividerHorizontalPadding = 6.dp,
+                                modifier = Modifier.weight(1f),
                             )
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -599,6 +669,7 @@ fun PackPreviewPage(
                     PlanRow(plan, i, count = plans.size)
                 }
             }
+        }
         }
 
         // 计划页预检（D4b）:**按下执行之前**就该看到的结论。
@@ -1037,5 +1108,151 @@ private fun preflightRows(preflight: PackUiPreflight): List<PreflightRow> = when
             )
         }
         rows
+    }
+}
+
+@Composable
+private fun PagePreviewColumnHeader(
+    badgeMinWidth: Dp,
+    cellHorizontalPadding: Dp,
+    dividerHorizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = cellHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = badgeMinWidth)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "#",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.pack_page_col_original),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.62f),
+            )
+            Spacer(Modifier.width(dividerHorizontalPadding * 2 + 1.dp))
+            Text(
+                text = stringResource(R.string.pack_page_col_new),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.38f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PagePreviewRowCard(
+    pageIndex: Int,
+    rowIndex: Int,
+    rowCount: Int,
+    originalFileName: String,
+    newFileName: String,
+    isManual: Boolean,
+    badgeMinWidth: Dp,
+    cellHorizontalPadding: Dp,
+    dividerHorizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = ListItemDefaults.segmentedShapes(index = rowIndex, count = rowCount.coerceAtLeast(1)).shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = pixFoldSurfaceBorder(),
+        modifier = modifier.testTag(packPageRowTag(pageIndex)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = cellHorizontalPadding, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = badgeMinWidth),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "${pageIndex + 1}",
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = originalFileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .alignByBaseline(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = dividerHorizontalPadding)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            .align(Alignment.CenterVertically),
+                    )
+                    Text(
+                        text = newFileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .alignByBaseline(),
+                    )
+                }
+            }
+            if (isManual) {
+                PixFoldStatusPill(
+                    text = stringResource(R.string.pack_page_manual),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(start = badgeMinWidth + 8.dp),
+                )
+            }
+        }
     }
 }

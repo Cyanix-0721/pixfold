@@ -5,9 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import com.cyanix.pixfold.domain.pack.PackBlocker
 import com.cyanix.pixfold.domain.pack.PackPreflightResult
 import com.cyanix.pixfold.domain.pack.PackWarning
@@ -212,10 +215,34 @@ class PackPreviewPageTest {
         val expectedFirst = renumberPages(moved).first()
         assertEquals(moved.pages.last().id, expectedFirst.item.id)
         scrollTo(packPageRowTag(0))
-        // 第 1 项是原最后一页,但仍编号 001
+        // 第 1 项是原最后一页,但仍编号 001（无箭头 2 列，左旧右新）
         assertTrue(
-            rule.onAllNodesWithText("← ${expectedFirst.item.fileName}").fetchSemanticsNodes().isNotEmpty(),
+            rule.onAllNodesWithText(expectedFirst.item.fileName).fetchSemanticsNodes().isNotEmpty(),
             "页码第 1 项应指向被拖到最前的原最后一页",
+        )
+        assertTrue(
+            rule.onAllNodesWithText("←", substring = true).fetchSemanticsNodes().isEmpty(),
+            "页码预览不应再出现旧左箭头字符",
+        )
+    }
+
+    @Test
+    fun `page preview renders two-column headers with original left of new filename`() {
+        show()
+        val first = renumberPages(library.volumes.first { it.id == "aot-1" }).first()
+        scrollTo(packPageRowTag(0))
+        rule.onNodeWithText(TestText.of(R.string.pack_page_col_original)).assertIsDisplayed()
+        rule.onNodeWithText(TestText.of(R.string.pack_page_col_new)).assertIsDisplayed()
+
+        val origBounds = rule.onNode(
+            hasAnyAncestor(hasTestTag(packPageRowTag(0))) and hasText(first.item.fileName),
+        ).getBoundsInRoot()
+        val newBounds = rule.onNode(
+            hasAnyAncestor(hasTestTag(packPageRowTag(0))) and hasText(first.fileName),
+        ).getBoundsInRoot()
+        assertTrue(
+            origBounds.right < newBounds.left,
+            "原文件名 ($origBounds) 应位于新文件名 ($newBounds) 左侧",
         )
     }
 

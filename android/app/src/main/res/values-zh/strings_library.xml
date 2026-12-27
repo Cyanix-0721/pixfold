@@ -89,6 +89,8 @@
     <string name="pack_page_issues">页码与页序不一致：%1$s</string>
     <string name="pack_page_issue_separator">；</string>
     <string name="pack_page_manual">人工调整</string>
+    <string name="pack_page_col_original">原文件名</string>
+    <string name="pack_page_col_new">新文件名</string>
     <string name="pack_plan_title">执行计划</string>
     <string name="pack_conflict_policy_title">输出冲突策略</string>
     <string name="pack_source_policy_title">源目录处置</string>

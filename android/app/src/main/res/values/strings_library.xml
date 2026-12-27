@@ -96,6 +96,8 @@
     <string name="pack_page_issues">Page numbers do not match the page order: %1$s</string>
     <string name="pack_page_issue_separator">;\u0020</string>
     <string name="pack_page_manual">Manually adjusted</string>
+    <string name="pack_page_col_original">Original name</string>
+    <string name="pack_page_col_new">New name</string>
     <string name="pack_plan_title">Execution plan</string>
     <string name="pack_conflict_policy_title">Output conflict policy</string>
     <string name="pack_source_policy_title">Source folder handling</string>
