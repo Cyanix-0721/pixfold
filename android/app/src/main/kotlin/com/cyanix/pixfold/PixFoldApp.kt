@@ -11,23 +11,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,9 +38,7 @@ import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
-import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
-import com.cyanix.pixfold.domain.comic.markOutputExists
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
 import com.cyanix.pixfold.data.RawShareRequest
@@ -65,48 +49,23 @@ import com.cyanix.pixfold.data.SharedPrefsSettingsStore
 import com.cyanix.pixfold.data.cleanupStaleSharedImports
 import com.cyanix.pixfold.data.clearAllSharedImports
 import com.cyanix.pixfold.data.measureSharedImportsCache
-import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.appendActivityRecord
-import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
-import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
-import com.cyanix.pixfold.domain.bench.buildShareImportPlan
 import com.cyanix.pixfold.domain.bench.createActivityRecord
-import com.cyanix.pixfold.domain.bench.failedEntriesOf
 import com.cyanix.pixfold.domain.bench.markActivityUndone
-import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
-import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.plan.ExecutionReport
-import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
-import com.cyanix.pixfold.domain.plan.SourcePolicy
-import com.cyanix.pixfold.domain.plan.UndoScope
-import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
-import com.cyanix.pixfold.domain.plan.buildPackagePlans
-import com.cyanix.pixfold.domain.plan.executePackagePlans
-import com.cyanix.pixfold.domain.plan.executeRenamePlan
-import com.cyanix.pixfold.domain.plan.executeRenamePlanReal
-import com.cyanix.pixfold.domain.plan.performUndo
-import com.cyanix.pixfold.domain.plan.performUndoReal
-import com.cyanix.pixfold.domain.plan.undoRecordOf
-import com.cyanix.pixfold.domain.sort.pageOrderOf
-import com.cyanix.pixfold.domain.task.CancellationToken
-import com.cyanix.pixfold.domain.text.Msg
-import com.cyanix.pixfold.domain.text.TextKey
-import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.data.saf.AndroidSafSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
-import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.SafMetaUpdater
 import com.cyanix.pixfold.data.saf.SafPackExecutor
 import com.cyanix.pixfold.data.saf.outputDirRelOf
 import com.cyanix.pixfold.data.saf.SafRenameActions
 import com.cyanix.pixfold.data.saf.SafUndoActions
-import com.cyanix.pixfold.data.saf.openWorkspaceInFileManager
 import com.cyanix.pixfold.data.task.TaskCompletionNotification
 import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
@@ -133,15 +92,7 @@ import com.cyanix.pixfold.nav.ShareImportRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
-import com.cyanix.pixfold.ui.bench.ActivityCenterScreen
-import com.cyanix.pixfold.ui.bench.BatchPackScreen
-import com.cyanix.pixfold.ui.bench.BatchRenameScreen
-import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
-import com.cyanix.pixfold.ui.bench.ShareLandingScreen
-import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
-import com.cyanix.pixfold.ui.bench.activityKindLabel
-import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
@@ -565,79 +516,22 @@ fun PixFoldApp(
             }
 
             // S8 分享入口：直达单本 CBZ/ZIP、多图散图工作台，或多本落地页「收到 N 本」
-            LaunchedEffect(incomingShare, incomingSharePlan, resolvedArchiveIndexProbe, shareLooseName) {
-                val resolvedPlan: ShareImportPlan = when {
-                    incomingSharePlan != null -> incomingSharePlan
-                    incomingShare != null -> {
-                        val batchId = UUID.randomUUID().toString()
-                        val staged = withContext(Dispatchers.IO) {
-                            stageSharedRequestToCache(context, incomingShare, batchId)
-                        }
-                        buildShareImportPlan(
-                            items = staged,
-                            sourceAppLabel = incomingShare.sourceAppLabel,
-                            batchId = batchId,
-                            looseCollectionName = shareLooseName,
-                        )
-                    }
-                    else -> return@LaunchedEffect
-                }
-                activeSharePlan = resolvedPlan
-                val shareCollections = when (resolvedPlan) {
-                    is ShareImportPlan.DirectArchiveWorkbench -> listOf(resolvedPlan.collection)
-                    is ShareImportPlan.MultiArchivePicker -> resolvedPlan.collections
-                    is ShareImportPlan.LooseImagesWorkbench -> listOf(resolvedPlan.collection)
-                    is ShareImportPlan.UnsupportedPayload -> emptyList()
-                }
-                val rootLabel = shareExportDisplayName.orEmpty()
-                shareVolumesById = if (shareCollections.isEmpty()) {
-                    emptyMap()
-                } else {
-                    comicVolumesFrom(
-                        collections = shareCollections,
-                        rootDisplayName = rootLabel,
-                        outputExists = OutputExistsProbe { false },
-                    ).associateBy { it.id }
-                }
-                when (resolvedPlan) {
-                    is ShareImportPlan.DirectArchiveWorkbench -> {
-                        val col = resolvedPlan.collection
-                        activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
-                        pendingWorkbenchTab = WorkbenchTab.Pages
-                        archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
-                        val route = CollectionWorkbenchRoute(col.id)
-                        if (backStack.lastOrNull() != route) {
-                            backStack.add(route)
-                        }
-                    }
-                    is ShareImportPlan.LooseImagesWorkbench -> {
-                        val col = resolvedPlan.collection
-                        pendingWorkbenchTab = WorkbenchTab.Pages
-                        val route = CollectionWorkbenchRoute(col.id)
-                        if (backStack.lastOrNull() != route) {
-                            backStack.add(route)
-                        }
-                    }
-                    is ShareImportPlan.MultiArchivePicker -> {
-                        resolvedPlan.collections.forEach { col ->
-                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
-                        }
-                        if (backStack.lastOrNull() != ShareImportRoute) {
-                            backStack.add(ShareImportRoute)
-                        }
-                    }
-                    is ShareImportPlan.UnsupportedPayload -> {
-                        if (backStack.lastOrNull() != ShareImportRoute) {
-                            backStack.add(ShareImportRoute)
-                        }
-                    }
-                }
-                if (incomingSharePlan != null) {
-                    onIncomingSharePlanHandled()
-                } else {
-                    onIncomingShareHandled()
-                }
-            }
+            ShareImportLaunchedEffect(
+                context = context,
+                incomingShare = incomingShare,
+                incomingSharePlan = incomingSharePlan,
+                shareLooseName = shareLooseName,
+                shareExportDisplayName = shareExportDisplayName,
+                resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                activeSession = activeSession,
+                archiveProbeLoader = archiveProbeLoader,
+                backStack = backStack,
+                onActiveSharePlanChange = { activeSharePlan = it },
+                onShareVolumesChange = { shareVolumesById = it },
+                onPendingWorkbenchTabChange = { pendingWorkbenchTab = it },
+                onIncomingShareHandled = onIncomingShareHandled,
+                onIncomingSharePlanHandled = onIncomingSharePlanHandled,
+            )
 
             // 工作流 A 的数据源（D2a）：只有真实扫描成功（Ready）才有集合，其余一律空表。
             // 规则写在 `collectionsOr` 里并单独单测过；2026-12-07 起运行时不再回退演示数据。
@@ -692,6 +586,10 @@ fun PixFoldApp(
             // 打包时会静默覆盖别人已有的文件;它为 false 而实际存在,撤销记录会把
             // 「覆盖」记成「新建」,撤销时**删掉用户原来的文件**(缺陷 R3)。
             val packTreeUri = workspaceHandle?.treeUri?.let { it.toUri() }
+            val refreshAfterMutation: () -> Unit = {
+                activeSession.safArchiveReader.clearCache()
+                workspaceController.refresh()
+            }
             // 工作流 C 的平台层（2026-10-26 规格 §8.7）。
             //
             // **必须 `remember`**，理由与 `packExecutor` 完全同源（2026-10-20 真实缺陷）：
@@ -714,6 +612,7 @@ fun PixFoldApp(
                         treeUri = uri,
                         spaceBytesOf = { space.availableBytesOf(it) },
                         dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
+                        onTargetReplaced = { activeSession.safArchiveReader.clearCache() },
                     )
                 }
             val resolvedMetaUpdater = metaUpdater ?: builtMetaUpdater
@@ -908,7 +807,7 @@ fun PixFoldApp(
                                     backStack.add(BatchRenameRoute(ids))
                                 },
                                 metaUpdater = resolvedMetaUpdater,
-                                onWorkspaceMutated = { workspaceController.refresh() },
+                                onWorkspaceMutated = refreshAfterMutation,
                                 onActivityRecorded = { kind, report ->
                                     val rec = createActivityRecord(
                                         id = "act:${UUID.randomUUID()}",
@@ -916,6 +815,7 @@ fun PixFoldApp(
                                         timestampEpochMs = System.currentTimeMillis(),
                                         workspaceName = workspaceHandle?.displayName.orEmpty(),
                                         report = report,
+                                        workspaceTreeUri = packTreeUri?.toString(),
                                     )
                                     val next = appendActivityRecord(activityRecords, rec)
                                     activityRecords = next
@@ -933,510 +833,176 @@ fun PixFoldApp(
                 }
 
                 composable<BatchPackRoute> { route ->
-                    LaunchedEffect(
-                        readyWorkspaceHandle,
-                        baseVolumes,
-                        outputExistsProbe,
-                        existingComicInfoProbe,
-                    ) {
-                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
-                        val uri = handle.treeUri.toUri()
-                        val rootName = handle.displayName
-                        volumeLoader.requestProbe(
-                            workspaceKey = handle.treeUri,
-                            rootPath = libraryRootPath,
-                            baseVolumes = baseVolumes,
-                        ) { vols ->
-                            val session by lazy {
-                                SafVolumeProbeSession(
-                                    context = context,
-                                    treeUri = uri,
-                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
-                                )
-                            }
-                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
-                                session.probe(vols)
-                            } else {
-                                val exists = outputExistsProbe ?: session
-                                val info = existingComicInfoProbe ?: session
-                                applyExistingComicInfo(
-                                    volumes = markOutputExists(vols, exists),
-                                    probe = info,
-                                )
-                            }
-                        }
-                    }
-                    DisposableEffect(volumeLoader) {
-                        onDispose { volumeLoader.cancelProbe() }
-                    }
-                    val targetVolumes = remember(libraryVolumes, route.collectionIds) {
-                        val byId = libraryVolumes.associateBy { it.id }
-                        route.collectionIds.mapNotNull { byId[it]?.copy(included = true) }
-                    }
-                    val batchPackExecutor = remember(packTreeUri, workspaceHandle?.displayName) {
-                        packTreeUri?.let { uri ->
-                            SafPackExecutor(
-                                context = context,
-                                treeUri = uri,
-                                rootDisplayName = workspaceHandle.displayName,
+                    BatchPackRouteContent(
+                        context = context,
+                        collectionIds = route.collectionIds,
+                        readyWorkspaceHandle = readyWorkspaceHandle,
+                        workspaceHandle = workspaceHandle,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        baseVolumes = baseVolumes,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        outputExistsProbe = outputExistsProbe,
+                        existingComicInfoProbe = existingComicInfoProbe,
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                report = report,
+                                workspaceTreeUri = packTreeUri?.toString(),
                             )
-                        }
-                    }
-                    DestinationSurface {
-                        BatchPackScreen(
-                            volumes = targetVolumes,
-                            rootPath = libraryRootPath,
-                            packExecutor = batchPackExecutor,
-                            onVolumesChange = { edited ->
-                                val byId = edited.associateBy { it.id }
-                                volumeLoader.applyUserEdit(
-                                    libraryVolumes.map { byId[it.id] ?: it },
-                                )
-                            },
-                            onWorkspaceMutated = { workspaceController.refresh() },
-                            onActivityRecorded = { kind, report ->
-                                val rec = createActivityRecord(
-                                    id = "act:${UUID.randomUUID()}",
-                                    kind = kind,
-                                    timestampEpochMs = System.currentTimeMillis(),
-                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
-                                    report = report,
-                                )
-                                val next = appendActivityRecord(activityRecords, rec)
-                                activityRecords = next
-                                resolvedActivityStore.saveRecords(next)
-                                activitySnackbarRecord = rec
-                            },
-                            onBack = { backStack.popOne() },
-                        )
-                    }
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = { backStack.popOne() },
+                    )
                 }
 
                 composable<BatchRenameRoute> { route ->
-                    val renameActions = remember(packTreeUri) {
-                        packTreeUri?.let { SafRenameActions(context) }
-                    }
-                    val undoActions = remember(packTreeUri) {
-                        packTreeUri?.let { SafUndoActions(context) }
-                    }
-                    DestinationSurface {
-                        BatchRenameScreen(
-                            allFolderCollections = organizeCollections,
-                            initialCollectionIds = route.collectionIds,
-                            rootPath = libraryRootPath,
-                            organizeState = activeSession.organizeState,
-                            onOrganizeStateChange = { activeSession.organizeState = it },
-                            namingState = activeSession.namingState,
-                            onNamingStateChange = { activeSession.namingState = it },
-                            templateStore = resolvedTemplateStore,
-                            renameActions = renameActions,
-                            undoActions = undoActions,
-                            onOpenInFileManager = packTreeUri?.let { uri ->
-                                { openWorkspaceInFileManager(context, uri) }
-                            },
-                            onWorkspaceMutated = { workspaceController.refresh() },
-                            onActivityRecorded = { kind, report ->
-                                val rec = createActivityRecord(
-                                    id = "act:${UUID.randomUUID()}",
-                                    kind = kind,
-                                    timestampEpochMs = System.currentTimeMillis(),
-                                    workspaceName = workspaceHandle?.displayName.orEmpty(),
-                                    report = report,
-                                )
-                                val next = appendActivityRecord(activityRecords, rec)
-                                activityRecords = next
-                                resolvedActivityStore.saveRecords(next)
-                                activitySnackbarRecord = rec
-                            },
-                            onBack = { backStack.popOne() },
-                        )
-                    }
+                    BatchRenameRouteContent(
+                        context = context,
+                        collectionIds = route.collectionIds,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        organizeCollections = organizeCollections,
+                        activeSession = activeSession,
+                        templateStore = resolvedTemplateStore,
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                report = report,
+                                workspaceTreeUri = packTreeUri?.toString(),
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = { backStack.popOne() },
+                    )
                 }
 
                 composable<ActivityRoute> {
                     val currentTreeUri = packTreeUri
                     val currentWorkspaceLabel = workspaceHandle?.displayName.orEmpty()
-                    DestinationSurface {
-                        ActivityCenterScreen(
-                            records = activityRecords,
-                            initialRecordId = pendingActivityRecordId,
-                            onUndoRecord = { target, scope ->
-                                val undoRec = undoRecordOf(target.report, scope)
-                                if (undoRec == null) {
-                                    Msg(TextKey.UndoNothing)
-                                } else if (target.kind == ActivityKind.Rename &&
-                                    currentTreeUri != null &&
-                                    undoRec.ops.any { it.uri != null }
-                                ) {
-                                    val platformUndo = SafUndoActions(context)
-                                    val res = withContext(Dispatchers.IO) {
-                                        performUndoReal(undoRec, platformUndo)
-                                    }
-                                    if (res.applied) {
-                                        val next = markActivityUndone(
-                                            activityRecords,
-                                            target.id,
-                                            undoRec.opCount,
-                                            System.currentTimeMillis(),
-                                        )
-                                        activityRecords = next
-                                        resolvedActivityStore.saveRecords(next)
-                                        workspaceController.refresh()
-                                    }
-                                    res.message
-                                } else {
-                                    val res = performUndo(undoRec)
-                                    val next = markActivityUndone(
-                                        activityRecords,
-                                        target.id,
-                                        undoRec.opCount,
-                                        System.currentTimeMillis(),
-                                    )
-                                    activityRecords = next
-                                    resolvedActivityStore.saveRecords(next)
-                                    res.message
-                                }
-                            },
-                            onRetryFailed = { target ->
-                                val failedIds = failedEntriesOf(target).mapTo(HashSet()) { it.id }
-                                if (failedIds.isEmpty()) return@ActivityCenterScreen null
-                                val retriedReport: ExecutionReport? = when (target.kind) {
-                                    ActivityKind.Rename -> {
-                                        val orders = organizeCollections.associate { col ->
-                                            val rule = activeSession.organizeState.effectiveRule(col.id)
-                                            col.id to (
-                                                activeSession.organizeState.orders[col.id]
-                                                    ?: pageOrderOf(col.images, rule)
-                                                )
-                                        }
-                                        val plan = buildLibraryRenamePlan(
-                                            organizeCollections,
-                                            orders,
-                                            activeSession.namingState,
-                                        )
-                                        val retryOps = plan.ops.filter { it.id in failedIds }
-                                        if (retryOps.isEmpty()) {
-                                            null
-                                        } else if (currentTreeUri != null) {
-                                            val actions = SafRenameActions(context)
-                                            withContext(Dispatchers.IO) {
-                                                executeRenamePlanReal(retryOps, actions)
-                                            }.also { workspaceController.refresh() }
-                                        } else {
-                                            executeRenamePlan(retryOps)
-                                        }
-                                    }
-
-                                    ActivityKind.Package -> {
-                                        val retryVols = libraryVolumes
-                                            .filter { it.id in failedIds }
-                                            .map { it.copy(included = true) }
-                                        if (retryVols.isEmpty()) {
-                                            null
-                                        } else {
-                                            val plans = buildPackagePlans(
-                                                retryVols,
-                                                OutputConflictPolicy.Rename,
-                                                SourcePolicy.Keep,
-                                            )
-                                            if (currentTreeUri != null) {
-                                                val exec = SafPackExecutor(
-                                                    context = context,
-                                                    treeUri = currentTreeUri,
-                                                    rootDisplayName = currentWorkspaceLabel,
-                                                )
-                                                when (val out = exec.execute(plans, CancellationToken(), onProgress = {})) {
-                                                    is PackUiOutcome.Done -> {
-                                                        workspaceController.refresh()
-                                                        out.report
-                                                    }
-                                                    else -> null
-                                                }
-                                            } else {
-                                                executePackagePlans(plans)
-                                            }
-                                        }
-                                    }
-
-                                    ActivityKind.UpdateMetadata -> {
-                                        val updater = resolvedMetaUpdater
-                                        val retryVols = libraryVolumes.filter { it.id in failedIds }
-                                        val sheet = buildBatchCbzUpdateSheet(
-                                            retryVols,
-                                            archiveProbeLoader.probedByCollectionId,
-                                        )
-                                        if (updater == null || sheet.entries.isEmpty()) {
-                                            null
-                                        } else {
-                                            val results = withContext(Dispatchers.IO) {
-                                                sheet.entries.map { entry ->
-                                                    val outcome = runCatching {
-                                                        updater.update(
-                                                            plan = entry.plan,
-                                                            volume = entry.volume,
-                                                            shouldStop = { false },
-                                                            onProgress = { _, _ -> },
-                                                        )
-                                                    }.getOrElse { err ->
-                                                        CbzMetaUpdateOutcome.Failed(
-                                                            reason = UpdateFailure.ReadFailed,
-                                                            detail = err.message ?: err::class.simpleName,
-                                                        )
-                                                    }
-                                                    Triple(entry.volume.id, entry.displayName, outcome)
-                                                }
-                                            }
-                                            workspaceController.refresh()
-                                            buildCbzUpdateReport(results)
-                                        }
-                                    }
-                                }
-                                retriedReport?.let { finished ->
-                                    val rec = createActivityRecord(
-                                        id = "act:${UUID.randomUUID()}",
-                                        kind = target.kind,
-                                        timestampEpochMs = System.currentTimeMillis(),
-                                        workspaceName = currentWorkspaceLabel,
-                                        report = finished,
-                                        retriedFromId = target.id,
-                                    )
-                                    val next = appendActivityRecord(activityRecords, rec)
-                                    activityRecords = next
-                                    resolvedActivityStore.saveRecords(next)
-                                    rec
-                                }
-                            },
-                            onBack = {
-                                pendingActivityRecordId = null
-                                backStack.popOne()
-                            },
-                        )
-                    }
+                    ActivityRouteContent(
+                        context = context,
+                        records = activityRecords,
+                        initialRecordId = pendingActivityRecordId,
+                        currentTreeUri = currentTreeUri,
+                        currentWorkspaceLabel = currentWorkspaceLabel,
+                        organizeCollections = organizeCollections,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        resolvedMetaUpdater = resolvedMetaUpdater,
+                        outputExistsProbe = outputExistsProbe,
+                        probeDispatcher = probeDispatcher,
+                        onMarkUndone = { recordId, opCount ->
+                            val next = markActivityUndone(
+                                activityRecords,
+                                recordId,
+                                opCount,
+                                System.currentTimeMillis(),
+                            )
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                        },
+                        onAppendRetried = { target, finished ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = target.kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = currentWorkspaceLabel,
+                                report = finished,
+                                retriedFromId = target.id,
+                                workspaceTreeUri = currentTreeUri?.toString(),
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            rec
+                        },
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onBack = {
+                            pendingActivityRecordId = null
+                            backStack.popOne()
+                        },
+                    )
                 }
 
                 composable<ShareImportRoute> {
-                    val currentPlan = activeSharePlan
-                    DestinationSurface {
-                        if (currentPlan == null) {
-                            LaunchedEffect(Unit) { backStack.popOne() }
-                        } else {
-                            ShareLandingScreen(
-                                plan = currentPlan,
-                                probedByCollectionId = archiveProbeLoader.probedByCollectionId,
-                                saveDestinationName = shareExportDisplayName ?: workspaceHandle?.displayName,
-                                onPickSaveDestination = { pickShareSaveDir.launch(null) },
-                                onOpenCollection = { colId ->
-                                    val col = when (currentPlan) {
-                                        is ShareImportPlan.MultiArchivePicker ->
-                                            currentPlan.collections.firstOrNull { it.id == colId }
-                                        is ShareImportPlan.DirectArchiveWorkbench ->
-                                            currentPlan.collection.takeIf { it.id == colId }
-                                        is ShareImportPlan.LooseImagesWorkbench ->
-                                            currentPlan.collection.takeIf { it.id == colId }
-                                        is ShareImportPlan.UnsupportedPayload -> null
-                                    }
-                                    if (col != null && col.isArchive) {
-                                        activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
-                                        archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
-                                    }
-                                    pendingWorkbenchTab = WorkbenchTab.Pages
-                                    backStack.add(CollectionWorkbenchRoute(colId))
-                                },
-                                onBackToHome = {
-                                    activeSharePlan = null
-                                    shareVolumesById = emptyMap()
-                                    backStack.popOne()
-                                },
-                            )
-                        }
-                    }
+                    ShareImportRouteContent(
+                        currentPlan = activeSharePlan,
+                        archiveProbeLoaderProbed = archiveProbeLoader.probedByCollectionId,
+                        saveDestinationName = shareExportDisplayName ?: workspaceHandle?.displayName,
+                        activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                        onPickSaveDestination = { pickShareSaveDir.launch(null) },
+                        onOpenCollection = { colId ->
+                            pendingWorkbenchTab = WorkbenchTab.Pages
+                            backStack.add(CollectionWorkbenchRoute(colId))
+                        },
+                        onBackToHome = {
+                            activeSharePlan = null
+                            shareVolumesById = emptyMap()
+                            backStack.popOne()
+                        },
+                        onPopEmpty = { backStack.popOne() },
+                    )
                 }
 
                 composable<CollectionWorkbenchRoute> { route ->
-                    val shareCollections = remember(activeSharePlan) {
-                        when (val plan = activeSharePlan) {
-                            is ShareImportPlan.DirectArchiveWorkbench -> listOf(plan.collection)
-                            is ShareImportPlan.MultiArchivePicker -> plan.collections
-                            is ShareImportPlan.LooseImagesWorkbench -> listOf(plan.collection)
-                            is ShareImportPlan.UnsupportedPayload, null -> emptyList()
-                        }
-                    }
-                    val workspaceCollection = collections.firstOrNull { it.id == route.collectionId }
-                    val sharedCollection = shareCollections.firstOrNull { it.id == route.collectionId }
-                    val isSharedTarget = workspaceCollection == null && sharedCollection != null
-                    // 与 LibraryRoute 复用同一条按需异步卷探测路径，离场即取消在途探测。
-                    LaunchedEffect(
-                        readyWorkspaceHandle,
-                        baseVolumes,
-                        outputExistsProbe,
-                        existingComicInfoProbe,
-                        isSharedTarget,
-                    ) {
-                        if (isSharedTarget) return@LaunchedEffect
-                        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
-                        val uri = handle.treeUri.toUri()
-                        val rootName = handle.displayName
-                        volumeLoader.requestProbe(
-                            workspaceKey = handle.treeUri,
-                            rootPath = libraryRootPath,
-                            baseVolumes = baseVolumes,
-                        ) { vols ->
-                            val session by lazy {
-                                SafVolumeProbeSession(
-                                    context = context,
-                                    treeUri = uri,
-                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
-                                )
-                            }
-                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
-                                session.probe(vols)
-                            } else {
-                                val exists = outputExistsProbe ?: session
-                                val info = existingComicInfoProbe ?: session
-                                applyExistingComicInfo(
-                                    volumes = markOutputExists(vols, exists),
-                                    probe = info,
-                                )
-                            }
-                        }
-                    }
-                    DisposableEffect(volumeLoader) {
-                        onDispose { volumeLoader.cancelProbe() }
-                    }
-                    val targetCollection = workspaceCollection ?: sharedCollection
-                    val targetVolume = if (isSharedTarget) {
-                        shareVolumesById[route.collectionId]
-                    } else {
-                        libraryVolumes.firstOrNull { it.id == route.collectionId }
-                    }
-                    LaunchedEffect(readyWorkspaceHandle?.treeUri, targetCollection, isSharedTarget, resolvedArchiveIndexProbe) {
-                        val col = targetCollection ?: return@LaunchedEffect
-                        if (!col.isArchive) return@LaunchedEffect
-                        if (isSharedTarget) {
-                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
-                        } else {
-                            val handle = readyWorkspaceHandle ?: return@LaunchedEffect
-                            archiveProbeLoader.syncWorkspace(handle.treeUri)
-                            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
-                        }
-                    }
-                    val targetProbedSource = targetCollection?.let { archiveProbeLoader.probedByCollectionId[it.id] }
-                    val isProbingTargetArchive = targetCollection != null &&
-                        targetCollection.isArchive &&
-                        archiveProbeLoader.isProbing(targetCollection.id)
-                    val targetPackTreeUri = if (isSharedTarget) {
-                        shareExportTreeUri ?: packTreeUri
-                    } else {
-                        packTreeUri
-                    }
-                    val targetRootLabel = if (isSharedTarget) {
-                        shareExportDisplayName ?: workspaceHandle?.displayName.orEmpty()
-                    } else {
-                        workspaceHandle?.displayName.orEmpty()
-                    }
-                    val renameActions = remember(isSharedTarget, packTreeUri) {
-                        if (isSharedTarget) null else packTreeUri?.let { SafRenameActions(context) }
-                    }
-                    val undoActions = remember(isSharedTarget, packTreeUri) {
-                        if (isSharedTarget) null else packTreeUri?.let { SafUndoActions(context) }
-                    }
-                    val workbenchPackExecutor = remember(targetPackTreeUri, targetRootLabel) {
-                        targetPackTreeUri?.let { uri ->
-                            SafPackExecutor(
-                                context = context,
-                                treeUri = uri,
-                                rootDisplayName = targetRootLabel,
+                    CollectionWorkbenchRouteContent(
+                        context = context,
+                        collectionId = route.collectionId,
+                        collections = collections,
+                        activeSharePlan = activeSharePlan,
+                        shareVolumesById = shareVolumesById,
+                        onShareVolumesChange = { shareVolumesById = it },
+                        shareExportTreeUri = shareExportTreeUri,
+                        shareExportDisplayName = shareExportDisplayName,
+                        readyWorkspaceHandle = readyWorkspaceHandle,
+                        workspaceHandle = workspaceHandle,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        baseVolumes = baseVolumes,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                        outputExistsProbe = outputExistsProbe,
+                        existingComicInfoProbe = existingComicInfoProbe,
+                        probeDispatcher = probeDispatcher,
+                        settings = settings,
+                        pendingWorkbenchTab = pendingWorkbenchTab,
+                        templateStore = resolvedTemplateStore,
+                        onPickShareSaveDir = { pickShareSaveDir.launch(null) },
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report, workspaceName, treeUri ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceName,
+                                report = report,
+                                workspaceTreeUri = treeUri,
                             )
-                        }
-                    }
-                    DestinationSurface {
-                        CollectionWorkbenchScreen(
-                            collection = targetCollection,
-                            volume = targetVolume,
-                            rootPath = if (isSharedTarget) targetRootLabel else libraryRootPath,
-                            organizeState = activeSession.organizeState,
-                            onOrganizeStateChange = { activeSession.organizeState = it },
-                            namingState = activeSession.namingState,
-                            onNamingStateChange = { activeSession.namingState = it },
-                            endpoint = targetCollection?.let { activeSession.endpointFor(it) }
-                                ?: DeliveryEndpoint.OrganizeToFolder,
-                            onEndpointChange = { next ->
-                                if (targetCollection != null) {
-                                    activeSession.setEndpoint(targetCollection.id, next)
-                                }
-                            },
-                            onVolumeChange = { updated ->
-                                if (isSharedTarget) {
-                                    shareVolumesById = shareVolumesById + (updated.id to updated)
-                                } else {
-                                    volumeLoader.applyUserEdit(
-                                        libraryVolumes.map { if (it.id == updated.id) updated else it },
-                                    )
-                                }
-                            },
-                            onBack = { backStack.popOne() },
-                            initialTab = pendingWorkbenchTab,
-                            initialSortMode = activeSession.activeSortMode,
-                            onSortModeChange = { activeSession.activeSortMode = it },
-                            portraitDefaultColumns = settings.portraitDefaultColumns,
-                            landscapeDefaultColumns = settings.landscapeDefaultColumns,
-                            previewImageSource = previewImageSource,
-                            renameActions = renameActions,
-                            undoActions = undoActions,
-                            packExecutor = workbenchPackExecutor,
-                            probedSource = targetProbedSource,
-                            isProbingArchive = isProbingTargetArchive,
-                            onResetCollection = {
-                                if (targetCollection != null) {
-                                    activeSession.clearEndpoint(targetCollection.id)
-                                    activeSession.organizeState = resetSingleCollectionOrganize(
-                                        activeSession.organizeState,
-                                        targetCollection,
-                                    )
-                                    val imageIds = targetCollection.images.mapTo(HashSet()) { it.id }
-                                    activeSession.namingState = activeSession.namingState.copy(
-                                        overrides = activeSession.namingState.overrides - imageIds,
-                                    )
-                                    baseVolumes.firstOrNull { it.id == targetCollection.id }?.let { base ->
-                                        volumeLoader.applyUserEdit(
-                                            libraryVolumes.map { if (it.id == base.id) base else it },
-                                        )
-                                    }
-                                }
-                            },
-                            onOpenInFileManager = targetPackTreeUri?.let { uri ->
-                                { openWorkspaceInFileManager(context, uri) }
-                            },
-                            onWorkspaceMutated = {
-                                if (!isSharedTarget) workspaceController.refresh()
-                            },
-                            onActivityRecorded = { kind, report ->
-                                val rec = createActivityRecord(
-                                    id = "act:${UUID.randomUUID()}",
-                                    kind = kind,
-                                    timestampEpochMs = System.currentTimeMillis(),
-                                    workspaceName = if (isSharedTarget) {
-                                        targetRootLabel
-                                    } else {
-                                        workspaceHandle?.displayName.orEmpty()
-                                    },
-                                    report = report,
-                                )
-                                val next = appendActivityRecord(activityRecords, rec)
-                                activityRecords = next
-                                resolvedActivityStore.saveRecords(next)
-                                activitySnackbarRecord = rec
-                            },
-                            namingTemplateStore = resolvedTemplateStore,
-                            shareSource = if (isSharedTarget) activeSharePlan?.source else null,
-                            saveDestinationName = if (isSharedTarget) targetRootLabel.ifBlank { null } else null,
-                            onPickSaveDestination = if (isSharedTarget) {
-                                { pickShareSaveDir.launch(null) }
-                            } else {
-                                null
-                            },
-                        )
-                    }
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = { backStack.popOne() },
+                    )
                 }
 
                 composable<SettingsRoute> {
@@ -1454,11 +1020,12 @@ fun PixFoldApp(
                             onOpenLicenses = { backStack.add(LicensesRoute) },
                             shareCacheStats = shareCacheStats,
                             onClearShareCache = {
-                                withContext(Dispatchers.IO) {
-                                    val freed = clearAllSharedImports(context.cacheDir)
-                                    shareCacheStats = measureSharedImportsCache(context.cacheDir)
-                                    freed
+                                val (freed, updatedStats) = withContext(Dispatchers.IO) {
+                                    val cleared = clearAllSharedImports(context.cacheDir)
+                                    cleared to measureSharedImportsCache(context.cacheDir)
                                 }
+                                shareCacheStats = updatedStats
+                                freed
                             },
                         )
                     }
@@ -1567,25 +1134,14 @@ fun PixFoldApp(
                             rootPath = libraryRootPath,
                             baseVolumes = baseVolumes,
                         ) { vols ->
-                            // 生产路径：单次批量会话共享目录列举缓存（每唯一目录仅 1 次 SAF query）。
-                            // 测试注入路径：按需懒构造 session，两个探针都注入时完全不碰 SAF。
-                            val session by lazy {
-                                SafVolumeProbeSession(
-                                    context = context,
-                                    treeUri = uri,
-                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
-                                )
-                            }
-                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
-                                session.probe(vols)
-                            } else {
-                                val exists = outputExistsProbe ?: session
-                                val info = existingComicInfoProbe ?: session
-                                applyExistingComicInfo(
-                                    volumes = markOutputExists(vols, exists),
-                                    probe = info,
-                                )
-                            }
+                            probeVolumesWithSaf(
+                                context = context,
+                                treeUri = uri,
+                                rootDisplayName = rootName,
+                                volumes = vols,
+                                outputExistsProbe = outputExistsProbe,
+                                existingComicInfoProbe = existingComicInfoProbe,
+                            )
                         }
                     }
                     DisposableEffect(volumeLoader) {
@@ -1697,111 +1253,30 @@ fun PixFoldApp(
             }
             val snackRec = activitySnackbarRecord
             if (snackRec != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.inverseSurface,
-                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(TAG_ACTIVITY_SNACKBAR),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.activity_snackbar_done,
-                                    activityKindLabel(snackRec.kind),
-                                    snackRec.succeededCount,
-                                    snackRec.failedCount,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = {
-                                    pendingActivityRecordId = snackRec.id
-                                    activitySnackbarRecord = null
-                                    if (backStack.lastOrNull() != ActivityRoute) {
-                                        backStack.add(ActivityRoute)
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.activity_snackbar_view),
-                                    color = MaterialTheme.colorScheme.inversePrimary,
-                                )
-                            }
-                            if (snackRec.canUndo) {
-                                TextButton(
-                                    onClick = {
-                                        activitySnackbarRecord = null
-                                        if (snackRec.report.needsUndoWarning) {
-                                            pendingActivityRecordId = snackRec.id
-                                            if (backStack.lastOrNull() != ActivityRoute) {
-                                                backStack.add(ActivityRoute)
-                                            }
-                                        } else {
-                                            val undoRec = undoRecordOf(snackRec.report, UndoScope.ThisRun)
-                                            if (undoRec != null) {
-                                                val treeUri = packTreeUri
-                                                if (snackRec.kind == ActivityKind.Rename &&
-                                                    treeUri != null &&
-                                                    undoRec.ops.any { it.uri != null }
-                                                ) {
-                                                    appScope.launch {
-                                                        val res = withContext(Dispatchers.IO) {
-                                                            performUndoReal(undoRec, SafUndoActions(context))
-                                                        }
-                                                        if (res.applied) {
-                                                            val next = markActivityUndone(
-                                                                activityRecords,
-                                                                snackRec.id,
-                                                                undoRec.opCount,
-                                                                System.currentTimeMillis(),
-                                                            )
-                                                            activityRecords = next
-                                                            resolvedActivityStore.saveRecords(next)
-                                                            workspaceController.refresh()
-                                                        }
-                                                    }
-                                                } else {
-                                                    val next = markActivityUndone(
-                                                        activityRecords,
-                                                        snackRec.id,
-                                                        undoRec.opCount,
-                                                        System.currentTimeMillis(),
-                                                    )
-                                                    activityRecords = next
-                                                    resolvedActivityStore.saveRecords(next)
-                                                }
-                                            }
-                                        }
-                                    },
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.activity_snackbar_undo),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                    )
-                                }
-                            }
+                ActivityCompletionSnackbar(
+                    snackRec = snackRec,
+                    context = context,
+                    packTreeUri = packTreeUri,
+                    appScope = appScope,
+                    onDismiss = { activitySnackbarRecord = null },
+                    onOpenActivityDetail = { id ->
+                        pendingActivityRecordId = id
+                        if (backStack.lastOrNull() != ActivityRoute) {
+                            backStack.add(ActivityRoute)
                         }
-                    }
-                }
+                    },
+                    onMarkUndone = { recordId, opCount ->
+                        val next = markActivityUndone(
+                            activityRecords,
+                            recordId,
+                            opCount,
+                            System.currentTimeMillis(),
+                        )
+                        activityRecords = next
+                        resolvedActivityStore.saveRecords(next)
+                    },
+                    onRefreshAfterMutation = refreshAfterMutation,
+                )
             }
             }
             }

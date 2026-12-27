@@ -147,6 +147,8 @@ fun readZipCentralDirectory(channel: FileChannel, fileSize: Long): ZipArchiveInd
     if (totalEntries < 0L || totalEntries > MAX_ZIP_ENTRY_COUNT.toLong()) return null
     if (cdSize < 0L || cdSize > MAX_CENTRAL_DIR_BYTES) return null
     if (cdOffset < 0L || cdOffset > fileSize || cdSize > fileSize - cdOffset) return null
+    // 每条中央目录记录至少占 46 字节；先做下界校验，防止伪造超大 totalEntries 触发无意义大数组预分配。
+    if (totalEntries > cdSize / CENTRAL_DIR_HEADER_FIXED_SIZE.toLong()) return null
 
     if (cdSize == 0L) {
         return if (totalEntries == 0L) {
@@ -382,6 +384,14 @@ class SafArchiveReader(context: Context) {
         }
     }
 
+    /** 驱逐指定 SAF 文档 [uri] 的归档目录索引缓存。 */
+    fun invalidate(uri: Uri) {
+        val cacheKey = uri.toString()
+        synchronized(cacheLock) {
+            indexCache.remove(cacheKey)
+        }
+    }
+
     /** 获取指定 SAF 文档 [uri] 的归档目录索引；非 ZIP 或读取失败时返回 `null`。 */
     fun indexOf(uri: Uri): ZipArchiveIndex? {
         val cacheKey = uri.toString()
@@ -415,7 +425,22 @@ class SafArchiveReader(context: Context) {
 
         if (entry.localHeaderOffset >= 0L) {
             when (val seekResult = readEntryViaSeekableFd(uri, entry, maxBytes)) {
-                is SeekableBytesResult.Resolved -> return seekResult.bytes
+                is SeekableBytesResult.Resolved -> {
+                    if (seekResult.bytes != null) return seekResult.bytes
+                    // 归档可能已被原地重写导致缓存偏移失效：驱逐一次缓存并按最新索引重试。
+                    invalidate(uri)
+                    val freshIndex = indexOf(uri) ?: return null
+                    val freshEntry = freshIndex.findEntry(entryPath) ?: return null
+                    if (freshEntry.isDirectory || freshEntry.uncompressedSize > maxBytes.toLong()) return null
+                    return if (freshEntry.localHeaderOffset >= 0L) {
+                        when (val retryResult = readEntryViaSeekableFd(uri, freshEntry, maxBytes)) {
+                            is SeekableBytesResult.Resolved -> retryResult.bytes
+                            SeekableBytesResult.Unavailable -> readEntryViaStream(uri, entryPath, maxBytes)
+                        }
+                    } else {
+                        readEntryViaStream(uri, entryPath, maxBytes)
+                    }
+                }
                 SeekableBytesResult.Unavailable -> return readEntryViaStream(uri, entryPath, maxBytes)
             }
         }

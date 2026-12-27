@@ -98,9 +98,6 @@ fun ActivityCenterScreen(
         selectedRecordId?.let { id -> records.firstOrNull { it.id == id } }
     }
 
-    val utcOffsetMillis = remember {
-        TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
-    }
     val dayFormatter = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     }
@@ -145,7 +142,7 @@ fun ActivityCenterScreen(
                         report = selectedRecord.report,
                         undoMessage = undoMessageById[selectedRecord.id],
                         undoing = undoing,
-                        undoEnabled = selectedRecord.canUndo,
+                        undoEnabled = selectedRecord.canUndo && !retrying,
                         titleOverride = if (selectedRecord.kind == ActivityKind.UpdateMetadata) {
                             stringResource(R.string.activity_report_title_update_meta)
                         } else {
@@ -190,7 +187,8 @@ fun ActivityCenterScreen(
                                                 )
                                                 FilledTonalButton(
                                                     onClick = {
-                                                        if (!retrying) {
+                                                        if (!retrying && !undoing) {
+                                                            val startedForId = selectedRecord.id
                                                             retryUnavailable = false
                                                             retrying = true
                                                             coroutineScope.launch {
@@ -199,15 +197,17 @@ fun ActivityCenterScreen(
                                                                 } finally {
                                                                     retrying = false
                                                                 }
-                                                                if (retried != null) {
-                                                                    selectedRecordId = retried.id
-                                                                } else {
-                                                                    retryUnavailable = true
+                                                                if (selectedRecordId == startedForId) {
+                                                                    if (retried != null) {
+                                                                        selectedRecordId = retried.id
+                                                                    } else {
+                                                                        retryUnavailable = true
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     },
-                                                    enabled = !retrying,
+                                                    enabled = !retrying && !undoing,
                                                     shapes = ButtonDefaults.shapes(),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -241,7 +241,7 @@ fun ActivityCenterScreen(
                             null
                         },
                         onUndoScope = { scope ->
-                            if (!undoing) {
+                            if (!undoing && !retrying) {
                                 undoing = true
                                 coroutineScope.launch {
                                     val msg = try {
@@ -312,8 +312,8 @@ fun ActivityCenterScreen(
             }
 
             val filtered = remember(records, filter) { filterActivityRecords(records, filter) }
-            val dayGroups = remember(filtered, utcOffsetMillis) {
-                groupActivityByDay(filtered, utcOffsetMillis)
+            val dayGroups = remember(filtered) {
+                groupActivityByDay(filtered) { ts -> TimeZone.getDefault().getOffset(ts).toLong() }
             }
 
             if (dayGroups.isEmpty()) {

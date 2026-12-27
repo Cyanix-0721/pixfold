@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
@@ -20,7 +21,9 @@ import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
+import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.MetaField
 import com.cyanix.pixfold.domain.model.NamingState
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.naming.namingSchemeSeedOf
@@ -30,6 +33,7 @@ import com.cyanix.pixfold.domain.source.ArchiveEntryInfo
 import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.domain.source.ArchiveIndexResult
 import com.cyanix.pixfold.domain.source.probeCollection
+import com.cyanix.pixfold.ui.library.metaFieldTag
 import com.cyanix.pixfold.ui.plan.TAG_CONFIRM_OK
 import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
@@ -39,6 +43,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -295,6 +301,103 @@ class S7BookEditTest {
         val missingUri = ArchiveEntryUri.encode("content://missing/book.cbz", "001.jpg")
         assertNull(pageBytes.bytesOf(missingUri))
         assertNull(pageBytes.openStream(missingUri))
+    }
+
+    @Test
+    fun `adding duplicate item twice does not crash LazyVerticalGrid`() {
+        val col = s7TestFolder()
+        val volume = comicVolumesFrom(listOf(col), "test", { false }).single()
+        val sameItem = SourceItem("dup-id", col.id, "", "page_dup", "jpg", 5000L, 1_734_800_000_000L, null, 30)
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = col,
+                    volume = volume,
+                    rootPath = "test",
+                    organizeState = organizeStateOf(listOf(col)),
+                    onOrganizeStateChange = {},
+                    namingState = NamingState(namingSchemeSeedOf(listOf(col))),
+                    onNamingStateChange = {},
+                    endpoint = DeliveryEndpoint.PackToCbz,
+                    onEndpointChange = {},
+                    onVolumeChange = {},
+                    onBack = {},
+                    initialTab = WorkbenchTab.Pages,
+                    initialBookEditMode = true,
+                    onPickExternalImages = { onPicked -> onPicked(listOf(sameItem)) },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_BOOK_EDIT_ADD).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_BOOK_ADD_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_BOOK_EDIT_ADD).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_BOOK_ADD_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(bookEditPageTag("dup-id")).assertIsDisplayed()
+        rule.onNodeWithTag(bookEditPageTag("dup-id#2")).assertIsDisplayed()
+        rule.onNodeWithText(TestText.of(R.string.book_edit_summary_line, 6, 2, 0, 0)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `book edit draft survives collection refresh and metadata edits do not leak draft pages`() {
+        var col by mutableStateOf(s7TestFolder())
+        var volume by mutableStateOf(comicVolumesFrom(listOf(col), "test", { false }).single())
+        val originalPageIds = volume.pages.map { it.id }
+        var emittedVolume: ComicVolume? = null
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = col,
+                    volume = volume,
+                    rootPath = "test",
+                    organizeState = organizeStateOf(listOf(col)),
+                    onOrganizeStateChange = {},
+                    namingState = NamingState(namingSchemeSeedOf(listOf(col))),
+                    onNamingStateChange = {},
+                    endpoint = DeliveryEndpoint.PackToCbz,
+                    onEndpointChange = {},
+                    onVolumeChange = { updated ->
+                        emittedVolume = updated
+                        volume = updated
+                    },
+                    onBack = {},
+                    initialTab = WorkbenchTab.Pages,
+                    initialBookEditMode = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // 删掉第 1 页产生未提交草稿
+        rule.onNodeWithTag(bookEditPageTag("p-1")).performClick()
+        rule.onNodeWithTag(TAG_BOOK_EDIT_DELETE).performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(bookEditPageTag("p-1")).assertCountEquals(0)
+
+        // 模拟 ON_RESUME 刷新生成新的 collection/baseBookPages 实例：草稿不得被冲掉
+        col = col.copy(images = col.images.map { it.copy(sizeBytes = it.sizeBytes + 1L) })
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(bookEditPageTag("p-1")).assertCountEquals(0)
+        rule.onNodeWithText(TestText.of(R.string.book_edit_summary_line, 3, 0, 0, 1)).assertIsDisplayed()
+
+        // 切到信息页改标题后，emitVolumeEdit 必须真的触发且保留原 volume.pages，不能把草稿删除永久固化
+        rule.onNodeWithTag(TAG_WORKBENCH_TAB_INFO).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(metaFieldTag(MetaField.Title)).performTextReplacement("EditedTitle")
+        rule.waitForIdle()
+        val finalEmitted = assertNotNull(emittedVolume, "编辑标题必须触发 onVolumeChange")
+        assertEquals("EditedTitle", finalEmitted.title)
+        assertEquals(originalPageIds, finalEmitted.pages.map { it.id })
+        assertFalse(volume.pages.size == 3, "未提交改书草稿不得泄漏进 volume.pages")
     }
 }
 

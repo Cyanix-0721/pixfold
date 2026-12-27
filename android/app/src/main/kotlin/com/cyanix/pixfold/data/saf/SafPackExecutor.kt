@@ -16,6 +16,7 @@ import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.ui.library.PackExecutorPort
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,7 +70,7 @@ class SafPackExecutor(
      * 也就无法断言「预检与执行用的是同一组判据」。
      */
     private val spaceSource: (android.net.Uri) -> Long? = { uri ->
-        FilesystemSpaceSource(context).availableBytesOf(uri)
+        FilesystemSpaceSource(context.applicationContext).availableBytesOf(uri)
     },
     /** 空间余量阈值，默认 10%。见类 KDoc 的 `@param threshold`。 */
     private val threshold: SpaceThreshold = SpaceThreshold.Percentage(marginPercent = 10),
@@ -92,6 +93,7 @@ class SafPackExecutor(
             val availableBytes = runCatching {
                 spaceSource(treeUri)
             }.getOrElse { e ->
+                if (e is CancellationException) throw e
                 // 查空间本身失败不是「空间不足」—— 必须让界面知道结论不可用。
                 return@withContext PackUiPreflight.Unavailable(
                     e.message ?: e::class.simpleName ?: "无法查询可用空间",
@@ -154,6 +156,9 @@ class SafPackExecutor(
                 onPageWritten = onPageWritten,
                 onPageChecked = onPageChecked,
             )
+        } catch (e: CancellationException) {
+            // 协程取消必须原样抛出维持结构化并发，绝不能吞成 PackUiOutcome.Error。
+            throw e
         } catch (e: Exception) {
             // 领域层内部不该抛（它把 per-volume 失败都收进了报告），但「不该抛」不等于
             // 「不会抛」—— 页数极多时的 OOM、provider 在遍历中途断开都可能冒出来。

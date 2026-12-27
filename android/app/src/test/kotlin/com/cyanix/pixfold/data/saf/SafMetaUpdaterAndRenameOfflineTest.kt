@@ -280,6 +280,23 @@ class SafMetaUpdaterAndRenameOfflineTest {
         assertContentEquals(originalBytes, cancelFile.readBytes(), "取消重写时原 CBZ 必须逐字节完好无损")
         assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating").exists(), "取消重写必须删掉半成品 .updating")
         assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating.bak").exists())
+
+        // 3. 在 rewrite 最后一条写完后、replaceTarget 动原包前瞬间置位取消：必须丢弃临时包且原包零改动
+        // 注：cancelFile 含 ComicInfo + 2 页，SafMetaUpdater 将 done-1 作为页进度回调（最大 2）。
+        var cancelledAfterLastEntry = false
+        val lateCancelOutcome = assertIs<CbzMetaUpdateOutcome.Failed>(
+            updater.update(
+                plan = cancelPlan.copy(entryCount = 2),
+                volume = cancelVol,
+                shouldStop = { cancelledAfterLastEntry },
+                onProgress = { done, total ->
+                    if (done >= total) cancelledAfterLastEntry = true
+                },
+            ),
+        )
+        assertEquals(UpdateFailure.Cancelled, lateCancelOutcome.reason)
+        assertContentEquals(originalBytes, cancelFile.readBytes(), "replaceTarget 前取消时原包绝不能被替换")
+        assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating").exists(), "replaceTarget 前取消必须清理临时包")
     }
 
     @Test

@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,7 @@ import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceBar
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
+import com.cyanix.pixfold.ui.workspace.handleOrNull
 import com.cyanix.pixfold.ui.workspace.showsWorkspaceBar
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 
@@ -276,7 +278,8 @@ fun OrganizeSteps(
     // `externalState`(新集合 id 的 orders);本组件若无 key,组合实例不销毁 ⇒ 仍持
     // 旧工作区的 state,下层 `SortAndPreviewPage` 查不到新集合的 order ⇒ 白屏
     // (真机实测:冷启动正常、工作流内「更换」后全黑)。加 key 后与上层同一步调。
-    var state by remember(collections) {
+    val workspaceKey = workspaceState?.handleOrNull()?.treeUri
+    var state by remember(collections, externalState) {
         mutableStateOf(externalState ?: organizeStateOf(collections))
     }
     fun updateState(next: OrganizeState) {
@@ -293,12 +296,13 @@ fun OrganizeSteps(
     var waterfallExpanded by rememberSaveable { mutableStateOf(false) }
     // 命名结构与覆盖是**批次级**(规格 §6.3:overrides 全局一份,不属于某个集合),
     // 故在此持有 —— 切集合、来回切 Tab 都不会丢失用户的覆盖。
-    // 工作流 A 的危险动作(默认关闭)+ 确认流程 + 执行报告
-    var cleanEmptyDirs by remember { mutableStateOf(false) }
-    var confirmFlow by remember { mutableStateOf(ConfirmFlowState()) }
-    var report by remember { mutableStateOf<ExecutionReport?>(null) }
+    // 工作流 A 的危险动作(默认关闭)+ 确认流程 + 执行报告。
+    // 按 workspaceKey 隔离（同工作区刷新不冲掉刚完成的报告，切工作区时彻底复位）。
+    var cleanEmptyDirs by remember(workspaceKey) { mutableStateOf(false) }
+    var confirmFlow by remember(workspaceKey) { mutableStateOf(ConfirmFlowState()) }
+    var report by remember(workspaceKey) { mutableStateOf<ExecutionReport?>(null) }
     // 领域层的 `Msg`(语言无关);成品文案由 ExecutionReportPage 现场解析
-    var undoMessage by remember { mutableStateOf<Msg?>(null) }
+    var undoMessage by remember(workspaceKey) { mutableStateOf<Msg?>(null) }
 
     // 真实改名的执行状态(D4b)。
     //
@@ -309,14 +313,25 @@ fun OrganizeSteps(
     // 而磁盘上已经改了 86/120 个名字。**改成协程 + IO 之前,这个功能是
     // 「一点就崩」的**,只是本地测试全在 Robolectric 里跑、没有真实 provider
     // 往返才没暴露。
-    var executing by remember { mutableStateOf(false) }
+    var executing by remember(workspaceKey) { mutableStateOf(false) }
     // 撤销是独立的执行期：它发生在报告页（executing 已复位），两者互斥但不是同一个状态。
-    var undoing by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<TaskProgress?>(null) }
-    var cancelToken by remember { mutableStateOf<CancellationToken?>(null) }
+    var undoing by remember(workspaceKey) { mutableStateOf(false) }
+    var progress by remember(workspaceKey) { mutableStateOf<TaskProgress?>(null) }
+    var cancelToken by remember(workspaceKey) { mutableStateOf<CancellationToken?>(null) }
+    var undoCancelToken by remember(workspaceKey) { mutableStateOf<CancellationToken?>(null) }
+    // 异步执行/撤销代数：resetAll() 或切换工作区递增，防止在途协程结束后写回陈旧报告或撤销提示。
+    val runGeneration = remember(workspaceKey) { OrganizeRunGeneration() }
     val scope = rememberCoroutineScope()
 
-    var namingState by remember(collections) {
+    DisposableEffect(workspaceKey) {
+        onDispose {
+            runGeneration.value++
+            cancelToken?.cancel()
+            undoCancelToken?.cancel()
+        }
+    }
+
+    var namingState by remember(collections, initialNamingState) {
         mutableStateOf(
             initialNamingState ?: NamingState(
                 namingSchemeSeedOf(collections),
@@ -354,10 +369,13 @@ fun OrganizeSteps(
         confirmFlow = ConfirmFlowState()
         report = null
         undoMessage = null
-        // 执行中重置 = 先叫停。不叫停就复位界面，会让「界面归零、磁盘还在改名」
-        // 同时存在（与库侧 resetAll 同一取舍）。
+        // 执行/撤销中重置 = 先推进代数并叫停双方令牌。不叫停就复位界面，会让「界面归零、
+        // 磁盘还在改名/撤销」同时存在，且迟到协程结束后会把旧报告重新写回状态。
+        runGeneration.value++
         cancelToken?.cancel()
         cancelToken = null
+        undoCancelToken?.cancel()
+        undoCancelToken = null
         executing = false
         undoing = false
         progress = null
@@ -630,6 +648,7 @@ fun OrganizeSteps(
                                 undoMessage = undoMessage,
                                 undoing = undoing,
                                 onUndoScope = { undoScope ->
+                                    if (undoing) return@ExecutionReportPage
                                     // 用户选的档位必须传到领域层:危险档多删的就是
                                     // 「被本次覆盖掉的那些位置」(见 UndoScope)。
                                     val record = undoRecordOf(currentReport, undoScope)
@@ -638,6 +657,8 @@ fun OrganizeSteps(
                                     val platformUndo = undoActions
                                     if (platformUndo != null) {
                                         val undoToken = CancellationToken()
+                                        val myGen = ++runGeneration.value
+                                        undoCancelToken = undoToken
                                         undoing = true
                                         scope.launch {
                                             try {
@@ -646,11 +667,16 @@ fun OrganizeSteps(
                                                         performUndoReal(record, platformUndo, token = undoToken)
                                                     }
                                                 }
-                                                undoMessage = applied.message
+                                                if (runGeneration.value == myGen) {
+                                                    undoMessage = applied.message
+                                                }
                                             } finally {
                                                 // 与执行路径同一理由：留在 true 会让按钮永远停在
                                                 // 「撤销中…」且不可点，用户再也撤不了第二次。
-                                                undoing = false
+                                                if (runGeneration.value == myGen) {
+                                                    undoing = false
+                                                    undoCancelToken = null
+                                                }
                                             }
                                         }
                                     } else {
@@ -699,7 +725,9 @@ fun OrganizeSteps(
                                         // 留在原地即可 —— 它没有阻塞调用，也不需要进度。
                                         val platformActions = renameActions
                                         if (platformActions != null) {
+                                            if (executing) return@RenamePlanPage
                                             val token = CancellationToken()
+                                            val myGen = ++runGeneration.value
                                             cancelToken = token
                                             executing = true
                                             progress = TaskProgress(total = plan.ops.size)
@@ -715,7 +743,11 @@ fun OrganizeSteps(
                                                                 // 本身线程安全（写快照 + 通知全局版本），
                                                                 // 与库侧 `LibrarySteps` 的进度回调同一种做法 ——
                                                                 // 那里已在真机上验证进度条会走字。
-                                                                onProgress = { p -> progress = p },
+                                                                onProgress = { p ->
+                                                                    if (runGeneration.value == myGen) {
+                                                                        progress = p
+                                                                    }
+                                                                },
                                                             )
                                                         }
                                                     }
@@ -723,17 +755,21 @@ fun OrganizeSteps(
                                                     // 无论成功、取消还是异常都必须复位 ——
                                                     // 留在 executing 会让底栏永远停在进度条上，
                                                     // 用户再也点不到「确认执行」。
-                                                    executing = false
-                                                    cancelToken = null
+                                                    if (runGeneration.value == myGen) {
+                                                        executing = false
+                                                        cancelToken = null
+                                                        progress = null
+                                                    }
                                                 }
-                                                report = finished
-                                                progress = null
-                                                // 完成通知在这里发，**不**在成功分支里发：
-                                                // 用户要的是「任务结束了」这个信号，全失败也
-                                                // 同样结束了 —— 把通知挂在 succeededCount > 0
-                                                // 上会让「全失败」变成一声不吭，而那正是最需要
-                                                // 让用户知道的场合。
-                                                onTaskCompleted?.invoke(finished)
+                                                if (runGeneration.value == myGen) {
+                                                    report = finished
+                                                    // 完成通知在这里发，**不**在成功分支里发：
+                                                    // 用户要的是「任务结束了」这个信号，全失败也
+                                                    // 同样结束了 —— 把通知挂在 succeededCount > 0
+                                                    // 上会让「全失败」变成一声不吭，而那正是最需要
+                                                    // 让用户知道的场合。
+                                                    onTaskCompleted?.invoke(finished)
+                                                }
                                             }
                                         } else {
                                             val finished = executeRenamePlan(plan.ops)
@@ -805,3 +841,6 @@ private fun EmptyWorkspace(
         )
     }
 }
+
+/** 记录工作流 A 异步改名/撤销的运行代数，避免在途协程在重置/切工作区后回写陈旧状态。 */
+private class OrganizeRunGeneration(var value: Int = 0)

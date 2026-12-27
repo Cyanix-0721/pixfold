@@ -149,7 +149,7 @@ fun NamingPage(
     // 换工作区 / 刷新后集合变了,旧命名状态的 `overrides` 键是旧集合项的 id,
     // 与新集合完全不匹配 —— 不重播种就会带着一堆指向不存在项的覆盖继续算建议。
     // `ImageCollection` 是 data class,内容相同的重扫结果 equals 相等 ⇒ 不会误重置。
-    var state by remember(collection) {
+    var state by remember(collection, initialState) {
         mutableStateOf(initialState ?: NamingState(namingSchemeSeedOf(listOf(collection))))
     }
     fun update(next: NamingState) {

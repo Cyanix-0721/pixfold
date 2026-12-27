@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -41,12 +42,15 @@ import com.cyanix.pixfold.ui.organize.TAG_A_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.plan.TAG_CONFIRM_OK
 import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -290,6 +294,151 @@ class S6ActivityCenterTest {
         rule.onNodeWithText(TestText.of(R.string.activity_snackbar_view)).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_ACTIVITY_DETAIL_ROOT).assertIsDisplayed()
+    }
+
+    @Test
+    fun `shared prefs store roundtrips workspaceTreeUri and drops reason when arg fails parsing`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("pixfold_activity_history", Context.MODE_PRIVATE)
+        prefs.edit(commit = true) { clear() }
+
+        val store = SharedPrefsActivityHistoryStore(context)
+        val rec = createActivityRecord(
+            id = "ws-rec",
+            kind = ActivityKind.Rename,
+            timestampEpochMs = 1_797_700_000_000L,
+            workspaceName = "ws",
+            workspaceTreeUri = "content://tree/workspace-1",
+            report = ExecutionReport(
+                kind = ExecKind.Rename,
+                entries = listOf(ExecEntry("e1", "a.jpg", ExecOutcome.Succeeded, createdPath = "001.jpg")),
+            ),
+        )
+        store.saveRecords(listOf(rec))
+        assertEquals("content://tree/workspace-1", store.loadRecords().single().workspaceTreeUri)
+
+        // 注入损坏 reasonArgs（type=int, value=not_an_int）→ reason 整体置 null 而非静默丢参
+        val corruptJson = """
+            [{"id":"bad-arg","kind":"Rename","timestampEpochMs":1797700000000,"workspaceName":"ws",
+              "workspaceTreeUri":"content://tree/w1","reportKind":"Rename",
+              "entries":[{"id":"e1","label":"a.jpg","outcome":"Failed","reasonKey":"OutcomeFailed",
+                "reasonArgs":[{"type":"int","value":"not_an_int"}]}]}]
+        """.trimIndent()
+        prefs.edit(commit = true) { putString("records_v1", corruptJson) }
+        val decoded = store.loadRecords().single()
+        assertEquals("content://tree/w1", decoded.workspaceTreeUri)
+        assertNull(decoded.report.entries.single().reason, "任意 reasonArg 解析失败时应整体丢弃 reason")
+    }
+
+    @Test
+    fun `pixfold app refuses cross workspace retry and keeps unapplied mock undo unmarked`() {
+        val col = ImageCollection(
+            id = "s6-x-1",
+            name = "Book_01",
+            rootDirName = "Book_01",
+            seriesKey = "",
+            seriesName = "",
+            images = listOf(
+                SourceItem("s6-x-img-1", "s6-x-1", "Book_01", "IMG_01", "jpg", 1024L, 1_734_600_000_000L, null, 1),
+            ),
+        )
+        val crossWsFail = createActivityRecord(
+            id = "r-cross-ws",
+            kind = ActivityKind.Rename,
+            timestampEpochMs = 1_797_700_000_000L,
+            workspaceName = "other-ws",
+            workspaceTreeUri = "content://other/workspace",
+            report = ExecutionReport(
+                kind = ExecKind.Rename,
+                entries = listOf(
+                    ExecEntry("s6-x-img-1", "IMG_01.jpg", ExecOutcome.Succeeded, createdPath = "001.jpg", originalPath = "IMG_01.jpg"),
+                    ExecEntry("s6-x-img-2", "IMG_02.jpg", ExecOutcome.Failed, reason = Msg(TextKey.OutcomeFailed)),
+                ),
+            ),
+        )
+        val historyStore = InMemoryActivityHistoryStore(listOf(crossWsFail))
+        rule.setContent {
+            PixFoldApp(
+                workspaceSource = ReadyWorkspaceSource(collections = listOf(col)),
+                namingTemplateStore = InMemoryNamingTemplateStore(),
+                activityHistoryStore = historyStore,
+            )
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_BENCH_ACTIVITY).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(activityRowTag("r-cross-ws")).performClick()
+        rule.waitForIdle()
+
+        // 跨工作区重试必须被拒绝并提示不可重试，不新增记录
+        rule.onNodeWithTag(TAG_ACTIVITY_RETRY_FAILED).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(TestText.of(R.string.activity_retry_unavailable)).assertIsDisplayed()
+        assertEquals(1, historyStore.loadRecords().size)
+
+        // mock undo 未真正执行（applied = false）不得持久化标成已撤销
+        rule.onNodeWithTag(TAG_REPORT_UNDO).performClick()
+        rule.waitForIdle()
+        assertFalse(historyStore.loadRecords().single().isUndone)
+        rule.onAllNodesWithTag(TAG_ACTIVITY_UNDONE_BANNER).assertCountEquals(0)
+    }
+
+    @Test
+    fun `activity center mutually excludes undo and retry and skips stale focus yank`() {
+        val original = createActivityRecord(
+            id = "r-mix",
+            kind = ActivityKind.Rename,
+            timestampEpochMs = 1_797_700_000_000L,
+            workspaceName = "test",
+            report = ExecutionReport(
+                kind = ExecKind.Rename,
+                entries = listOf(
+                    ExecEntry("ok-1", "a.jpg", ExecOutcome.Succeeded, createdPath = "001.jpg", originalPath = "a.jpg"),
+                    ExecEntry("fail-1", "b.jpg", ExecOutcome.Failed, reason = Msg(TextKey.OutcomeFailed)),
+                ),
+            ),
+        )
+        val retryGate = CompletableDeferred<ActivityRecord?>()
+        val undoGate = CompletableDeferred<Msg>()
+
+        rule.setContent {
+            PixFoldTheme {
+                ActivityCenterScreen(
+                    records = listOf(original),
+                    initialRecordId = original.id,
+                    onBack = {},
+                    onUndoRecord = { _, _ -> undoGate.await() },
+                    onRetryFailed = { retryGate.await() },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // 触发 Retry → Undo 必须禁用；期间返回列表后再完成 Retry，不得把焦点抢回详情页。
+        rule.onNodeWithTag(TAG_ACTIVITY_RETRY_FAILED).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_REPORT_UNDO).assertIsNotEnabled()
+        rule.onNodeWithTag(TAG_ACTIVITY_RETRY_FAILED).assertIsNotEnabled()
+
+        rule.activityRule_backOrTopBar()
+        rule.waitForIdle()
+        retryGate.complete(
+            createActivityRecord(
+                id = "r-new",
+                kind = ActivityKind.Rename,
+                timestampEpochMs = 1_797_700_020_000L,
+                workspaceName = "test",
+                report = ExecutionReport(kind = ExecKind.Rename, entries = emptyList()),
+            ),
+        )
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(TAG_ACTIVITY_DETAIL_ROOT).assertCountEquals(0)
+        undoGate.complete(Msg(TextKey.UndoNothing))
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.activityRule_backOrTopBar() {
+        onAllNodesWithContentDescription(TestText.of(R.string.common_back))[0].performClick()
     }
 }
 

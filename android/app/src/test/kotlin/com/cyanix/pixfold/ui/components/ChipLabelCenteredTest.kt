@@ -79,12 +79,12 @@ class ChipLabelCenteredTest {
                 .maxByOrNull { it.boundsInRoot.width }
             assertTrue(chip != null, "应能找到芯片 chip-$item")
 
-            val chipBounds = chip!!.boundsInRoot
+            val chipBounds = chip.boundsInRoot
             val chipCx = (chipBounds.left + chipBounds.right) / 2f
             val text = innerTextNode(chip)
             assertTrue(text != null, "芯片 chip-$item 内应有文本节点")
 
-            val textBounds = text!!.boundsInRoot
+            val textBounds = text.boundsInRoot
             val textCx = (textBounds.left + textBounds.right) / 2f
             val off = textCx - chipCx
 

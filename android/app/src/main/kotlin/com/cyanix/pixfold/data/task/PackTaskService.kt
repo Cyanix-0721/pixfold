@@ -26,6 +26,7 @@ import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.task.shouldEmitProgress
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.humanBytes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,6 +107,17 @@ class PackTaskService : Service() {
     private val foregroundStarted = AtomicBoolean(false)
 
     /**
+     * 当前运行任务的终态守卫：在正常收尾、异常、超时与销毁之间保证至多只写一次终态快照、
+     * 只发一次结束通知，且一旦进入终态后迟到的 IO 进度回调不再写盘或复活进度通知。
+     */
+    @Volatile
+    private var activeRunSettled: AtomicBoolean? = null
+
+    /** 当前运行任务绑定的取消令牌，用于防止旧服务 `onDestroy` 误杀新一轮任务。 */
+    @Volatile
+    private var activeToken: CancellationToken? = null
+
+    /**
      * 当前任务的快照。
      *
      * **必须是字段而不是 `runTask` 的局部变量**：[onTimeout] 是系统在别的时机调进来的
@@ -132,7 +144,8 @@ class PackTaskService : Service() {
         // 必须**无条件**先 startForeground：Android 要求 startForegroundService 之后
         // 5 秒内调用它，否则抛 `ForegroundServiceDidNotStartInTimeException`。
         // 所以哪怕这里没有请求，也要先变前台服务，再 stopSelf。
-        startForegroundIfNeeded(buildProgressNotification(0f, getString(R.string.pack_notify_preparing)))
+        val prepNotification = buildProgressNotification(0f, getString(R.string.pack_notify_preparing))
+        val startedFresh = startForegroundIfNeeded(prepNotification)
 
         if (job != null) {
             Log.w(TAG, "已有打包任务在执行，忽略新的启动请求")
@@ -142,15 +155,19 @@ class PackTaskService : Service() {
         val request = PackTaskBus.takeRequest()
         if (request == null) {
             Log.w(TAG, "没有待执行的请求，停止服务")
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
-        runTask(request)
+        // 若同一服务实例在上一轮 `notifyFinal` 撤掉进度通知后尚未销毁就被复用，重新挂起准备通知。
+        if (!startedFresh) {
+            notifications.notify(NOTIFICATION_ID, prepNotification)
+        }
+        runTask(request, startId)
         return START_NOT_STICKY
     }
 
-    private fun runTask(request: PackTaskRequest) {
+    private fun runTask(request: PackTaskRequest, startId: Int) {
         val startedAt = System.currentTimeMillis()
         val taskId = "pack-$startedAt"
         // 输出目标列表**执行前**就要落盘：它决定恢复提示能告诉用户「上次要写这几个
@@ -168,6 +185,9 @@ class PackTaskService : Service() {
 
         val executor = SafPackExecutor(this, request.treeUri.toUri(), request.rootDisplayName)
         val token: CancellationToken = PackTaskBus.begin()
+        val runSettled = AtomicBoolean(false)
+        activeRunSettled = runSettled
+        activeToken = token
 
         var lastEmitted: TaskProgress? = null
         var lastEmitAt = 0L
@@ -178,6 +198,8 @@ class PackTaskService : Service() {
                     plans = request.plans,
                     token = token,
                     onProgress = { progress ->
+                        // 一旦进入终态（如超时收尾），迟到的 IO 进度回调不再覆写落盘快照或复活进度通知。
+                        if (runSettled.get()) return@execute
                         // 领域层每卷回调一次。这里按 `shouldEmitProgress` 的三条判据
                         // （跨 5% / 超 250ms / 有失败或跳过）节流：几十卷时每卷一次
                         // 重组 + 一次通知更新是可观开销。
@@ -188,6 +210,7 @@ class PackTaskService : Service() {
                             snapshot = snapshot.withProgress(progress, nowMillis = now)
                             // 字段同步更新：`onTimeout` 读的是字段，不是这个局部变量。
                             this@PackTaskService.snapshot = snapshot
+                            if (runSettled.get()) return@execute
                             store.save(snapshot)
                             PackTaskBus.publish(progress, cancelling = token.isCancelled)
                             updateNotification(progress.fraction, countsText(progress))
@@ -197,27 +220,38 @@ class PackTaskService : Service() {
                     // 内环要跟手，节流到 250ms 会看到「一顿一顿」。代价是每页
                     // 一次 StateFlow 写入 —— 但每页本身就是一次 provider 读取 +
                     // 一次 ZIP 写入，一次状态更新的开销可以忽略。
-                    onPageWritten = { _, done, total -> PackTaskBus.publishPage(done, total) },
+                    onPageWritten = { _, done, total ->
+                        if (!runSettled.get()) PackTaskBus.publishPage(done, total)
+                    },
                     // 探测阶段（checking）：也是页级进度，界面显示「检查页 x / y」而不是停在 0%。
                     onPageChecked = { _, checked, total ->
-                        PackTaskBus.publishPage(checked, total, PagePhase.Checking)
+                        if (!runSettled.get()) PackTaskBus.publishPage(checked, total, PagePhase.Checking)
                     },
                 )
                 // 取消标记从总线的令牌读，而不是猜「报告条数少了」——
                 // `packRunAsExecutionReport` 会把未处理的卷补成「尚未开始」，
                 // 故 `entries.size` 恒等于 `total`，那个判据永远为假。
-                finishWith(outcome, snapshot, request, cancelled = token.isCancelled)
+                if (runSettled.compareAndSet(false, true)) {
+                    finishWith(outcome, snapshot, request, cancelled = token.isCancelled, token = token)
+                }
+            } catch (e: CancellationException) {
+                // `handleTimeout()` / `onDestroy()` 主动取消协程时，不得走异常兜底覆盖终态文案或重复发通知。
+                throw e
             } catch (e: Exception) {
                 // 兜底：`SafPackExecutor` 内部已 catch，但协程里漏出去的异常会让任务
                 // 永远停在「正在打包」，用户没有任何出路。
                 Log.e(TAG, "打包任务异常终止", e)
-                val detail = e.message ?: e::class.simpleName ?: getString(R.string.pack_error_unknown)
-                store.save(snapshot.finished(PackTaskPhase.Aborted, System.currentTimeMillis(), detail))
-                PackTaskBus.settle(PackTaskSettled.Error(detail))
-                notifyFinal(R.string.pack_notify_failed, detail)
+                if (runSettled.compareAndSet(false, true)) {
+                    val detail = e.message ?: e::class.simpleName ?: getString(R.string.pack_error_unknown)
+                    store.save(snapshot.finished(PackTaskPhase.Aborted, System.currentTimeMillis(), detail))
+                    PackTaskBus.settle(PackTaskSettled.Error(detail), token)
+                    notifyFinal(R.string.pack_notify_failed, detail)
+                }
             } finally {
+                if (activeToken === token) activeToken = null
+                if (activeRunSettled === runSettled) activeRunSettled = null
                 job = null
-                stopSelf()
+                stopSelf(startId)
             }
         }
     }
@@ -227,6 +261,7 @@ class PackTaskService : Service() {
         snapshot: PackTaskSnapshot,
         request: PackTaskRequest,
         cancelled: Boolean,
+        token: CancellationToken,
     ) {
         val now = System.currentTimeMillis()
         when (outcome) {
@@ -234,23 +269,23 @@ class PackTaskService : Service() {
                 val report = outcome.report
                 if (cancelled) {
                     store.save(snapshot.finished(PackTaskPhase.Cancelled, now))
-                    PackTaskBus.settle(PackTaskSettled.Cancelled(report))
+                    PackTaskBus.settle(PackTaskSettled.Cancelled(report), token)
                     notifyFinal(R.string.pack_notify_cancelled, summaryText(report, request))
                 } else {
                     store.save(snapshot.finished(PackTaskPhase.Finished, now))
-                    PackTaskBus.settle(PackTaskSettled.Done(report))
+                    PackTaskBus.settle(PackTaskSettled.Done(report), token)
                     notifyFinal(R.string.pack_notify_done, summaryText(report, request))
                 }
             }
             is PackUiOutcome.Rejected -> {
                 store.save(snapshot.finished(PackTaskPhase.Rejected, now))
                 val message = rejectionMessageOf(outcome)
-                PackTaskBus.settle(PackTaskSettled.Rejected(message))
+                PackTaskBus.settle(PackTaskSettled.Rejected(message), token)
                 notifyFinal(R.string.pack_notify_rejected, message)
             }
             is PackUiOutcome.Error -> {
                 store.save(snapshot.finished(PackTaskPhase.Aborted, now, outcome.message))
-                PackTaskBus.settle(PackTaskSettled.Error(outcome.message))
+                PackTaskBus.settle(PackTaskSettled.Error(outcome.message), token)
                 notifyFinal(R.string.pack_notify_failed, outcome.message)
             }
         }
@@ -324,12 +359,13 @@ class PackTaskService : Service() {
         notifications.deleteNotificationChannel(LEGACY_CHANNEL_ID)
     }
 
-    private fun startForegroundIfNeeded(notification: Notification) {
-        if (!foregroundStarted.compareAndSet(false, true)) return
+    private fun startForegroundIfNeeded(notification: Notification): Boolean {
+        if (!foregroundStarted.compareAndSet(false, true)) return false
         // `dataSync` 类型：明确告诉系统「这是一次由用户发起的数据写入」。
         // Android 14+ 必须声明类型，否则 startForeground 抛
         // `MissingForegroundServiceTypeException`。
         startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        return true
     }
 
     private fun updateNotification(fraction: Float, text: String) {
@@ -437,8 +473,15 @@ class PackTaskService : Service() {
         getString(R.string.pack_notify_counts, progress.processed, progress.total)
 
     override fun onDestroy() {
+        val token = activeToken
+        val unsettled = activeRunSettled?.compareAndSet(false, true) == true
+        activeToken = null
+        activeRunSettled = null
         scope.cancel()
-        PackTaskBus.onServiceGone()
+        // 仅通知本服务尚未收尾的那次任务已中断，避免旧服务销毁时误杀新一轮刚入队的任务。
+        if (token != null && unsettled) {
+            PackTaskBus.onServiceGone(token)
+        }
         super.onDestroy()
     }
 
@@ -482,15 +525,25 @@ class PackTaskService : Service() {
         Log.w(TAG, "前台服务超时，系统即将回收；主动收尾以免任务状态永远停在 Running")
         val now = System.currentTimeMillis()
         val detail = getString(R.string.pack_error_timeout)
+        val token = activeToken
+        val shouldSettle = activeRunSettled?.compareAndSet(false, true) ?: true
+        activeToken = null
         // 取消令牌要真的置位，否则已经在跑的那层 `runPackPlans` 感知不到，
         // 会继续往磁盘写直到进程被杀 —— 半成品 CBZ 就是这么产生的。
         PackTaskBus.requestCancel()
-        runCatching {
-            // 快照可能为 null（服务起来了但请求还没进来就被判定超时）。
-            // 那时没有任务可收尾，只需把错误告诉 UI。
-            snapshot?.let { store.save(it.finished(PackTaskPhase.Aborted, now, detail)) }
-            PackTaskBus.settle(PackTaskSettled.Error(detail))
-            notifyFinal(R.string.pack_notify_failed, detail)
+        if (shouldSettle) {
+            runCatching {
+                // 快照可能为 null（服务起来了但请求还没进来就被判定超时）。
+                // 那时没有任务可收尾，只需把错误告诉 UI。
+                snapshot?.let { store.save(it.finished(PackTaskPhase.Aborted, now, detail)) }
+                val settled = PackTaskSettled.Error(detail)
+                if (token != null) {
+                    PackTaskBus.settle(settled, token)
+                } else {
+                    PackTaskBus.settle(settled)
+                }
+                notifyFinal(R.string.pack_notify_failed, detail)
+            }
         }
         job?.cancel()
         stopSelf()
@@ -532,11 +585,17 @@ class PackTaskService : Service() {
          * @return `false` = 已有任务在跑（并发写同一批输出路径会互相覆盖），未入队。
          */
         fun enqueue(context: Context, request: PackTaskRequest): Boolean {
-            if (!PackTaskBus.requestStart(request)) return false
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, PackTaskService::class.java),
-            )
+            val token = PackTaskBus.requestStartToken(request) ?: return false
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, PackTaskService::class.java),
+                )
+            } catch (t: Throwable) {
+                Log.e(TAG, "启动前台打包服务失败，回滚总线状态", t)
+                PackTaskBus.abortStart(token)
+                throw t
+            }
             return true
         }
     }

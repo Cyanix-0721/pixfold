@@ -649,9 +649,9 @@ fun BatchCbzUpdatePanel(
                 running = false
                 cancelling = false
                 cancelToken = null
-                finishedOnce = true
                 if (outcomes.isNotEmpty()) {
-                    val reportEntries = sheet.entries.mapNotNull { e ->
+                    finishedOnce = true
+                    val reportEntries = targets.mapNotNull { e ->
                         val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
                         Triple(e.volume.id, e.displayName, outcome)
                     }
@@ -940,7 +940,7 @@ fun BatchPackScreen(
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
-    var activeVolumeId by remember(volumes) {
+    var activeVolumeId by remember(volumes.map { it.id }) {
         mutableStateOf(volumes.firstOrNull()?.id.orEmpty())
     }
     var conflictPolicy by remember { mutableStateOf(OutputConflictPolicy.Rename) }

@@ -1,6 +1,10 @@
 package com.cyanix.pixfold.data.task
 
 import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.MainActivity
 import com.cyanix.pixfold.R
@@ -438,5 +442,53 @@ class PackTaskServiceTest {
             "完成通知必须带「直接进打包页」的 extra，否则点它回的是首页",
             finalIntent.getBooleanExtra(MainActivity.EXTRA_OPEN_LIBRARY_PACK, false),
         )
+    }
+
+    @Test
+    fun `enqueue rolls back PackTaskBus when startForegroundService throws`() {
+        PackTaskBus.resetForTest()
+        val failingContext = object : ContextWrapper(context) {
+            override fun startForegroundService(service: Intent?): ComponentName? {
+                throw SecurityException("background FGS start disallowed")
+            }
+        }
+        val request = PackTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            plans = emptyList(),
+            workspaceName = "root",
+        )
+
+        var thrown: Throwable? = null
+        try {
+            PackTaskService.enqueue(failingContext, request)
+        } catch (t: Throwable) {
+            thrown = t
+        }
+
+        assertTrue("startForegroundService 抛出的异常应传给调用方", thrown is SecurityException)
+        assertEquals(PackTaskState.Idle, PackTaskBus.state.value)
+        assertNull("启动失败回滚后 pendingRequest 必须已清空", PackTaskBus.takeRequest())
+        assertTrue("回滚后应可再次入队，绝不能卡死在 Running", PackTaskBus.requestStart(request))
+        PackTaskBus.resetForTest()
+    }
+
+    @Test
+    fun `onDestroy of idle or already-settled service does not kill a newly enqueued task`() {
+        PackTaskBus.resetForTest()
+        val controller = Robolectric.buildService(PackTaskService::class.java).create()
+        val request = PackTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            plans = emptyList(),
+            workspaceName = "root",
+        )
+        assertTrue(PackTaskBus.requestStart(request))
+
+        // 未持有该次任务令牌的旧服务实例销毁，绝不能把总线上新入队的任务标成系统中断
+        controller.destroy()
+
+        assertTrue("旧服务销毁不得误杀新一轮 Running 任务", PackTaskBus.isRunning())
+        PackTaskBus.resetForTest()
     }
 }

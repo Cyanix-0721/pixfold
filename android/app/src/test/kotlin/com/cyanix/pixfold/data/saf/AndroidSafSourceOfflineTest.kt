@@ -175,4 +175,26 @@ class AndroidSafSourceOfflineTest {
         assertEquals(1, emissions.get(), "close() 注销 observer 后新通知不得再触发回调")
         assertTrue(emissions.get() == 1)
     }
+
+    @Test
+    fun `loadCollectionsProgressive never emits stale onUpdate after returning Success`() {
+        repeat(6) { dirIdx ->
+            provider.writeText("Series$dirIdx/Vol01/001.jpg", "img-$dirIdx")
+        }
+        val handle = WorkspaceHandle(treeUri = provider.treeUri.toString(), displayName = "漫画工作区")
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val staleAfterFinish = AtomicInteger(0)
+
+        val result = source.loadCollectionsProgressive(handle) {
+            if (finished.get()) {
+                staleAfterFinish.incrementAndGet()
+            }
+        }
+        finished.set(true)
+        assertIs<LoadResult.Success>(result)
+
+        // 等待超过一个取样周期，确认取样线程已完全停止且绝不再回调 onUpdate
+        Thread.sleep(320)
+        assertEquals(0, staleAfterFinish.get(), "loadCollectionsProgressive 返回后绝不能再触发迟到快照回调")
+    }
 }

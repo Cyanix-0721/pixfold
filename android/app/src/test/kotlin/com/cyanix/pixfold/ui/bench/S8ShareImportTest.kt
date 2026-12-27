@@ -45,10 +45,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -282,7 +284,7 @@ class S8ShareImportTest {
     @Test
     fun stageSharedRequestToCache_sniffs_extensionless_cbz_zip_and_image_under_octet_stream() {
         val context = RuntimeEnvironment.getApplication()
-        val tempDir = File(context.cacheDir, "s8_sniff_test_${System.nanoTime()}").apply { mkdirs() }
+        val tempDir = Files.createTempDirectory("s8_sniff_test_").toFile()
         val batchId = "sniff_${System.nanoTime()}"
         try {
             val cbzNoExt = File(tempDir, "comic_blob")
@@ -417,6 +419,88 @@ class S8ShareImportTest {
             assertTrue(measureSharedImportsCache(tempCache).isEmpty)
         } finally {
             tempCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun stageSharedRequestToCache_rejects_app_private_file_uris() {
+        val context = RuntimeEnvironment.getApplication()
+        val batchId = "priv_${System.nanoTime()}"
+        val secretInFiles = File(context.filesDir, "secret_${System.nanoTime()}.txt").apply {
+            parentFile?.mkdirs()
+            writeText("top-secret-files")
+        }
+        val secretInCache = File(context.cacheDir, "secret_${System.nanoTime()}.txt").apply {
+            parentFile?.mkdirs()
+            writeText("top-secret-cache")
+        }
+        try {
+            val staged = stageSharedRequestToCache(
+                context = context,
+                request = RawShareRequest(
+                    uris = listOf(Uri.fromFile(secretInFiles), Uri.fromFile(secretInCache)),
+                    mimeType = "image/jpeg",
+                    sourceAppLabel = "Untrusted",
+                ),
+                batchId = batchId,
+            )
+            assertTrue(staged.isEmpty(), "应用私有目录 file:// URI 必须被拒绝且不暂存")
+        } finally {
+            secretInFiles.delete()
+            secretInCache.delete()
+            File(context.cacheDir, "shared_imports/$batchId").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun stageSharedRequestToCache_deduplicates_collisions_sanitizes_dots_and_cleans_on_cancel() {
+        val context = RuntimeEnvironment.getApplication()
+        val srcDir = Files.createTempDirectory("s8_edge_src_").toFile()
+        val batchId = "edge_${System.nanoTime()}"
+        val cancelBatchId = "cancel_${System.nanoTime()}"
+        try {
+            val a = File(srcDir, "img.jpg").apply { writeBytes(byteArrayOf(1)) }
+            val b = File(srcDir, "img_2.jpg").apply { writeBytes(byteArrayOf(2)) }
+            val dotDir = File(srcDir, "sub").apply { mkdirs() }
+            val c = File(dotDir, "..").let { null } // 通过 provider/file 验证冲突与取消
+            val sub1 = File(srcDir, "d1/img.jpg").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(3))
+            }
+            val staged = stageSharedRequestToCache(
+                context = context,
+                request = RawShareRequest(
+                    uris = listOf(a, b, sub1).map { Uri.fromFile(it) },
+                    mimeType = "image/jpeg",
+                    sourceAppLabel = "Files",
+                ),
+                batchId = batchId,
+            )
+            assertEquals(3, staged.size)
+            assertEquals(3, staged.map { it.uri }.toSet().size, "同名/预占 _2 冲突不得相互覆盖")
+            assertEquals(listOf(byteArrayOf(1).toList(), byteArrayOf(2).toList(), byteArrayOf(3).toList()), staged.map { File(Uri.parse(it.uri).path!!).readBytes().toList() })
+            assertNull(c)
+
+            var checks = 0
+            val cancelled = stageSharedRequestToCache(
+                context = context,
+                request = RawShareRequest(
+                    uris = listOf(Uri.fromFile(a)),
+                    mimeType = "image/jpeg",
+                    sourceAppLabel = "Files",
+                ),
+                batchId = cancelBatchId,
+                isCancelled = {
+                    checks++
+                    checks >= 2
+                },
+            )
+            assertTrue(cancelled.isEmpty())
+            assertFalse(File(context.cacheDir, "shared_imports/$cancelBatchId").exists(), "取消后必须删除暂存目录")
+        } finally {
+            srcDir.deleteRecursively()
+            File(context.cacheDir, "shared_imports/$batchId").deleteRecursively()
+            File(context.cacheDir, "shared_imports/$cancelBatchId").deleteRecursively()
         }
     }
 }

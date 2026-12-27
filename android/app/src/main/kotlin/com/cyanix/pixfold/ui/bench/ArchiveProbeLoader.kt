@@ -15,6 +15,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val SHARE_COLLECTION_ID_PREFIX = "share:"
+
 /**
  * 归档（ZIP / CBZ）中央目录探测的异步加载状态机（S2）。
  *
@@ -40,12 +42,15 @@ class ArchiveProbeLoader(
         val generation: Long,
         val archiveKey: String,
         val requestId: Long,
+        val batchToken: Long? = null,
     )
 
     private var initialized: Boolean = false
     private var currentWorkspaceKey: String? = null
     private var generation: Long = 0L
     private var nextRequestId: Long = 0L
+    private var nextBatchToken: Long = 0L
+    private var activeBatchToken: Long = 0L
     private var currentCollectionIds: Set<String> = emptySet()
     private var knownArchiveKeys: MutableMap<String, String> = HashMap()
     private var freshProbedKeys: MutableMap<String, String> = HashMap()
@@ -85,12 +90,13 @@ class ArchiveProbeLoader(
             }
         }
 
-        // 清理已移除或 URI 变更的集合状态与单本在途任务。
+        // 清理已移除或 URI 变更的集合状态与单本在途任务；忽略分享临时归档（share:*）。
         val staleIds = HashSet<String>()
         for (id in currentCollectionIds) {
-            if (id !in nextIds) staleIds += id
+            if (!id.startsWith(SHARE_COLLECTION_ID_PREFIX) && id !in nextIds) staleIds += id
         }
         for ((id, oldKey) in knownArchiveKeys) {
+            if (id.startsWith(SHARE_COLLECTION_ID_PREFIX)) continue
             val newKey = nextArchiveKeys[id]
             if (newKey == null || newKey != oldKey) staleIds += id
         }
@@ -115,8 +121,23 @@ class ArchiveProbeLoader(
             nextProbing?.let { probingIds = it }
         }
 
-        currentCollectionIds = nextIds
+        val preservedShareIds = currentCollectionIds.filterTo(HashSet()) {
+            it.startsWith(SHARE_COLLECTION_ID_PREFIX)
+        }
+        currentCollectionIds = nextIds + preservedShareIds
         knownArchiveKeys.putAll(nextArchiveKeys)
+
+        // 先取消旧批次并释放其拥有的令牌，再计算 pending，避免把旧批次已取消的在途条目漏掉。
+        val previousBatch = batchJob
+        batchJob = null
+        activeBatchToken++
+        previousBatch?.cancel()
+        val batchOwnedInFlight = inFlightTokens.entries
+            .filter { it.value.batchToken != null }
+            .map { it.key }
+        for (id in batchOwnedInFlight) {
+            inFlightTokens.remove(id)
+        }
 
         val pending = collections.filter { collection ->
             if (!collection.isArchive) return@filter false
@@ -127,24 +148,29 @@ class ArchiveProbeLoader(
             if (collection.id in inFlightTokens) return@filter false
             true
         }
+        val pendingIds = pending.mapTo(HashSet(pending.size)) { it.id }
+        val idleStaleProbing = probingIds.filter { id ->
+            !id.startsWith(SHARE_COLLECTION_ID_PREFIX) && id !in inFlightTokens && id !in pendingIds
+        }
+        if (idleStaleProbing.isNotEmpty()) {
+            probingIds = probingIds - idleStaleProbing.toSet()
+        }
         if (pending.isEmpty()) return
 
         val requestGeneration = generation
-        val queuedIds = pending.mapTo(HashSet(pending.size)) { it.id }
+        val thisBatchToken = ++nextBatchToken
+        activeBatchToken = thisBatchToken
+        val queuedIds = pendingIds
         val batchKeySnapshots = pending.associate { it.id to nextArchiveKeys.getValue(it.id) }
         if (queuedIds.any { it !in probingIds }) {
             probingIds = probingIds + queuedIds
         }
 
-        val previousBatch = batchJob
-        // 若上一批仍在运行且集合未变化，直接让新批次取代之（未完成的旧批次令牌已无重复）。
-        previousBatch?.cancel()
-
         batchJob = scope.launch {
             val activeBatchTokens = HashMap<String, ProbeToken>(pending.size)
             try {
                 for (collection in pending) {
-                    if (!isActive || generation != requestGeneration) break
+                    if (!isActive || generation != requestGeneration || activeBatchToken != thisBatchToken) break
                     val id = collection.id
                     val archiveKey = batchKeySnapshots.getValue(id)
                     if (id !in currentCollectionIds || knownArchiveKeys[id] != archiveKey) {
@@ -162,6 +188,7 @@ class ArchiveProbeLoader(
                         generation = requestGeneration,
                         archiveKey = archiveKey,
                         requestId = ++nextRequestId,
+                        batchToken = thisBatchToken,
                     )
                     inFlightTokens[id] = token
                     activeBatchTokens[id] = token
@@ -172,7 +199,7 @@ class ArchiveProbeLoader(
                         val probed = withContext(ioDispatcher) {
                             probeCollection(collection, probe)
                         }
-                        if (!isActive || generation != requestGeneration) break
+                        if (!isActive || generation != requestGeneration || activeBatchToken != thisBatchToken) break
                         if (id !in currentCollectionIds ||
                             knownArchiveKeys[id] != archiveKey ||
                             inFlightTokens[id] != token
@@ -191,7 +218,7 @@ class ArchiveProbeLoader(
                 for ((id, token) in activeBatchTokens) {
                     finishToken(id, token)
                 }
-                if (generation == requestGeneration) {
+                if (generation == requestGeneration && activeBatchToken == thisBatchToken) {
                     val toRemove = queuedIds.filter { id ->
                         id in probingIds && id !in inFlightTokens
                     }
@@ -272,6 +299,7 @@ class ArchiveProbeLoader(
     /** 取消全部在途探测并推进代数；清空新鲜度标记，使后续调用可重新探测最新磁盘状态。 */
     fun cancelAll() {
         generation++
+        activeBatchToken++
         batchJob?.cancel()
         batchJob = null
         val jobs = singleJobs.values.toList()

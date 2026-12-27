@@ -259,8 +259,8 @@ fun MetadataPage(
 
     val volume = state.activeVolume
     // 批量结果存**计数**而非成品文案 —— 成品文案要在组合里用 stringResource 解析,
-    // 而回调不是 @Composable 上下文,取不到资源。
-    var batchApplied by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // 而回调不是 @Composable 上下文,取不到资源。按 rootPath 隔离，换工作区不留旧提示。
+    var batchApplied by remember(libraryState.rootPath) { mutableStateOf<Pair<Int, Int>?>(null) }
     var extendedExpanded by remember(volume.id) { mutableStateOf(false) }
 
     Column(
@@ -843,8 +843,13 @@ private fun VolumeNumberRow(
                 value = volume.volume?.toString().orEmpty(),
                 onValueChange = { text ->
                     val digits = text.filter { it.isDigit() }
-                    // 退格到空 = 明确"没有卷号"(待确认项随之出现),而不是拒绝输入
-                    onValue(if (digits.isEmpty()) null else digits.toIntOrNull())
+                    // 退格到空 = 明确"没有卷号"(待确认项随之出现)；
+                    // 超出 Int 上限的粘贴溢出直接忽略，避免把原本合法的卷号误清空为 null。
+                    if (digits.isEmpty()) {
+                        onValue(null)
+                    } else {
+                        digits.toIntOrNull()?.let(onValue)
+                    }
                 },
                 label = { Text(volumeLabel) },
                 singleLine = true,

@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -119,5 +120,60 @@ class PackTaskBusConcurrencyTest {
             "PackTaskService.snapshot 在 IO 线程写入、主线程 onTimeout() 读取，必须标注 @Volatile",
         )
         assertFalse(Modifier.isFinal(field.modifiers))
+    }
+
+    @Test
+    fun `publish after settle or idle never resurrects Running state`() {
+        assertTrue(PackTaskBus.requestStart(sampleRequest()))
+        PackTaskBus.settle(PackTaskSettled.Error("timeout"))
+
+        // 模拟迟到的 IO 进度回调在 settle 之后到达
+        PackTaskBus.publish(
+            progress = TaskProgress(total = 4, done = 2),
+            cancelling = false,
+        )
+        assertTrue(
+            PackTaskBus.state.value is PackTaskState.Settled,
+            "Settled 后迟到的 publish 绝不能把总线复活回 Running",
+        )
+
+        PackTaskBus.consumeResult()
+        PackTaskBus.publish(
+            progress = TaskProgress(total = 4, done = 3),
+            cancelling = false,
+        )
+        assertTrue(
+            PackTaskBus.state.value is PackTaskState.Idle,
+            "Idle 下迟到的 publish 绝不能把总线复活回 Running",
+        )
+    }
+
+    @Test
+    fun `abortStart rolls back Running state and pendingRequest when service launch fails`() {
+        val token = assertNotNull(PackTaskBus.requestStartToken(sampleRequest()))
+        assertTrue(PackTaskBus.isRunning())
+
+        PackTaskBus.abortStart(token)
+
+        assertFalse(PackTaskBus.isRunning(), "启动失败回滚后总线不得停留在 Running")
+        assertTrue(PackTaskBus.state.value is PackTaskState.Idle)
+        assertTrue(PackTaskBus.takeRequest() == null, "回滚必须清掉 pendingRequest")
+        assertTrue(token.isCancelled, "回滚必须置位取消令牌")
+        assertTrue(PackTaskBus.requestStart(sampleRequest()), "回滚后下一次请求应可正常受理")
+    }
+
+    @Test
+    fun `token-scoped onServiceGone from finished run does not kill newly started task`() {
+        val token1 = PackTaskBus.requestStartToken(sampleRequest())!!
+        PackTaskBus.settle(PackTaskSettled.Error("done-1"), token1)
+
+        // 新任务 2 在旧服务尚未 onDestroy 时已经入队
+        val token2 = PackTaskBus.requestStartToken(sampleRequest())!!
+        assertTrue(PackTaskBus.isRunning())
+
+        // 旧服务带着 token1 的 onServiceGone 晚到：不得误杀任务 2
+        PackTaskBus.onServiceGone(token1)
+        assertTrue(PackTaskBus.isRunning(), "旧服务的 onServiceGone 不得中断新一轮任务")
+        assertTrue(PackTaskBus.currentToken() === token2, "新一轮任务的令牌必须保持完整")
     }
 }

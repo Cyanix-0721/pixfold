@@ -512,7 +512,7 @@ internal fun ChipFlow(
             shown = List(count) { index ->
                 subcompose(ChipSlot.Item(index)) { item(index, null) }.first().measure(probeConstraints)
             }
-            val naturalRows = rowsOf(shown.map { it?.width ?: 0 })
+            val naturalRows = rowsOf(shown.map { it.width })
             overLines = collapseLines < Int.MAX_VALUE && naturalRows.size > collapseLines
             collapsing = false
             shownCount = count

@@ -74,6 +74,7 @@ class SafMetaUpdater(
      */
     private val lookupParentAndTarget: ((ComicVolume) -> Pair<Uri, Uri>?)? = null,
     private val spillDir: File? = context.applicationContext.cacheDir,
+    private val onTargetReplaced: (Uri) -> Unit = {},
 ) : CbzMetaUpdater {
 
     private val resolver: ContentResolver = context.applicationContext.contentResolver
@@ -195,6 +196,13 @@ class SafMetaUpdater(
             return failAndClean(tempUri, UpdateFailure.ReadFailed, e.message)
         }
 
+        // 在动原包（三段式替换）前最后检查一次取消信号：若用户恰好在最后一条写完时点击取消，
+        // 丢弃临时包并保持原包零改动。
+        if (shouldStop()) {
+            deleteQuietly(tempUri)
+            return CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled)
+        }
+
         // ---- 替换：原包换成新包（甲：改名→改名→删备份；甲走不通退化乙：删→改名）----
         // 具体分支与文案全在 replaceTarget 里（纯函数，离线可测）。
         val replaced = replaceTarget(
@@ -216,6 +224,7 @@ class SafMetaUpdater(
                     // 新包由 createDocument 新建，权限不继承原包的只读位 ⇒ 更新后即可读写。
                     Log.i(TAG, "原包无法改名，已按「删除 + 改名」方式替换：${volume.cbzFileName}")
                 }
+                onTargetReplaced(target)
                 CbzMetaUpdateOutcome.Updated(entryCount, xmlBytes)
             }
             is ReplaceOutcome.Failed -> {

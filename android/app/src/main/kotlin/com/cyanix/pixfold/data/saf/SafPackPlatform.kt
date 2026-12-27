@@ -22,11 +22,11 @@ import com.cyanix.pixfold.domain.plan.VolumePackPlan
 import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.zip.ZipInputStream
 
@@ -66,6 +66,11 @@ class SafCbzOutputSink(
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
     override fun openFor(plan: VolumePackPlan): OutputStream? {
+        // 每次新卷开始前先清空上一卷留下的目标引用：否则若本卷在 createDocument 阶段抛异常，
+        // catch 里的 cleanupLastOpened() 会误删上一卷已经成功写出的 CBZ！
+        lastOpenedUri = null
+        lastOpenedPlanOutput = null
+
         val dirRel = dirOfVolume(plan)
         val parentUri = parentDocumentUri(dirRel) ?: run {
             Log.w(TAG, "找不到输出目录: $dirRel")
@@ -73,12 +78,23 @@ class SafCbzOutputSink(
         }
         val displayName = plan.outputDisplay
 
-        // 覆盖语义:先找同名文件,存在就原地重写(否则 createDocument 会改名成 xxx (1).cbz)
+        // 覆盖语义:仅当计划明确授权覆盖时才原地重写,否则拒绝静默截断既有文件。
         val existing = findChild(parentUri, displayName)
         if (existing != null) {
-            lastOpenedUri = existing
+            if (!plan.overwritesExisting) {
+                Log.w(TAG, "目标文件已存在且计划未授权覆盖，拒绝静默覆盖: $displayName")
+                return null
+            }
             return try {
                 resolver.openOutputStream(existing, "wt")
+                    ?.also {
+                        lastOpenedUri = existing
+                        lastOpenedPlanOutput = plan.outputPath
+                    }
+                    ?: run {
+                        Log.w(TAG, "覆盖写入返回 null: $displayName")
+                        null
+                    }
             } catch (e: Exception) {
                 Log.w(TAG, "覆盖写入失败: $displayName", e)
                 null
@@ -97,7 +113,15 @@ class SafCbzOutputSink(
                 return null
             }
             lastOpenedUri = created
+            lastOpenedPlanOutput = plan.outputPath
             resolver.openOutputStream(created, "w")
+                ?: run {
+                    // createDocument 已建出 0 字节文件但 openOutputStream 返回 null：
+                    // 调用方在 openFor 返回 null 时不会调 discardFor，必须就地删掉空文档防孤儿文件。
+                    Log.w(TAG, "新建文件后 openOutputStream 返回 null，清理空文档: $displayName")
+                    cleanupLastOpened()
+                    null
+                }
         } catch (e: Exception) {
             // 打不开 = 正常业务分支,清理可能被创建出来的空文档,然后把 null 交给调用方
             Log.w(TAG, "创建输出文件失败: $displayName", e)
@@ -108,7 +132,8 @@ class SafCbzOutputSink(
 
     override fun discardFor(plan: VolumePackPlan) {
         // 契约:幂等、不抛。调用方已经在处理写入失败的原始异常,
-        // 这里再抛会把根因盖掉。
+        // 这里再抛会把根因盖掉。仅当最近打开的目标确实属于本计划时才删除，绝不误删别的卷。
+        if (lastOpenedPlanOutput != plan.outputPath) return
         cleanupLastOpened()
     }
 
@@ -117,9 +142,13 @@ class SafCbzOutputSink(
     /** 最近一次 `openFor` 打开的目标(用于失败清理)。 */
     private var lastOpenedUri: Uri? = null
 
+    /** 与 [lastOpenedUri] 对应的计划输出路径，防止误删先前已成功的卷。 */
+    private var lastOpenedPlanOutput: String? = null
+
     private fun cleanupLastOpened() {
         val uri = lastOpenedUri ?: return
         lastOpenedUri = null
+        lastOpenedPlanOutput = null
         try {
             DocumentsContract.deleteDocument(resolver, uri)
         } catch (e: Exception) {
@@ -235,6 +264,10 @@ class SafPageBytes(context: Context) : PageBytes {
         }
     } catch (e: Exception) {
         Log.w(TAG, "打开页流失败: $documentUri", e)
+        null
+    } catch (e: OutOfMemoryError) {
+        // 归档内嵌大图解压分配字节数组时可能触发 OOM，与 bytesOf 保持同等降级守卫。
+        Log.w(TAG, "打开页流时内存不足: $documentUri", e)
         null
     }
 
@@ -466,24 +499,60 @@ internal fun readComicInfoFromSafUri(resolver: ContentResolver, cbzUri: Uri): Co
         ZipInputStream(BufferedInputStream(raw)).use { zip ->
             var scanned = 0
             var xml: String? = null
+            var oversized = false
             while (scanned < MAX_COMIC_INFO_ENTRIES_SCANNED) {
                 val entry = zip.nextEntry ?: break
                 scanned++
-                val name = entry.name.substringAfterLast('/')
+                val normalized = entry.name.replace('\\', '/')
+                if (entry.isDirectory || normalized.endsWith('/')) continue
+                if (isMacOsArchiveMetadataPath(normalized)) continue
+                val name = normalized.substringAfterLast('/')
                 if (name.equals(COMIC_INFO_ENTRY_NAME, ignoreCase = true)) {
-                    xml = zip.readBytes().toString(Charsets.UTF_8)
+                    val bytes = readBoundedZipEntryBytes(zip, MAX_COMIC_INFO_BYTES)
+                    if (bytes == null) {
+                        oversized = true
+                    } else {
+                        xml = bytes.toString(Charsets.UTF_8)
+                    }
                     break
                 }
             }
-            // 三态交给领域层：没有条目 ⇒ 空对象(清空当前值)；条目在但解析不出 ⇒ null
-            // (保持建议值)。见 `comicInfoOfEntry` 的 KDoc —— 把两者混成一个空对象
-            // 会让「读不懂」变成「把用户的元数据清空」。
-            comicInfoOfEntry(xml)
+            // 超上限的畸形 ComicInfo.xml 视作不可读（返回 null 保留建议值），不 OOM 也不误清空元数据。
+            if (oversized) {
+                null
+            } else {
+                // 三态交给领域层：没有条目 ⇒ 空对象(清空当前值)；条目在但解析不出 ⇒ null
+                // (保持建议值)。见 `comicInfoOfEntry` 的 KDoc —— 把两者混成一个空对象
+                // 会让「读不懂」变成「把用户的元数据清空」。
+                comicInfoOfEntry(xml)
+            }
         }
     }
 } catch (e: Exception) {
     Log.w(COMIC_INFO_TAG, "读取已有 CBZ 失败,按没有处理: $cbzUri", e)
     null
+} catch (e: OutOfMemoryError) {
+    Log.w(COMIC_INFO_TAG, "读取已有 CBZ 元数据时内存不足: $cbzUri", e)
+    null
+}
+
+private fun isMacOsArchiveMetadataPath(normalizedPath: String): Boolean =
+    normalizedPath.equals("__MACOSX", ignoreCase = true) ||
+        normalizedPath.startsWith("__MACOSX/", ignoreCase = true) ||
+        normalizedPath.contains("/__MACOSX/", ignoreCase = true)
+
+private fun readBoundedZipEntryBytes(input: InputStream, maxBytes: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(8 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) return out.toByteArray()
+        if (n == 0) continue
+        total += n.toLong()
+        if (total > maxBytes.toLong()) return null
+        out.write(buf, 0, n)
+    }
 }
 
 /**
@@ -497,98 +566,32 @@ internal fun readComicInfoFromSafUri(resolver: ContentResolver, cbzUri: Uri): Co
  */
 internal fun readPackedPageCountFromSafUri(resolver: ContentResolver, cbzUri: Uri): Int? = try {
     resolver.openFileDescriptor(cbzUri, "r")?.use { pfd ->
-        val size = pfd.statSize
-        if (size <= 0) null
-        else FileInputStream(pfd.fileDescriptor).channel.use { ch -> countCbzImageEntries(ch, size) }
+        FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+            val size = if (pfd.statSize > 0L) pfd.statSize else runCatching { ch.size() }.getOrDefault(-1L)
+            if (size <= 0L) null else countCbzImageEntries(ch, size)
+        }
     }
 } catch (e: Exception) {
     Log.w(COMIC_INFO_TAG, "读 CBZ 中央目录失败，按未知处理: $cbzUri", e)
     null
 }
 
-/** 中央目录里数「图片条目」数（= 张数）。只认中央目录，不解压。 */
+/** 中央目录里数「图片条目」数（= 张数）。委派给边界校验完备的 [readZipCentralDirectory]。 */
 internal fun countCbzImageEntries(ch: FileChannel, fileSize: Long): Int? {
-    // EOCD 在文件最后至多 65557 字节（22 + 65535 注释）；往前再留 76 字节给 zip64。
-    val tailLen = minOf(fileSize, (65557 + 76).toLong()).toInt()
-    val tail = ByteArray(tailLen)
-    readFully(ch, fileSize - tailLen, tail)
-    var eocd = -1
-    for (i in tailLen - 22 downTo 0) {
-        if (le32(tail, i) == 0x06054b50) { eocd = i; break }
+    val index = readZipCentralDirectory(ch, fileSize) ?: return null
+    return index.entries.count { entry ->
+        !entry.isDirectory &&
+            !entry.name.substringAfterLast('/').equals(COMIC_INFO_ENTRY_NAME, ignoreCase = true)
     }
-    if (eocd < 0) return null
-
-    var totalEntries = le16(tail, eocd + 10).toLong()
-    var cdSize = le32u(tail, eocd + 12)
-    var cdOffset = le32u(tail, eocd + 16)
-    if (totalEntries == 0xFFFFL || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
-        // Zip64：EOCD 的字段溢出，真值在 Zip64 EOCD record 里（经 locator 找到）。
-        val loc = eocd - 20
-        if (loc < 0 || le32(tail, loc) != 0x07064b50) return null
-        val z64Offset = le64(tail, loc + 8)
-        val z64 = ByteArray(56)
-        readFully(ch, z64Offset, z64)
-        if (le32(z64, 0) != 0x06064b50) return null
-        totalEntries = le64(z64, 32)
-        cdSize = le64(z64, 40)
-        cdOffset = le64(z64, 48)
-    }
-    if (cdSize < 0 || cdSize > 64L * 1024 * 1024) return null
-
-    val cd = ByteArray(cdSize.toInt())
-    readFully(ch, cdOffset, cd)
-    var i = 0
-    var count = 0
-    var seen = 0L
-    while (i + 46 <= cd.size) {
-        if (le32(cd, i) != 0x02014b50) break
-        val nameLen = le16(cd, i + 28)
-        val extraLen = le16(cd, i + 30)
-        val commentLen = le16(cd, i + 32)
-        val nameStart = i + 46
-        if (nameStart + nameLen > cd.size) break
-        val name = String(cd, nameStart, nameLen, Charsets.UTF_8)
-        if (!name.endsWith("/")) {
-            val base = name.substringAfterLast('/')
-            if (!base.equals(COMIC_INFO_ENTRY_NAME, ignoreCase = true)) count++
-        }
-        i = nameStart + nameLen + extraLen + commentLen
-        seen++
-        if (seen > 10_000_000L) break
-    }
-    return count
-}
-
-private fun readFully(ch: FileChannel, pos: Long, dst: ByteArray) {
-    var p = pos
-    var off = 0
-    while (off < dst.size) {
-        val n = ch.read(ByteBuffer.wrap(dst, off, dst.size - off), p)
-        if (n < 0) break
-        off += n
-        p += n
-    }
-}
-
-private fun le16(b: ByteArray, i: Int): Int =
-    (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8)
-
-private fun le32(b: ByteArray, i: Int): Int =
-    (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8) or
-        ((b[i + 2].toInt() and 0xFF) shl 16) or ((b[i + 3].toInt() and 0xFF) shl 24)
-
-private fun le32u(b: ByteArray, i: Int): Long = le32(b, i).toLong() and 0xFFFFFFFFL
-
-private fun le64(b: ByteArray, i: Int): Long {
-    var v = 0L
-    for (k in 0 until 8) v = v or ((b[i + k].toLong() and 0xFF) shl (8 * k))
-    return v
 }
 private const val COMIC_INFO_TAG = "SafExistingComicInfo"
 private const val COMIC_INFO_ENTRY_NAME = "ComicInfo.xml"
 
 /** 最多扫这么多个条目找 ComicInfo —— 防第三方包把它埋在最末。 */
 private const val MAX_COMIC_INFO_ENTRIES_SCANNED = 16
+
+/** `ComicInfo.xml` 读取上限（2 MiB，正常 XML 仅数 KB，防压缩炸弹 OOM）。 */
+private const val MAX_COMIC_INFO_BYTES = 2 * 1024 * 1024
 
 /** 一次性列举 [parentDocId] 下的所有直接子项；失败返回 null 不抛。 */
 internal fun safListChildren(

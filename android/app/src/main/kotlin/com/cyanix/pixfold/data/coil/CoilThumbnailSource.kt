@@ -13,6 +13,8 @@ import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -94,6 +96,13 @@ class ImageLoaderCoilImageFetcher(
             .memoryCachePolicy(CachePolicy.DISABLED)
             .diskCachePolicy(CachePolicy.DISABLED)
             .build()
-        return (imageLoader.execute(request) as? SuccessResult)?.image
+        return try {
+            (imageLoader.execute(request) as? SuccessResult)?.image
+        } catch (e: CancellationException) {
+            // 若是调用方自身协程被取消，必须原样重抛维持结构化并发；
+            // 若调用方仍存活而仅 ImageLoader 内部 scope 已 shutdown，则安全返回 null 避免打崩调用方。
+            if (!currentCoroutineContext().isActive) throw e
+            null
+        }
     }
 }

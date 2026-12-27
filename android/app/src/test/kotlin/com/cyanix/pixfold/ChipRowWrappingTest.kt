@@ -229,7 +229,7 @@ class ChipRowWrappingTest {
         assertNotNull(hGap, "必须能从源码读出 ChipFlow 的 horizontalGap")
         assertNotNull(vGap, "必须能从源码读出 ChipFlow 的 verticalGap")
         assertTrue(
-            vGap!! <= hGap!!,
+            vGap <= hGap,
             "chip 纵向间距不应大于横向(用户 2026-12-06 要更紧凑的瀑布流)，实际 横=$hGap 纵=$vGap",
         )
         // **masonry 瀑布流**：fillRows 模式下按列堆叠，不再是「按行、行高取最高」。

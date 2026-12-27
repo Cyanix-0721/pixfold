@@ -8,6 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 给任意 [ThumbnailSource] 加上**内存缓存**与**并发闸门**（D2b 千级缩略图策略）。
@@ -82,6 +83,8 @@ class CachingThumbnailSource(
      * 之后协程可能在不同线程上恢复。
      */
     private val inFlight = HashMap<String, CompletableDeferred<ImageBitmap?>>()
+    /** 缓存代数：每次 [clearCache] 递增，防止清空前在途的旧工作区加载完成后把过期位图写回新缓存。 */
+    private val cacheGeneration = AtomicLong(0L)
 
     override suspend fun thumbnail(uri: String, widthPx: Int, heightPx: Int): ImageBitmap? {
         // 命中就直接返回，连闸门都不进（见类 KDoc「缓存查询在闸门外」）。
@@ -90,15 +93,18 @@ class CachingThumbnailSource(
         // 合并同 uri 的在途请求：只有一个协程真正去读，其余 await 它的结果。
         val request: CompletableDeferred<ImageBitmap?>
         val owner: Boolean
+        val requestGeneration: Long
         synchronized(inFlight) {
             val existing = inFlight[uri]
             if (existing != null) {
                 request = existing
                 owner = false
+                requestGeneration = cacheGeneration.get()
             } else {
                 request = CompletableDeferred()
                 inFlight[uri] = request
                 owner = true
+                requestGeneration = cacheGeneration.get()
             }
         }
 
@@ -124,7 +130,9 @@ class CachingThumbnailSource(
                         budget.requestPx,
                     )
                     delegate.thumbnail(uri, requestPx, requestPx).also { bmp ->
-                        if (bmp != null) cache.put(uri, bmp)
+                        if (bmp != null && cacheGeneration.get() == requestGeneration) {
+                            cache.put(uri, bmp)
+                        }
                     }
                 }
             }
@@ -149,7 +157,13 @@ class CachingThumbnailSource(
      * **工作区切换时必须调用**：旧工作区的 document URI 已不可读，留着既占内存，
      * 又会让新工作区的图因为「预算被旧图占着」而被提前淘汰。
      */
-    fun clearCache() = cache.clear()
+    fun clearCache() {
+        synchronized(inFlight) {
+            cacheGeneration.incrementAndGet()
+            inFlight.clear()
+            cache.clear()
+        }
+    }
 
     companion object {
         /**

@@ -376,4 +376,32 @@ class ZipArchiveReaderTest {
             zip.delete()
         }
     }
+
+    @Test
+    fun `rejects malformed EOCD claiming more entries than cdSize can hold`() {
+        val file = File.createTempFile("fake-entry-count", ".cbz")
+        try {
+            // 仅 68 字节：46 字节伪造中央目录 + 22 字节 EOCD，却声称有 50000 条记录（不可能放得下）。
+            val buf = ByteBuffer.allocate(68).order(ByteOrder.LITTLE_ENDIAN)
+            buf.position(46)
+            buf.putInt(0x06054b50) // EOCD sig
+            buf.putShort(0) // diskNumber
+            buf.putShort(0) // cdStartDisk
+            buf.putShort(50_000.toShort()) // diskEntries
+            buf.putShort(50_000.toShort()) // totalEntries
+            buf.putInt(46) // cdSize
+            buf.putInt(0) // cdOffset
+            buf.putShort(0) // commentLen
+            file.writeBytes(buf.array())
+
+            withChannel(file) { ch, size ->
+                assertNull(
+                    readZipCentralDirectory(ch, size),
+                    "totalEntries 超过 cdSize/46 的恶意 EOCD 必须在分配列表前被拒绝",
+                )
+            }
+        } finally {
+            file.delete()
+        }
+    }
 }

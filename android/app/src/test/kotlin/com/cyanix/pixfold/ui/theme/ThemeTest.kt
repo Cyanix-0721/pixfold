@@ -1,6 +1,8 @@
 package com.cyanix.pixfold.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -34,9 +36,11 @@ class ThemeTest {
 
         rule.setContent {
             PixFoldTheme(dynamicColor = false) {
+                val density = LocalDensity.current
                 hasColorScheme = MaterialTheme.colorScheme.primary != androidx.compose.ui.graphics.Color.Unspecified
                 hasTypography = MaterialTheme.typography.bodyMedium.fontSize.value > 0f
-                hasShapes = MaterialTheme.shapes.medium.topStart != null
+                hasShapes = MaterialTheme.shapes.medium.topStart.toPx(Size(100f, 100f), density) > 0f &&
+                    MaterialTheme.shapes.small != MaterialTheme.shapes.large
             }
         }
 

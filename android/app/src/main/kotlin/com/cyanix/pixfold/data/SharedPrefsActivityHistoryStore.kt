@@ -90,7 +90,12 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
             val resolvedOutcome = ExecOutcome.entries.firstOrNull { it.name == outcome } ?: return null
             val resolvedReason = reasonKey?.let { keyName ->
                 val key = TextKey.entries.firstOrNull { it.name == keyName } ?: return@let null
-                Msg(key, reasonArgs.mapNotNull { it.toDomain() })
+                val parsedArgs = ArrayList<Any>(reasonArgs.size)
+                for (arg in reasonArgs) {
+                    val decoded = arg.toDomain() ?: return@let null
+                    parsedArgs += decoded
+                }
+                Msg(key, parsedArgs)
             }
             ExecEntry(
                 id = id,
@@ -123,6 +128,7 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
         val kind: String,
         val timestampEpochMs: Long,
         val workspaceName: String = "",
+        val workspaceTreeUri: String? = null,
         val reportKind: String,
         val entries: List<StoredEntry> = emptyList(),
         val undoneCount: Int = 0,
@@ -139,6 +145,7 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
                 kind = resolvedKind,
                 timestampEpochMs = timestampEpochMs,
                 workspaceName = workspaceName,
+                workspaceTreeUri = workspaceTreeUri,
                 report = ExecutionReport(entries = resolvedEntries, kind = resolvedReportKind),
                 undoneCount = undoneCount,
                 undoneAtEpochMs = undoneAtEpochMs,
@@ -152,6 +159,7 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
                 kind = record.kind.name,
                 timestampEpochMs = record.timestampEpochMs,
                 workspaceName = record.workspaceName,
+                workspaceTreeUri = record.workspaceTreeUri,
                 reportKind = record.report.kind.name,
                 entries = record.report.entries.map { StoredEntry.of(it) },
                 undoneCount = record.undoneCount,

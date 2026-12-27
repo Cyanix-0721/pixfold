@@ -55,15 +55,40 @@ object PackTaskBus {
      * @return 是否接受。已有任务在跑时返回 `false`（并发写同一批输出路径会互相覆盖）。
      */
     @Synchronized
-    fun requestStart(request: PackTaskRequest): Boolean {
-        if (mutableState.value is PackTaskState.Running) return false
+    fun requestStart(request: PackTaskRequest): Boolean = requestStartToken(request) != null
+
+    /**
+     * 内部入口：受理请求并返回本次任务的 [CancellationToken]（已有任务在跑时返回 `null`）。
+     *
+     * 供 [PackTaskService.enqueue] 在 `startForegroundService` 失败时精准回滚本次受理，
+     * 避免总线永久卡死在 `Running`。
+     */
+    @Synchronized
+    internal fun requestStartToken(request: PackTaskRequest): CancellationToken? {
+        if (mutableState.value is PackTaskState.Running) return null
+        val token = CancellationToken()
         pendingRequest = request
-        currentToken = CancellationToken()
+        currentToken = token
         mutableState.value = PackTaskState.Running(
             progress = TaskProgress(total = request.plans.size),
             cancelling = false,
         )
-        return true
+        return token
+    }
+
+    /**
+     * 启动前台服务失败时的原子回滚：仅当仍处于本次 [token] 对应的 `Running` 态时，
+     * 清空待取请求、取消令牌并退回 [PackTaskState.Idle]。
+     */
+    @Synchronized
+    internal fun abortStart(token: CancellationToken) {
+        if (currentToken !== token) return
+        token.cancel()
+        pendingRequest = null
+        currentToken = null
+        mutableState.update { current ->
+            if (current is PackTaskState.Running) PackTaskState.Idle else current
+        }
     }
 
     /** Service 侧取请求。取走后清空，保证一次请求只被启动一次。 */
@@ -80,13 +105,16 @@ object PackTaskBus {
      * 令牌在 [requestStart] 时就已经建好（见那里的注释）；这里只兜底「Service 被系统
      * 重建、内存请求已丢」的路径 —— 那时不该崩，也不该伪造一个能取消的任务。
      */
+    @Synchronized
     fun begin(): CancellationToken = currentToken ?: CancellationToken().also { currentToken = it }
 
     /** 当前令牌（Service 内部取用；任务未开始时为 null）。 */
     fun currentToken(): CancellationToken? = currentToken
 
     /** 服务已销毁（`onDestroy`）。把运行中状态标成中断，避免 UI 永远显示「正在打包」。 */
+    @Synchronized
     fun onServiceGone() {
+        pendingRequest = null
         currentToken = null
         mutableState.update { current ->
             val running = current as? PackTaskState.Running ?: return@update current
@@ -99,7 +127,23 @@ object PackTaskBus {
         }
     }
 
-    /** 进度推进（由 Service 节流后调用）。使用原子 CAS 更新，确保已置位的 cancelling 不会被迟到进度覆盖。 */
+    /**
+     * 令牌绑定的服务销毁通知：仅当总线仍指向该次任务的 [token] 时才标记中断，
+     * 防止上一轮已收尾的旧服务 `onDestroy` 晚到并误杀新一轮刚入队的任务。
+     */
+    @Synchronized
+    internal fun onServiceGone(token: CancellationToken) {
+        if (currentToken !== token) return
+        onServiceGone()
+    }
+
+    /**
+     * 进度推进（由 Service 节流后调用）。
+     *
+     * 使用原子 CAS 更新，确保：
+     * 1. 非 `Running` 态下（已 `Settled` / `Idle`）迟到的 IO 回调绝不把总线复活回 `Running`；
+     * 2. 已置位的 `cancelling = true` 不会被迟到进度覆盖回 `false`。
+     */
     fun publish(
         progress: TaskProgress,
         cancelling: Boolean,
@@ -107,10 +151,10 @@ object PackTaskBus {
         pageTotal: Int? = null,
     ) {
         mutableState.update { current ->
-            val alreadyCancelling = (current as? PackTaskState.Running)?.cancelling == true
+            val running = current as? PackTaskState.Running ?: return@update current
             PackTaskState.Running(
                 progress = progress,
-                cancelling = cancelling || alreadyCancelling,
+                cancelling = cancelling || running.cancelling,
                 pageDone = pageDone,
                 pageTotal = pageTotal,
             )
@@ -145,9 +189,17 @@ object PackTaskBus {
     }
 
     /** 任务收尾。`outcome` 里带着界面要显示的报告或拒绝理由。 */
+    @Synchronized
     fun settle(outcome: PackTaskSettled) {
         currentToken = null
         mutableState.value = PackTaskState.Settled(outcome)
+    }
+
+    /** 令牌绑定的任务收尾：仅当总线仍指向该次任务的 [token] 时才写入终态。 */
+    @Synchronized
+    internal fun settle(outcome: PackTaskSettled, token: CancellationToken) {
+        if (currentToken !== token) return
+        settle(outcome)
     }
 
     /**
@@ -166,6 +218,7 @@ object PackTaskBus {
     fun isRunning(): Boolean = mutableState.value is PackTaskState.Running
 
     /** 仅供测试：把总线拨回初始态。生产代码不要调（会与真实 Service 状态失配）。 */
+    @Synchronized
     internal fun resetForTest() {
         pendingRequest = null
         currentToken = null

@@ -55,4 +55,23 @@ class CbzPageCountTest {
             assertNull(countOf(f))
         } finally { f.delete() }
     }
+
+    @Test
+    fun `a truncated zip64 locator returns null instead of crashing or returning fake count`() {
+        val f = File.createTempFile("bad-z64", ".cbz")
+        val bytes = ByteArray(128)
+        // Zip64 locator sig at offset 86 (EOCD at 106 = 128 - 22)
+        bytes[86] = 0x50; bytes[87] = 0x4B; bytes[88] = 0x06; bytes[89] = 0x07
+        // Bad z64Offset = 0x7FFF_FFFF
+        bytes[94] = 0xFF.toByte(); bytes[95] = 0xFF.toByte(); bytes[96] = 0xFF.toByte(); bytes[97] = 0x7F
+        // Classic EOCD with overflow sentinels
+        bytes[106] = 0x50; bytes[107] = 0x4B; bytes[108] = 0x05; bytes[109] = 0x06
+        bytes[116] = 0xFF.toByte(); bytes[117] = 0xFF.toByte()
+        bytes[118] = 0xFF.toByte(); bytes[119] = 0xFF.toByte(); bytes[120] = 0xFF.toByte(); bytes[121] = 0xFF.toByte()
+        bytes[122] = 0xFF.toByte(); bytes[123] = 0xFF.toByte(); bytes[124] = 0xFF.toByte(); bytes[125] = 0xFF.toByte()
+        f.writeBytes(bytes)
+        try {
+            assertNull(countOf(f))
+        } finally { f.delete() }
+    }
 }

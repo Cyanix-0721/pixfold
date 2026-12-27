@@ -18,6 +18,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 private const val TAG = "ShareIntentParser"
 private const val SHARED_IMPORTS_DIR = "shared_imports"
@@ -168,7 +169,9 @@ fun stageSharedRequestToCache(
     context: Context,
     request: RawShareRequest,
     batchId: String = UUID.randomUUID().toString(),
+    isCancelled: () -> Boolean = { false },
 ): List<SharedIncomingItem> {
+    if (isCancelled()) return emptyList()
     val appContext = context.applicationContext ?: context
     val resolver = appContext.contentResolver
     cleanupStaleSharedImports(appContext.cacheDir)
@@ -181,7 +184,15 @@ fun stageSharedRequestToCache(
 
     val result = ArrayList<SharedIncomingItem>(request.uris.size)
     request.uris.forEachIndexed { index, uri ->
-        val staged = stageSingleUri(resolver, uri, request.mimeType, batchDir, index)
+        if (isCancelled()) {
+            runCatching { batchDir.deleteRecursively() }
+            return emptyList()
+        }
+        val staged = stageSingleUri(appContext, resolver, uri, request.mimeType, batchDir, index, isCancelled)
+        if (isCancelled()) {
+            runCatching { batchDir.deleteRecursively() }
+            return emptyList()
+        }
         if (staged != null) {
             result += staged
         }
@@ -189,34 +200,70 @@ fun stageSharedRequestToCache(
     return result
 }
 
+internal fun isAppPrivateFile(context: Context, file: File): Boolean {
+    val target = runCatching { file.canonicalFile }.getOrElse { file.absoluteFile }
+    val roots = buildList {
+        context.filesDir?.let(::add)
+        context.cacheDir?.let(::add)
+        context.noBackupFilesDir?.let(::add)
+        context.codeCacheDir?.let(::add)
+        context.applicationInfo?.dataDir?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
+    }
+    return roots.any { rawRoot ->
+        val root = runCatching { rawRoot.canonicalFile }.getOrElse { rawRoot.absoluteFile }
+        target == root || target.path.startsWith(root.path + File.separator)
+    }
+}
+
 private fun stageSingleUri(
+    appContext: Context,
     resolver: ContentResolver,
     uri: Uri,
     fallbackMime: String?,
     batchDir: File,
     index: Int,
+    isCancelled: () -> Boolean,
 ): SharedIncomingItem? = try {
-    val queriedMeta = queryOpenableMeta(resolver, uri)
+    if (uri.scheme == ContentResolver.SCHEME_FILE) {
+        val rawFile = uri.path?.let(::File) ?: return null
+        if (isAppPrivateFile(appContext, rawFile)) {
+            Log.w(TAG, "拒绝读取应用私有目录 file:// URI: $uri")
+            return null
+        }
+    }
+    val queriedMeta = queryOpenableMeta(appContext, resolver, uri)
     val resolvedMime = resolver.getType(uri)?.takeIf { it.isNotBlank() } ?: fallbackMime
     val rawName = queriedMeta.displayName
         ?: uri.lastPathSegment?.substringAfterLast('/')
         ?: "shared_${index + 1}"
     val safeName = sanitizeFileName(rawName, index)
-    val dest = uniqueDestination(batchDir, index, safeName)
+    val dest = uniqueDestination(batchDir, safeName)
 
-    val copiedBytes = openStreamForUri(resolver, uri)?.use { input ->
-        FileOutputStream(dest).use { output ->
-            val buf = ByteArray(COPY_BUFFER_BYTES)
-            var total = 0L
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                output.write(buf, 0, n)
-                total += n
+    val copiedBytes = try {
+        openStreamForUri(appContext, resolver, uri)?.use { input ->
+            FileOutputStream(dest).use { output ->
+                val buf = ByteArray(COPY_BUFFER_BYTES)
+                var total = 0L
+                while (true) {
+                    if (isCancelled()) {
+                        runCatching { dest.delete() }
+                        return null
+                    }
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    output.write(buf, 0, n)
+                    total += n
+                }
+                total
             }
-            total
-        }
-    } ?: return null
+        } ?: return null
+    } catch (e: CancellationException) {
+        runCatching { dest.delete() }
+        throw e
+    } catch (t: Throwable) {
+        runCatching { dest.delete() }
+        throw t
+    }
 
     val effectiveMime = if (classifySharedItem(safeName, resolvedMime) == SharedItemKind.Unsupported) {
         sniffFallbackMime(dest) ?: resolvedMime
@@ -230,6 +277,8 @@ private fun stageSingleUri(
         mimeType = effectiveMime,
         sizeBytes = if (copiedBytes > 0L) copiedBytes else queriedMeta.sizeBytes,
     )
+} catch (e: CancellationException) {
+    throw e
 } catch (e: Exception) {
     Log.w(TAG, "暂存分享文件失败，已跳过: $uri", e)
     null
@@ -237,10 +286,11 @@ private fun stageSingleUri(
 
 private data class OpenableMeta(val displayName: String?, val sizeBytes: Long)
 
-private fun queryOpenableMeta(resolver: ContentResolver, uri: Uri): OpenableMeta {
+private fun queryOpenableMeta(appContext: Context, resolver: ContentResolver, uri: Uri): OpenableMeta {
     if (uri.scheme == ContentResolver.SCHEME_FILE) {
-        val file = uri.path?.let(::File)
-        return OpenableMeta(displayName = file?.name, sizeBytes = file?.length()?.coerceAtLeast(0L) ?: 0L)
+        val file = uri.path?.let(::File) ?: return OpenableMeta(null, 0L)
+        if (isAppPrivateFile(appContext, file)) return OpenableMeta(null, 0L)
+        return OpenableMeta(displayName = file.name, sizeBytes = file.length().coerceAtLeast(0L))
     }
     return try {
         resolver.query(
@@ -306,9 +356,15 @@ internal fun sniffFallbackMime(file: File): String? = runCatching {
     }
 }.getOrNull()
 
-private fun openStreamForUri(resolver: ContentResolver, uri: Uri): InputStream? =
+private fun openStreamForUri(appContext: Context, resolver: ContentResolver, uri: Uri): InputStream? =
     if (uri.scheme == ContentResolver.SCHEME_FILE) {
-        uri.path?.let { FileInputStream(File(it)) }
+        val file = uri.path?.let(::File) ?: return null
+        if (isAppPrivateFile(appContext, file)) {
+            Log.w(TAG, "拒绝打开应用私有目录 file:// URI: $uri")
+            null
+        } else {
+            FileInputStream(file)
+        }
     } else {
         resolver.openInputStream(uri)
     }
@@ -316,14 +372,19 @@ private fun openStreamForUri(resolver: ContentResolver, uri: Uri): InputStream? 
 private fun sanitizeFileName(raw: String, index: Int): String {
     val leaf = raw.substringAfterLast('/').substringAfterLast('\\')
     val cleaned = leaf.replace(Regex("[\\u0000-\\u001F:*?\"<>|]"), "_").trim()
-    return cleaned.ifBlank { "shared_${index + 1}" }
+    return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") "shared_${index + 1}" else cleaned
 }
 
-private fun uniqueDestination(batchDir: File, index: Int, safeName: String): File {
-    val candidate = File(batchDir, safeName)
-    if (!candidate.exists()) return candidate
+private fun uniqueDestination(batchDir: File, safeName: String): File {
+    val initial = File(batchDir, safeName)
+    if (!initial.exists()) return initial
     val dot = safeName.lastIndexOf('.')
     val base = if (dot > 0) safeName.substring(0, dot) else safeName
     val ext = if (dot > 0) safeName.substring(dot) else ""
-    return File(batchDir, "${base}_$index$ext")
+    var suffix = 2
+    while (true) {
+        val candidate = File(batchDir, "${base}_$suffix$ext")
+        if (!candidate.exists()) return candidate
+        suffix++
+    }
 }

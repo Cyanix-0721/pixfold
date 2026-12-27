@@ -322,4 +322,32 @@ class LibraryVolumeLoaderTest {
         }
         assertEquals(2, calls, "离开 LibraryRoute 清理后重新进入应重新探测最新磁盘状态")
     }
+
+    @Test
+    fun `probe throwing non-cancellation exception preserves base volumes and allows retry`() = runTest {
+        var attempts = 0
+        val loader = LibraryVolumeLoader(
+            scope = unconfinedScope(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        val base = listOf(baseVolume("v1", title = "原基础卷"))
+        loader.syncBase("ws-a", "漫画", base)
+
+        loader.requestProbe("ws-a", "漫画", base) {
+            attempts++
+            throw IllegalStateException("SAF transient failure")
+        }
+
+        assertEquals(1, attempts)
+        assertFalse(loader.isProbing, "异常结束后 isProbing 必须复位")
+        assertEquals(base, loader.volumes, "探测异常后必须保留原有零 I/O 基础卷")
+
+        // 因未写入 lastProbedKey，再次请求必须允许重试并成功合入结果
+        loader.requestProbe("ws-a", "漫画", base) { vols ->
+            attempts++
+            vols.map { it.copy(outputExists = true) }
+        }
+        assertEquals(2, attempts, "失败探测不得占住 lastProbedKey 导致后续无法重试")
+        assertTrue(loader.volumes.single().outputExists)
+    }
 }

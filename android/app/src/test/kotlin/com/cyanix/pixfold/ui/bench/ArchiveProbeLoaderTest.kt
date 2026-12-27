@@ -333,4 +333,62 @@ class ArchiveProbeLoaderTest {
         assertFalse(probed.isMissingComicInfo)
         assertFalse(loader.isProbing("broken-zip"))
     }
+
+    @Test
+    fun `replacing running batch does not drop in-flight archive or clear new batch probingIds`() = runTest {
+        val standard = StandardTestDispatcher(testScheduler)
+        val loader = ArchiveProbeLoader(
+            scope = CoroutineScope(standard),
+            ioDispatcher = standard,
+        )
+        val zipA = zipCollection("zip-a")
+        val zipB = zipCollection("zip-b")
+        var callsA = 0
+        var callsB = 0
+
+        loader.syncWorkspace("ws-a")
+        loader.probeArchives(listOf(zipA)) {
+            callsA++
+            sampleIndex(3, hasComicInfo = true)
+        }
+        assertTrue(loader.isProbing("zip-a"))
+
+        // 在批次 1 尚未执行前由批次 2 替换：A 不得因旧令牌残留被跳过，B 也不得被批次 1 finally 清掉 probingIds。
+        loader.probeArchives(listOf(zipA, zipB)) { uri ->
+            if (uri.endsWith("zip-a.zip")) {
+                callsA++
+                sampleIndex(3, hasComicInfo = true)
+            } else {
+                callsB++
+                sampleIndex(5, hasComicInfo = false)
+            }
+        }
+        assertTrue(loader.isProbing("zip-a"))
+        assertTrue(loader.isProbing("zip-b"))
+
+        advanceUntilIdle()
+        assertEquals(1, callsA, "被取代批次中的 A 必须在批次 2 中真正执行探测")
+        assertEquals(1, callsB)
+        assertEquals(3, loader.probedByCollectionId["zip-a"]?.pageCount)
+        assertEquals(5, loader.probedByCollectionId["zip-b"]?.pageCount)
+        assertTrue(loader.probingIds.isEmpty())
+    }
+
+    @Test
+    fun `workspace probeArchives preserves share prefixed probed sources`() = runTest {
+        val loader = ArchiveProbeLoader(
+            scope = unconfinedScope(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        val shared = cbzCollection("share:batch1:0", uri = "file:///cache/shared.cbz")
+        val wsZip = zipCollection("ws-zip-1")
+
+        loader.syncWorkspace("ws-a")
+        loader.probeSingle(shared) { sampleIndex(7, hasComicInfo = true) }
+        assertEquals(7, loader.probedByCollectionId[shared.id]?.pageCount)
+
+        loader.probeArchives(listOf(wsZip)) { sampleIndex(2, hasComicInfo = false) }
+        assertEquals(7, loader.probedByCollectionId[shared.id]?.pageCount, "工作区批量探测不得驱逐 share:* 探测结果")
+        assertEquals(2, loader.probedByCollectionId[wsZip.id]?.pageCount)
+    }
 }

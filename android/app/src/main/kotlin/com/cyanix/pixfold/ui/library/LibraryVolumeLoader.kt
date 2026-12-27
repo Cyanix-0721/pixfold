@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.reconcileLibrary
 import com.cyanix.pixfold.domain.model.ComicVolume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +191,11 @@ class LibraryVolumeLoader(
                 }
                 lastProbedVolumes = probed
                 lastProbedKey = key
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 探测遇到非取消故障（如 SAF 瞬态异常）时保留已有零 I/O 基础卷，不击穿宿主作用域；
+                // 不写入 lastProbedKey，以便下次进入或刷新时允许重试探测。
             } finally {
                 if (generation == requestGeneration) {
                     inFlightKey = null

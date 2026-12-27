@@ -26,7 +26,11 @@ import com.cyanix.pixfold.PixFoldApp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ReadyWorkspaceSource
 import com.cyanix.pixfold.TestText
+import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BenchSection
+import com.cyanix.pixfold.domain.plan.ExecutionReport
+import com.cyanix.pixfold.ui.components.TAG_WATERFALL_HANDLE
+import com.cyanix.pixfold.ui.library.packVolumeChipTag
 import com.cyanix.pixfold.domain.bench.CandidateDisposition
 import com.cyanix.pixfold.domain.bench.buildInitialBenchState
 import com.cyanix.pixfold.domain.bench.buildShelfGroups
@@ -360,6 +364,86 @@ class S4BatchOperationsTest {
         rule.onAllNodesWithContentDescription(TestText.of(R.string.common_back))[0].performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_BENCH_ROOT).assertIsDisplayed()
+    }
+
+    @Test
+    fun `batch cbz update reports all updated entries even when selectedVolumes shrinks mid-batch`() {
+        val cbz1 = s4TestCbz("s4-sh-1", "Series_01")
+        val cbz2 = s4TestCbz("s4-sh-2", "Series_02")
+        var volumes by mutableStateOf(comicVolumesFrom(listOf(cbz1, cbz2), "test", { true }))
+        var recordedReport: ExecutionReport? = null
+        val updater = object : CbzMetaUpdater {
+            override fun targetExists(volume: ComicVolume): Boolean = true
+            override fun preflight(plan: CbzMetaUpdatePlan, volume: ComicVolume): UpdatePreflight =
+                UpdatePreflight.Unknown
+            override fun update(
+                plan: CbzMetaUpdatePlan,
+                volume: ComicVolume,
+                shouldStop: () -> Boolean,
+                onProgress: (Int, Int) -> Unit,
+            ): CbzMetaUpdateOutcome = CbzMetaUpdateOutcome.Updated(entryCount = 2, xmlBytes = 128)
+        }
+
+        rule.setContent {
+            PixFoldTheme {
+                BatchCbzUpdatePanel(
+                    selectedVolumes = volumes,
+                    metaUpdater = updater,
+                    onVolumeUpdated = { updated ->
+                        // 模拟更新成功后上游把该卷移出选中/差异集合（导致 sheet.entries 中途变空）
+                        volumes = volumes.filterNot { it.id == updated.id }
+                    },
+                    onActivityRecorded = { kind, report ->
+                        if (kind == ActivityKind.UpdateMetadata) recordedReport = report
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_BATCH_CBZ_CONFIRM).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { recordedReport != null }
+        assertEquals(2, recordedReport?.succeededCount, "reportEntries 必须使用快照 targets 而非中途重算的 sheet.entries")
+    }
+
+    @Test
+    fun `batch pack screen preserves activeVolumeId when volume metadata is edited`() {
+        val collections = listOf(
+            s4TestFolder("s4-p-v1", "Book_01", "", "", 2),
+            s4TestFolder("s4-p-v2", "Book_02", "", "", 2),
+        )
+        var volumes by mutableStateOf(comicVolumesFrom(collections, "test", { false }))
+        val v2Id = volumes[1].id
+
+        rule.setContent {
+            PixFoldTheme {
+                BatchPackScreen(
+                    volumes = volumes,
+                    rootPath = "test",
+                    packExecutor = null,
+                    onVolumesChange = { volumes = it },
+                    onWorkspaceMutated = {},
+                    onBack = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // 展开底部卷选择抽屉并切到第 2 卷后更新第 2 卷属性（List 引用变化但 ID 列表不变）→ 焦点必须仍留在第 2 卷
+        rule.onNodeWithTag(TAG_WATERFALL_HANDLE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(packVolumeChipTag(v2Id)).performClick()
+        rule.waitForIdle()
+        volumes = volumes.map { if (it.id == v2Id) it.copy(included = !it.included) else it }
+        rule.waitForIdle()
+
+        // 断言折叠摘要仍显示第 2 卷（未被 remember(volumes) 重置回第 1 卷）
+        rule.onNodeWithTag(TAG_WATERFALL_HANDLE).assertTextContains("Book_02", substring = true)
+        rule.onNodeWithTag(packVolumeChipTag(v2Id)).assertExists()
+        val v2Node = rule.onNodeWithTag(packVolumeChipTag(v2Id)).fetchSemanticsNode()
+        val selected = v2Node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Selected) { false }
+        assertTrue(selected, "编辑卷属性后 BatchPackScreen 不得把 activeVolumeId 重置回第 1 卷")
     }
 }
 

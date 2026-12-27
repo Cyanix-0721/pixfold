@@ -105,6 +105,7 @@ class OngoingProgressNotificationTest {
      * 请求会被直接忽略。
      */
     @Test
+    @Suppress("DEPRECATION")
     fun hasNoCustomContentView() {
         val notification = build()
         assertNull(notification.contentView)

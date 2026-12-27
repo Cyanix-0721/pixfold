@@ -270,7 +270,11 @@ fun SortAndPreviewPage(
     // 旧工作区的 state,其 `orders` 里只有旧集合 id,查不到新集合 ⇒ 整页渲染成空白
     // (真机实测:工作流内点「更换」换目录后全黑,冷启动却正常 —— 冷启首帧就播种正确)。
     // 加 key 后:collections 一变(换工作区/重扫)就重新播种,与上层同一步调。
-    var state by remember(collections) {
+    // 同时以 `collections` 与 `externalState` 为 key：
+    // - `collections` 变化（换工作区/重扫）重新播种；
+    // - 上层主动修改 `externalState`（如步骤 1 原地触发「重置全部」）立即同步；
+    // - 独立测试传固定 `externalState` 且未在 `onStateChange` 回写时 key 不变，不丢本地编辑。
+    var state by remember(collections, externalState) {
         mutableStateOf(externalState ?: organizeStateOf(collections))
     }
     fun updateState(next: OrganizeState) {
@@ -313,10 +317,18 @@ fun SortAndPreviewPage(
     )
     val settingColumns = if (isPortrait) portraitDefaultColumns else landscapeDefaultColumns
     val columns = columnOverride ?: settingColumns ?: adaptiveColumns
-    // 初始集合也要通知上层,避免预览与当前集合不一致
-    androidx.compose.runtime.LaunchedEffect(activeId) { onActiveCollectionChange(activeId) }
-
     val activeCollection = collections.firstOrNull { it.id == activeId } ?: collections.firstOrNull()
+    // 兜底对齐当前实际展示的集合 id：当旧集合在重扫/切换后消失并回退到首集合时，
+    // 所有交互（拖拽、图钉、规则编辑、本组独立、重置手动）都必须写入当前展示集合而非幽灵旧 id。
+    val resolvedActiveId = activeCollection?.id.orEmpty()
+    // 初始集合与回退后的集合都要通知上层,避免预览与当前集合不一致
+    androidx.compose.runtime.LaunchedEffect(resolvedActiveId) {
+        if (resolvedActiveId.isNotEmpty() && activeId != resolvedActiveId) {
+            activeId = resolvedActiveId
+        }
+        onActiveCollectionChange(resolvedActiveId)
+    }
+
     val order = activeCollection?.let { state.orders[it.id] }
     // ⚠️ 这里**不能**写成 `?: return`(2026-10-19 真机缺陷的直接原因)。
     // 曾经是静默 `return` —— 一旦状态错配(本地 state 的 orders 里没有当前集合 id,
@@ -343,7 +355,7 @@ fun SortAndPreviewPage(
         }
         return
     }
-    val isCustom = activeId in state.customRuleCollections
+    val isCustom = resolvedActiveId in state.customRuleCollections
 
     // 先进局部变量:多处要进 semantics{} 或作为 String 参数
     val nextCd = stringResource(R.string.a_next_cd)
@@ -374,7 +386,7 @@ fun SortAndPreviewPage(
         // 换行是否真的发生,故此处没有对应的 UI 断言,只能靠真机坐标核对。
         CollectionChipRows(
             collections = collections,
-            activeId = activeId,
+            activeId = resolvedActiveId,
             waterfallExpanded = waterfallExpanded,
             onWaterfallExpandedChange = onWaterfallExpandedChange,
             onSelect = { id ->
@@ -386,7 +398,7 @@ fun SortAndPreviewPage(
                 // 复用 W4 已建立的同一条通道(signal 自增 -> requestScrollToItem(0)):
                 // 两处需求本质相同 —— 视口位置失去意义时归位。
                 // 只有真的换了集合才自增,重复点同一个 chip 不该把用户拽回顶部。
-                if (id != activeId) {
+                if (id != resolvedActiveId) {
                     activeId = id
                     scrollSignal++
                 }
@@ -442,7 +454,7 @@ fun SortAndPreviewPage(
                         enabled = order.hasManual,
                         resetManualCd = resetManualCd,
                         onReset = {
-                            updateState(updatePageOrder(state, activeId, resetToAuto(order)))
+                            updateState(updatePageOrder(state, resolvedActiveId, resetToAuto(order)))
                         },
                     )
                 }
@@ -488,7 +500,7 @@ fun SortAndPreviewPage(
                     )
                     Switch(
                         checked = isCustom,
-                        onCheckedChange = { updateState(toggleCustomRule(state, activeId)) },
+                        onCheckedChange = { updateState(toggleCustomRule(state, resolvedActiveId)) },
                         modifier = Modifier
                             .padding(start = 4.dp)
                             .testTag(TAG_CUSTOM_RULE_TOGGLE)
@@ -501,7 +513,7 @@ fun SortAndPreviewPage(
         // ---- 排序规则:摘要栏常驻;点它从底部升起编辑面板(2026-12-07 用户裁决)----
         if (!readOnly) {
             RuleSummaryBar(
-                summary = ruleSummaryLine(state.effectiveRule(activeId)),
+                summary = ruleSummaryLine(state.effectiveRule(resolvedActiveId)),
                 onClick = { ruleSheetOpen = true },
             )
         }
@@ -511,12 +523,12 @@ fun SortAndPreviewPage(
                 items = order.order,
                 onMoveTo = { id, target ->
                     if (!readOnly) {
-                        updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                        updateState(updatePageOrder(state, resolvedActiveId, moveItemTo(order, id, target)))
                     }
                 },
                 onPin = { id ->
                     if (!readOnly) {
-                        updateState(updatePageOrder(state, activeId, togglePin(order, id)))
+                        updateState(updatePageOrder(state, resolvedActiveId, togglePin(order, id)))
                     }
                 },
                 isPinned = { id -> if (readOnly) false else order.isPinned(id) },
@@ -538,12 +550,12 @@ fun SortAndPreviewPage(
                 items = order.order,
                 onMoveTo = { id, target ->
                     if (!readOnly) {
-                        updateState(updatePageOrder(state, activeId, moveItemTo(order, id, target)))
+                        updateState(updatePageOrder(state, resolvedActiveId, moveItemTo(order, id, target)))
                     }
                 },
                 onPin = { id ->
                     if (!readOnly) {
-                        updateState(updatePageOrder(state, activeId, togglePin(order, id)))
+                        updateState(updatePageOrder(state, resolvedActiveId, togglePin(order, id)))
                     }
                 },
                 isPinned = { id -> if (readOnly) false else order.isPinned(id) },
@@ -581,9 +593,9 @@ fun SortAndPreviewPage(
     if (!readOnly && ruleSheetOpen) {
         BottomUpSheet(onDismissRequest = { ruleSheetOpen = false }) {
             SortRuleEditor(
-                rule = state.effectiveRule(activeId),
+                rule = state.effectiveRule(resolvedActiveId),
                 onRuleChange = { newRule ->
-                    updateState(applyRuleToCollection(state, activeId, newRule))
+                    updateState(applyRuleToCollection(state, resolvedActiveId, newRule))
                     scrollSignal++
                 },
             )
