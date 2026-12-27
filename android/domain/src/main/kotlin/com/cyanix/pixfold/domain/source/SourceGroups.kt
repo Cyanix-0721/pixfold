@@ -65,8 +65,13 @@ fun collectionsFrom(rootDisplayName: String, docs: List<SourceDoc>): List<ImageC
         .distinctBy { it.documentUri }
         .map { doc -> packedCbzCollectionOf(doc) }
         .toList()
-    if (cbzCollections.isEmpty()) return imageCollections
-    return (imageCollections + cbzCollections).sortedWith { a, b -> naturalCompare(a.id, b.id) }
+    val zipCollections = docs.asSequence()
+        .filter { it.isZipFile }
+        .distinctBy { it.documentUri }
+        .map { doc -> zipArchiveCollectionOf(doc) }
+        .toList()
+    if (cbzCollections.isEmpty() && zipCollections.isEmpty()) return imageCollections
+    return (imageCollections + cbzCollections + zipCollections).sortedWith { a, b -> naturalCompare(a.id, b.id) }
 }
 
 /** 一个 `.cbz` 文件 → 一个「已打包 CBZ」集合（[ImageCollection.packedCbz] 非空、images 为空）。 */
@@ -85,8 +90,27 @@ private fun packedCbzCollectionOf(doc: SourceDoc): ImageCollection {
     )
 }
 
+/** 一个 `.zip` 文件 → 一个「ZIP 归档」集合（[ImageCollection.sourceZip] 非空、images 为空）。 */
+private fun zipArchiveCollectionOf(doc: SourceDoc): ImageCollection {
+    val dirPath = parentDirOf(doc.relPath)
+    val stem = doc.displayName.dropLast(ZIP_SUFFIX.length)
+    return ImageCollection(
+        id = doc.relPath,
+        name = stem,
+        rootDirName = stem,
+        images = emptyList(),
+        // 系列 = 所在目录（与图片集合、CBZ 集合同口径）。
+        seriesKey = dirPath,
+        seriesName = if (dirPath.isEmpty()) "" else dirPath.substringAfterLast('/'),
+        sourceZip = toSourceItem(doc, collectionId = doc.relPath, collectionDir = dirPath),
+    )
+}
+
 /** 已打包 CBZ 的后缀（判 `SourceDoc.isCbzFile` 时用，不区分大小写）。 */
 private const val CBZ_SUFFIX = ".cbz"
+
+/** 未封装 ZIP 的后缀（判 `SourceDoc.isZipFile` 时用，不区分大小写）。 */
+private const val ZIP_SUFFIX = ".zip"
 
 /** 工作区根下图片那个集合的 id = 空串（且任何子目录集合的 id 都非空，故不撞）。 */
 const val ROOT_COLLECTION_ID: String = ""

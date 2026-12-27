@@ -162,6 +162,8 @@ fun DragReorderGrid(
     header: (@Composable () -> Unit)? = null,
     /** 共享元素 scope,透传给每张缩略图卡片(排序页缩略图 ↔ 全屏大图)。 */
     sharedScope: SharedTransitionScope? = null,
+    /** 只读模式：禁用长按拖拽重排并隐藏图钉按钮（用于归档只读预览）。 */
+    readOnly: Boolean = false,
 ) {
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -239,94 +241,100 @@ fun DragReorderGrid(
                 containerHeight = it.size.height.toFloat()
                 containerWidth = it.size.width.toFloat()
             }
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { local ->
-                        // 起点按**包含**判定(不许兜底到最近格):长按空白处不该起拖,
-                        // 否则"点空白/长按空白"会莫名抓住一张卡片。
-                        val root = containerInRoot + local
-                        val bounds = currentSlotBounds()
-                        val index = findContainedSlotAt(root, bounds)
-                        if (index != null && index < currentItems.size) {
-                            dragStartIndex = index
-                            dragItems = currentItems
-                            val started = currentItems[index]
-                            draggingId = started.id
-                            draggingItem = started
-                            pointerInRoot = root
-                            dragSize = bounds[index]?.size ?: Size.Zero
-                            edgeBurst = 0
-                        }
-                    },
-                    onDrag = { change, _ ->
-                        if (draggingId != null) {
-                            change.consume()
-                            // change.position 已是**容器局部**坐标(手势挂在容器上),
-                            // 比原先"卡片左上角 + 卡片内偏移"的换算少一层易错源。
-                            pointerInRoot = containerInRoot + change.position
-                            // 实时让位:容器**内部**用严格包含判定(不是"最近的格中心")。
-                            // 这是收敛性的关键 —— 重排后被拖卡片已占住指针所在格,
-                            // 下一次事件算出的目标 == 它自己的格 ⇒ 立刻稳定,不会来回换位。
-                            // 指针落在格子之间的缝隙时返回 null,此时**保持原目标不动**。
-                            //
-                            // 但指针拖到容器**外**时(真机上手指很容易越过网格下沿滑进
-                            // 底部动作栏),没有任何格子包含它 ⇒ 严格包含会一直 null ⇒
-                            // 贴边自动滚动还在滚、让位却完全停摆。故容器外兜底到"最近的格":
-                            // 容器内仍严格,容器外退化为最近邻,两处语义各有理由。
-                            val hit = resolveReflowTarget(
-                                point = pointerInRoot,
-                                containerTopLeft = containerInRoot,
-                                containerWidth = containerWidth,
-                                containerHeight = containerHeight,
-                                bounds = currentSlotBounds(),
-                            )
-                            val list = dragItems
-                            if (hit != null && list != null) {
-                                val from = list.indexOfFirst { it.id == draggingId }
-                                if (from >= 0 && hit != from && hit < list.size) {
-                                    val moved = list.toMutableList()
-                                    val item = moved.removeAt(from)
-                                    moved.add(hit, item)
-                                    dragItems = moved
+            .then(
+                if (readOnly) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { local ->
+                                // 起点按**包含**判定(不许兜底到最近格):长按空白处不该起拖,
+                                // 否则"点空白/长按空白"会莫名抓住一张卡片。
+                                val root = containerInRoot + local
+                                val bounds = currentSlotBounds()
+                                val index = findContainedSlotAt(root, bounds)
+                                if (index != null && index < currentItems.size) {
+                                    dragStartIndex = index
+                                    dragItems = currentItems
+                                    val started = currentItems[index]
+                                    draggingId = started.id
+                                    draggingItem = started
+                                    pointerInRoot = root
+                                    dragSize = bounds[index]?.size ?: Size.Zero
+                                    edgeBurst = 0
                                 }
-                            }
-                            // 第 18 条:指针贴边时带动网格滚动,否则跨视口拖拽物理上不可能。
-                            val step = edgeAutoScrollStep(
-                                pointerYInRoot = pointerInRoot.y,
-                                containerTopInRoot = containerInRoot.y,
-                                containerHeight = containerHeight,
-                                density = density,
-                                burst = edgeBurst,
-                            )
-                            if (step == 0f) {
+                            },
+                            onDrag = { change, _ ->
+                                if (draggingId != null) {
+                                    change.consume()
+                                    // change.position 已是**容器局部**坐标(手势挂在容器上),
+                                    // 比原先"卡片左上角 + 卡片内偏移"的换算少一层易错源。
+                                    pointerInRoot = containerInRoot + change.position
+                                    // 实时让位:容器**内部**用严格包含判定(不是"最近的格中心")。
+                                    // 这是收敛性的关键 —— 重排后被拖卡片已占住指针所在格,
+                                    // 下一次事件算出的目标 == 它自己的格 ⇒ 立刻稳定,不会来回换位。
+                                    // 指针落在格子之间的缝隙时返回 null,此时**保持原目标不动**。
+                                    //
+                                    // 但指针拖到容器**外**时(真机上手指很容易越过网格下沿滑进
+                                    // 底部动作栏),没有任何格子包含它 ⇒ 严格包含会一直 null ⇒
+                                    // 贴边自动滚动还在滚、让位却完全停摆。故容器外兜底到"最近的格":
+                                    // 容器内仍严格,容器外退化为最近邻,两处语义各有理由。
+                                    val hit = resolveReflowTarget(
+                                        point = pointerInRoot,
+                                        containerTopLeft = containerInRoot,
+                                        containerWidth = containerWidth,
+                                        containerHeight = containerHeight,
+                                        bounds = currentSlotBounds(),
+                                    )
+                                    val list = dragItems
+                                    if (hit != null && list != null) {
+                                        val from = list.indexOfFirst { it.id == draggingId }
+                                        if (from >= 0 && hit != from && hit < list.size) {
+                                            val moved = list.toMutableList()
+                                            val item = moved.removeAt(from)
+                                            moved.add(hit, item)
+                                            dragItems = moved
+                                        }
+                                    }
+                                    // 第 18 条:指针贴边时带动网格滚动,否则跨视口拖拽物理上不可能。
+                                    val step = edgeAutoScrollStep(
+                                        pointerYInRoot = pointerInRoot.y,
+                                        containerTopInRoot = containerInRoot.y,
+                                        containerHeight = containerHeight,
+                                        density = density,
+                                        burst = edgeBurst,
+                                    )
+                                    if (step == 0f) {
+                                        edgeBurst = 0
+                                    } else {
+                                        edgeBurst++
+                                        scope.launch { gridState.scrollBy(step) }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val id = draggingId
+                                val finalIndex = dragItems?.indexOfFirst { it.id == id } ?: -1
+                                draggingId = null
+                                draggingItem = null
+                                dragItems = null
                                 edgeBurst = 0
-                            } else {
-                                edgeBurst++
-                                scope.launch { gridState.scrollBy(step) }
-                            }
-                        }
-                    },
-                    onDragEnd = {
-                        val id = draggingId
-                        val finalIndex = dragItems?.indexOfFirst { it.id == id } ?: -1
-                        draggingId = null
-                        draggingItem = null
-                        dragItems = null
-                        edgeBurst = 0
-                        // **数据只在松手时提交一次**:按最终索引提交。拖动中一次都没提交过,
-                        // 故领域层的 manualIds 只增长一次、撤销记录里也只有一个动作。
-                        if (id != null && finalIndex >= 0 && finalIndex != dragStartIndex) {
-                            currentOnMoveTo(id, finalIndex)
-                        }
-                    },
-                    onDragCancel = {
-                        draggingId = null
-                        draggingItem = null
-                        dragItems = null
-                        edgeBurst = 0
-                    },
-                )
-            },
+                                // **数据只在松手时提交一次**:按最终索引提交。拖动中一次都没提交过,
+                                // 故领域层的 manualIds 只增长一次、撤销记录里也只有一个动作。
+                                if (id != null && finalIndex >= 0 && finalIndex != dragStartIndex) {
+                                    currentOnMoveTo(id, finalIndex)
+                                }
+                            },
+                            onDragCancel = {
+                                draggingId = null
+                                draggingItem = null
+                                dragItems = null
+                                edgeBurst = 0
+                            },
+                        )
+                    }
+                },
+            ),
     ) {
         LazyVerticalGrid(
             state = gridState,
@@ -398,6 +406,7 @@ fun DragReorderGrid(
                         onPin = { onPin(item.id) },
                         pageIndex = index + 1,
                         sharedScope = sharedScope,
+                        showPin = !readOnly,
                     )
                 }
             }

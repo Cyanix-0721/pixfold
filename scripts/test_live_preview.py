@@ -23,10 +23,12 @@ import live_preview  # noqa: E402
 
 class LivePreviewCoreTest(unittest.TestCase):
     def test_resolve_target_groups_and_method_substring_and_rejection(self) -> None:
-        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 27)
-        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 30)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 97)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["bench"]), 26)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["landscape"]), 42)
+        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 102)
 
-        for group in ("all", "home", "settings", "chips", "workflows", "plan", "dialogs"):
+        for group in ("all", "home", "settings", "chips", "workflows", "plan", "dialogs", "bench", "landscape"):
             resolved_name, methods = live_preview.resolve_target(group)
             self.assertEqual(resolved_name, group)
             self.assertEqual(methods, list(live_preview.PREVIEW_GROUPS[group]))
@@ -45,6 +47,41 @@ class LivePreviewCoreTest(unittest.TestCase):
             multi_methods,
             ["undoScopeDialog_dark", "undoScopeDialog_pureBlack"],
         )
+
+        bench_name, bench_methods = live_preview.resolve_target("s8_shareLanding")
+        self.assertEqual(bench_name, "s8_shareLanding")
+        self.assertEqual(
+            bench_methods,
+            ["s8_shareLanding_pureBlack", "s8_shareLanding_light"],
+        )
+
+        self.assertEqual(
+            live_preview.select_test_classes(["homeScreen_light"]),
+            [live_preview.TEST_CLASS],
+        )
+        self.assertEqual(
+            live_preview.select_test_classes(["s1_workspaceBench_triage_pureBlack"]),
+            [live_preview.BENCH_TEST_CLASS],
+        )
+        self.assertEqual(
+            live_preview.select_test_classes(["phone_triage_pureBlack"]),
+            [live_preview.LANDSCAPE_TEST_CLASS],
+        )
+        self.assertEqual(
+            live_preview.select_test_classes(list(live_preview.PREVIEW_GROUPS["all"])),
+            [live_preview.TEST_CLASS, live_preview.BENCH_TEST_CLASS, live_preview.LANDSCAPE_TEST_CLASS],
+        )
+
+        all_methods = set(live_preview.ALL_METHODS)
+        seen_ids: set[str] = set()
+        seen_files: set[str] = set()
+        for entry in live_preview.SNAPSHOT_ENTRIES:
+            self.assertIn(entry["method"], all_methods)
+            self.assertIsNotNone(live_preview.safe_snapshot_name(str(entry["file"])))
+            self.assertNotIn(entry["id"], seen_ids)
+            self.assertNotIn(entry["file"], seen_files)
+            seen_ids.add(str(entry["id"]))
+            seen_files.add(str(entry["file"]))
 
         for bad in ("", "   ", "home --tests foo", "a;rm", "../home", "notExistMethod"):
             with self.subTest(bad=bad):
@@ -147,7 +184,7 @@ class LivePreviewCoreTest(unittest.TestCase):
 
             payload = live_preview.build_state_payload(baseline, live, status_file)
             self.assertEqual(payload["status"]["state"], "ok")
-            self.assertEqual(len(payload["snapshots"]), 30)
+            self.assertEqual(len(payload["snapshots"]), 102)
 
             by_id = {item["id"]: item for item in payload["snapshots"]}
             dark = by_id["home_dark"]
@@ -224,7 +261,7 @@ class LivePreviewCoreTest(unittest.TestCase):
                 resp = conn.getresponse()
                 state_json = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(len(state_json["snapshots"]), 30)
+                self.assertEqual(len(state_json["snapshots"]), 102)
 
                 conn.request("GET", "/img/baseline/home_dark.png")
                 resp = conn.getresponse()

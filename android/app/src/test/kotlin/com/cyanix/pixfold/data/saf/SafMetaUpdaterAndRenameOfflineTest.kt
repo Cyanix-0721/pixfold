@@ -280,6 +280,23 @@ class SafMetaUpdaterAndRenameOfflineTest {
         assertContentEquals(originalBytes, cancelFile.readBytes(), "取消重写时原 CBZ 必须逐字节完好无损")
         assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating").exists(), "取消重写必须删掉半成品 .updating")
         assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating.bak").exists())
+
+        // 3. 在 rewrite 最后一条写完后、replaceTarget 动原包前瞬间置位取消：必须丢弃临时包且原包零改动
+        // 注：cancelFile 含 ComicInfo + 2 页，SafMetaUpdater 将 done-1 作为页进度回调（最大 2）。
+        var cancelledAfterLastEntry = false
+        val lateCancelOutcome = assertIs<CbzMetaUpdateOutcome.Failed>(
+            updater.update(
+                plan = cancelPlan.copy(entryCount = 2),
+                volume = cancelVol,
+                shouldStop = { cancelledAfterLastEntry },
+                onProgress = { done, total ->
+                    if (done >= total) cancelledAfterLastEntry = true
+                },
+            ),
+        )
+        assertEquals(UpdateFailure.Cancelled, lateCancelOutcome.reason)
+        assertContentEquals(originalBytes, cancelFile.readBytes(), "replaceTarget 前取消时原包绝不能被替换")
+        assertFalse(provider.fileAt("SeriesA/Cancel.cbz.updating").exists(), "replaceTarget 前取消必须清理临时包")
     }
 
     @Test
@@ -315,6 +332,43 @@ class SafMetaUpdaterAndRenameOfflineTest {
         assertTrue(undoActions.delete(uriPack))
         assertFalse(provider.fileAt("Organize/temp_pack.cbz").exists())
         assertFalse(undoActions.delete(uriPack), "重复删除已不存在的文档应返回 false 而非崩溃")
+    }
+
+    @Test
+    fun `SafMetaUpdater updates sourceCbzFileName on disk even when output cbzFileName was edited`() {
+        val page1 = "page-1-source-name".toByteArray(Charsets.UTF_8)
+        val realFile = writeStoredCbz(
+            relPath = "SeriesA/RealOnDisk.cbz",
+            comicInfoXml = "<ComicInfo><Title>旧标题</Title></ComicInfo>",
+            pages = listOf("001.jpg" to page1),
+        )
+        val updater = SafMetaUpdater(
+            context = context,
+            treeUri = provider.treeUri,
+            spaceBytesOf = { 500L * 1024 * 1024 },
+            dirOfVolume = { it.outputDir },
+            now = { FIXED_TIME },
+        )
+        val vol = volume(seriesDir = "SeriesA", cbzFileName = "998855.cbz")
+            .copy(sourceCbzFileName = "RealOnDisk.cbz")
+        val newXml = "<ComicInfo><Title>按源文件名更新</Title></ComicInfo>"
+        val plan = CbzMetaUpdatePlan(
+            volumeId = vol.id,
+            comicInfoXml = newXml,
+            targetDisplayName = vol.existingCbzFileName,
+            entryCount = 2,
+        )
+
+        val preflight = assertIs<UpdatePreflight.Ready>(updater.preflight(plan, vol))
+        assertTrue(preflight.estimatedReadBytes!! > 0L)
+        val outcome = updater.update(plan, vol, shouldStop = { false }, onProgress = { _, _ -> })
+        assertIs<CbzMetaUpdateOutcome.Updated>(outcome)
+        assertFalse(provider.fileAt("SeriesA/998855.cbz").exists(), "不得创建或误改编辑后的输出名")
+        ZipFile(realFile).use { zip ->
+            val xml = zip.getInputStream(zip.getEntry(CbzWriter.COMIC_INFO_ENTRY))
+                .use { it.readBytes().toString(Charsets.UTF_8) }
+            assertEquals(newXml, xml)
+        }
     }
 
     private companion object {

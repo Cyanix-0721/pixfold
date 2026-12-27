@@ -266,6 +266,48 @@ class PackPreflightTest {
             safetyMargin = 0L,
         )
         assertEquals(4, result.volumes.single().entryCount, "3 页 + ComicInfo.xml = 4")
+        assertEquals(hugeAvailable, result.availableBytes)
+    }
+
+    @Test
+    fun `65533 页不需要 Zip64 而 65534 页加 ComicInfo 恰好达到 65535 阈值`() {
+        val under = preflightPackPlans(
+            listOf(plan("v-under", pages = 65_533, pageBytes = 1L)),
+            hugeAvailable,
+            percent10,
+            safetyMargin = 0L,
+        )
+        assertIs<Zip64Requirement.NotNeeded>(under.volumes.single().zip64)
+
+        val exact = preflightPackPlans(
+            listOf(plan("v-exact", pages = 65_534, pageBytes = 1L)),
+            hugeAvailable,
+            percent10,
+            safetyMargin = 0L,
+        )
+        val needed = assertIs<Zip64Requirement.Needed>(exact.volumes.single().zip64)
+        assertEquals(Zip64Reason.TooManyEntries, needed.reason)
+    }
+
+    @Test
+    fun `零页卷与负尺寸页在预检中安全归零且不误报 Zip64`() {
+        val emptyVol = preflightPackPlans(
+            listOf(plan("empty", pages = 0, pageBytes = 0L)),
+            hugeAvailable,
+            percent10,
+            safetyMargin = 0L,
+        )
+        assertEquals(1, emptyVol.volumes.single().entryCount)
+        assertIs<Zip64Requirement.NotNeeded>(emptyVol.volumes.single().zip64)
+
+        val negativeSize = preflightPackPlans(
+            listOf(plan("neg", pages = 2, pageBytes = -100L)),
+            hugeAvailable,
+            percent10,
+            safetyMargin = 0L,
+        )
+        assertTrue(negativeSize.volumes.single().hasUnknownSize)
+        assertIs<Zip64Requirement.NotNeeded>(negativeSize.volumes.single().zip64)
     }
 
     /**

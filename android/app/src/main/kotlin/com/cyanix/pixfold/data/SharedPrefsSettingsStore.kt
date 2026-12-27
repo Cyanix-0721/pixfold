@@ -40,6 +40,8 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
         landscapeDefaultColumns = readNullablePositiveInt(KEY_COLUMNS_LANDSCAPE),
         language = readEnum(KEY_LANGUAGE, AppLanguage.entries, AppLanguage.System),
         preferredRefreshRateHz = readNullablePositiveInt(KEY_REFRESH_RATE_HZ),
+        cleanCacheOnLaunch = readCleanCacheOnLaunch(),
+        diskCacheLimitMb = readNullablePositiveInt(KEY_DISK_CACHE_LIMIT_MB),
     )
 
     override fun save(settings: PixFoldSettings) {
@@ -59,6 +61,9 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
             putNullablePositiveInt(KEY_COLUMNS_PORTRAIT, settings.portraitDefaultColumns)
             putNullablePositiveInt(KEY_COLUMNS_LANDSCAPE, settings.landscapeDefaultColumns)
             putNullablePositiveInt(KEY_REFRESH_RATE_HZ, settings.preferredRefreshRateHz)
+            putBoolean(KEY_CLEAN_CACHE_ON_LAUNCH, settings.cleanCacheOnLaunch)
+            remove(KEY_DISK_CACHE_AUTO_CLEAN)
+            putNullablePositiveInt(KEY_DISK_CACHE_LIMIT_MB, settings.diskCacheLimitMb)
         }
     }
 
@@ -75,6 +80,18 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
     /** 写入可空正整数:`null` 用 [SharedPreferences.Editor.remove],不写哨兵值。 */
     private fun SharedPreferences.Editor.putNullablePositiveInt(key: String, value: Int?) {
         if (value == null) remove(key) else putInt(key, value)
+    }
+
+    /**
+     * 读取「打开时自动清理缓存」开关，缺失新 key 时平滑迁移旧枚举 key：
+     * `"Off"` → `false`，其余（`"OnLaunch"` / `"Hours24"` 等或未知值）→ `true`。
+     */
+    private fun readCleanCacheOnLaunch(): Boolean {
+        if (prefs.contains(KEY_CLEAN_CACHE_ON_LAUNCH)) {
+            return prefs.getBoolean(KEY_CLEAN_CACHE_ON_LAUNCH, true)
+        }
+        val legacy = prefs.getString(KEY_DISK_CACHE_AUTO_CLEAN, null) ?: return true
+        return legacy != "Off"
     }
 
     /** 读取枚举:值缺失或已不认识时回退 [fallback],**不抛异常**。 */
@@ -95,5 +112,8 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
         const val KEY_COLUMNS_LANDSCAPE = "columns_landscape"
         const val KEY_LANGUAGE = "language"
         const val KEY_REFRESH_RATE_HZ = "refresh_rate_hz"
+        const val KEY_CLEAN_CACHE_ON_LAUNCH = "clean_cache_on_launch"
+        const val KEY_DISK_CACHE_AUTO_CLEAN = "disk_cache_auto_clean"
+        const val KEY_DISK_CACHE_LIMIT_MB = "disk_cache_limit_mb"
     }
 }

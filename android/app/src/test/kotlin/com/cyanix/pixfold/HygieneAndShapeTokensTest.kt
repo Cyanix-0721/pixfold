@@ -13,6 +13,25 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import com.cyanix.pixfold.domain.bench.ActivityFilter
+import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.ActivityRecord
+import com.cyanix.pixfold.domain.bench.AddPagePlacement
+import com.cyanix.pixfold.domain.bench.BatchMetaDraft
+import com.cyanix.pixfold.domain.bench.BenchSection
+import com.cyanix.pixfold.domain.bench.BenchSummary
+import com.cyanix.pixfold.domain.bench.BookEditDraft
+import com.cyanix.pixfold.domain.bench.CbzDeliverySummary
+import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.FolderDeliverySummary
+import com.cyanix.pixfold.domain.bench.NamingTemplate
+import com.cyanix.pixfold.domain.bench.ReplaceMatchMode
+import com.cyanix.pixfold.domain.bench.ShareSourceInfo
+import com.cyanix.pixfold.domain.bench.SharedIncomingItem
+import com.cyanix.pixfold.domain.bench.ShelfBatchCapabilities
+import com.cyanix.pixfold.domain.bench.WorkbenchTab
+import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
+import com.cyanix.pixfold.domain.bench.buildInitialBenchState
 import com.cyanix.pixfold.domain.comic.BatchApplyResult
 import com.cyanix.pixfold.domain.comic.ComicInfoData
 import com.cyanix.pixfold.domain.comic.ComicPreview
@@ -23,6 +42,7 @@ import com.cyanix.pixfold.domain.comic.groupVolumes
 import com.cyanix.pixfold.domain.comic.previewOf
 import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.model.LangChoice
+import com.cyanix.pixfold.domain.naming.namingSchemeSeedOf
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
@@ -258,6 +278,139 @@ class HygieneAndShapeTokensTest {
         rule.onNodeWithTag(TAG_PIXFOLD_DIALOG).assertIsDisplayed()
     }
 
+    @Test
+    fun `compose_stability conf explicitly lists domain bench value classes and excludes stores`() {
+        val conf = appFile("compose_stability.conf")
+        assertTrue(conf.exists(), "缺少稳定性配置文件: ${conf.path}")
+
+        val entries = conf.readLines()
+            .map { it.substringBefore("//").trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+        assertFalse(
+            "com.cyanix.pixfold.domain.bench.**" in entries,
+            "compose_stability.conf 不得使用 domain.bench.** 宽通配符（会误匹配可变存储接口与实现）",
+        )
+
+        val requiredBenchTypes = listOf(
+            "BenchSection", "TriageGroupingMode", "CandidateKind", "CandidateDisposition",
+            "CollectionSourceKind", "ShelfStatusKind", "TriageCandidate", "TriageTreeNode",
+            "BenchSummary", "ShelfCollectionCard", "ShelfSeriesGroup", "WorkspaceBenchState",
+            "WorkbenchTab", "DeliveryEndpoint", "MetadataFieldGroup", "FolderDeliverySummary",
+            "CbzDeliverySummary", "ShelfBatchCapabilities", "BatchMetaDraft", "BatchMetaRowDiff",
+            "BatchMetaVolumeRevision", "BatchMetaRevisionSheet", "BatchCbzFieldChange",
+            "BatchCbzVolumeDiff", "BatchCbzUpdateSheet", "NamingTemplate", "NamingTemplateCatalog",
+            "RenameScope", "BatchRenameRow", "BatchRenameDeskSummary", "ActivityKind",
+            "ActivityFilter", "ActivityRecord", "ActivityDayGroup", "PageBadgeKind",
+            "ReplaceMatchMode", "AddPagePlacement", "BookPageEntry", "ReplacePair",
+            "BookEditDraft", "SharedItemKind", "SharedIncomingItem", "ShareSourceInfo",
+            "ShareImportPlan",
+        ).map { "com.cyanix.pixfold.domain.bench.$it" }
+
+        requiredBenchTypes.forEach { fqcn ->
+            assertTrue(fqcn in entries, "compose_stability.conf 应显式列出不可变值类: $fqcn")
+        }
+
+        val forbiddenBenchStores = listOf(
+            "com.cyanix.pixfold.domain.bench.ActivityHistoryStore",
+            "com.cyanix.pixfold.domain.bench.InMemoryActivityHistoryStore",
+            "com.cyanix.pixfold.domain.bench.NamingTemplateStore",
+            "com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore",
+        )
+        forbiddenBenchStores.forEach { fqcn ->
+            assertFalse(
+                matchesAnyStabilityRule(fqcn, entries),
+                "compose_stability.conf 不得匹配可变/端口存储类型: $fqcn",
+            )
+        }
+    }
+
+    @Test
+    fun `domain bench explicit immutable value classes skip recomposition on equal distinct instances`() {
+        var tick by mutableIntStateOf(0)
+        val compositions = AtomicInteger(0)
+        val benchState = buildInitialBenchState(workspaceKey = "ws", collections = emptyList())
+        val benchSummary = BenchSummary(
+            totalDirCount = 1,
+            totalImageCount = 2,
+            nestedWarningCount = 0,
+            packedCbzCount = 0,
+            topLevelFolderCount = 1,
+            unconfirmedCount = 0,
+            confirmedCollectionCount = 1,
+            zipArchiveCount = 0,
+        )
+        val folderSummary = FolderDeliverySummary(
+            targetWorkspaceName = "ws",
+            totalCount = 1,
+            renameCount = 1,
+            conflictOrSkipCount = 0,
+            unchangedCount = 0,
+            isArchiveUnsupported = false,
+        )
+        val cbzSummary = CbzDeliverySummary(
+            outputPath = "out/Vol.cbz",
+            pageCount = 1,
+            changedMetaFieldCount = 0,
+            pendingIssueCount = 0,
+            hasOutputConflict = false,
+            isArchiveSource = false,
+        )
+        val batchCaps = ShelfBatchCapabilities(
+            selectedCount = 1,
+            selectedVolumeIds = listOf("v1"),
+            updatableCbzVolumeIds = emptyList(),
+        )
+        val metaDraft = BatchMetaDraft(series = "S")
+        val template = NamingTemplate(
+            id = "t1",
+            name = "tpl",
+            scheme = namingSchemeSeedOf(emptyList()),
+        )
+        val bookDraft = BookEditDraft(basePages = emptyList(), workingPages = emptyList())
+        val incoming = SharedIncomingItem("file:///a.cbz", "a.cbz", "application/zip", 10L)
+        val shareSource = ShareSourceInfo("QQ", ignoredCount = 0, isTemporaryCopy = true)
+
+        rule.setContent {
+            val currentTick = tick
+            Text("tick-$currentTick")
+            DomainBenchStabilityProbe(
+                section = BenchSection.Shelf,
+                tab = WorkbenchTab.Pages,
+                endpoint = DeliveryEndpoint.PackToCbz,
+                filter = ActivityFilter.All,
+                kind = ActivityKind.Rename,
+                matchMode = ReplaceMatchMode.ByPageOrder,
+                placement = AddPagePlacement.AtEnd,
+                benchState = benchState.copy(),
+                benchSummary = benchSummary.copy(),
+                folderSummary = folderSummary.copy(),
+                cbzSummary = cbzSummary.copy(),
+                batchCaps = batchCaps.copy(),
+                metaDraft = metaDraft.copy(),
+                template = template.copy(),
+                bookDraft = bookDraft.copy(),
+                incoming = incoming.copy(),
+                shareSource = shareSource.copy(),
+                onComposed = { compositions.incrementAndGet() },
+            )
+        }
+        rule.waitForIdle()
+        assertEquals(1, compositions.get())
+
+        tick = 1
+        rule.waitForIdle()
+        tick = 2
+        rule.waitForIdle()
+
+        assertEquals(
+            1,
+            compositions.get(),
+            "domain.bench 显式声明的不可变值类应按结构相等跳过重组，实际重组 ${compositions.get()} 次",
+        )
+    }
+
     private fun appFile(relative: String): File {
         val direct = File(relative)
         if (direct.exists()) return direct
@@ -322,4 +475,34 @@ private fun DomainComicStabilityProbe(
 ) {
     SideEffect { onComposed() }
     Text("${group.key}-${preview.consistent}-${page.fileName}-${info.title}-${summary.volumeCount}-${batch.appliedCount}")
+}
+
+@Composable
+private fun DomainBenchStabilityProbe(
+    section: BenchSection,
+    tab: WorkbenchTab,
+    endpoint: DeliveryEndpoint,
+    filter: ActivityFilter,
+    kind: ActivityKind,
+    matchMode: ReplaceMatchMode,
+    placement: AddPagePlacement,
+    benchState: WorkspaceBenchState,
+    benchSummary: BenchSummary,
+    folderSummary: FolderDeliverySummary,
+    cbzSummary: CbzDeliverySummary,
+    batchCaps: ShelfBatchCapabilities,
+    metaDraft: BatchMetaDraft,
+    template: NamingTemplate,
+    bookDraft: BookEditDraft,
+    incoming: SharedIncomingItem,
+    shareSource: ShareSourceInfo,
+    onComposed: () -> Unit,
+) {
+    SideEffect { onComposed() }
+    Text(
+        "${section.name}-${tab.name}-${endpoint.name}-${filter.name}-${kind.name}-${matchMode.name}-" +
+            "${placement.name}-${benchState.workspaceKey}-${benchSummary.confirmedCollectionCount}-${folderSummary.totalCount}-" +
+            "${cbzSummary.outputPath}-${batchCaps.selectedCount}-${metaDraft.series}-${template.id}-" +
+            "${bookDraft.deletedCount}-${incoming.displayName}-${shareSource.ignoredCount}",
+    )
 }

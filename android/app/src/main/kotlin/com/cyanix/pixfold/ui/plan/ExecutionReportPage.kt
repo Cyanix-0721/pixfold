@@ -23,6 +23,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -133,6 +134,16 @@ fun ExecutionReportPage(
      * 默认 `false` = 模拟路径（既有 UI 测试全走它），行为一行不变。
      */
     undoing: Boolean = false,
+    /** 允许调用方在业务上禁用撤销（如活动记录已撤销或元数据就地更新不可逆）。 */
+    undoEnabled: Boolean = report.canUndo,
+    /** 允许调用方覆盖报告主标题（如「更新元数据报告」）。 */
+    titleOverride: String? = null,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 是否显示「完成」按钮；双栏详情常驻右侧（如活动中心）时传 false，避免无意义的空退出按钮。 */
+    showDoneButton: Boolean = true,
+    /** 可选的随列表滚动收起的顶部内容；非 null 时汇总卡与筛选条并入滚动流（筛选条吸顶）。 */
+    topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
     // 筛选状态是**本页的**显示偏好。默认「全部」是硬约束而不是口味:
     // 报告是「刚才到底跑了什么」的凭证,默认收窄会让用户以为成功项根本没执行
@@ -158,91 +169,20 @@ fun ExecutionReportPage(
             .windowInsetsPadding(contentInsets)
             .testTag(TAG_REPORT_PAGE),
     ) {
-        PixFoldSectionCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            contentPadding = PaddingValues(14.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = textOf(report.kind.titleKey),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = textOf(report.summary),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(TAG_REPORT_SUMMARY),
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Succeeded.textKey)} ${report.succeededCount}",
-                        containerColor = if (report.succeededCount > 0) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.succeededCount > 0) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.succeededCount > 0) R.drawable.ic_check else null,
-                        border = if (report.succeededCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Skipped.textKey)} ${report.skippedCount}",
-                        containerColor = if (report.skippedCount > 0) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.skippedCount > 0) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.skippedCount > 0) R.drawable.ic_forbidden else null,
-                        border = if (report.skippedCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                    PixFoldStatusPill(
-                        text = "${textOf(ExecOutcome.Failed.textKey)} ${report.failedCount}",
-                        containerColor = if (report.failedCount > 0) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (report.failedCount > 0) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        iconRes = if (report.failedCount > 0) R.drawable.ic_warning_triangle else null,
-                        border = if (report.failedCount == 0) pixFoldSurfaceBorder() else null,
-                    )
-                }
-            }
-        }
+        if (topHeaderContent == null) {
+            ReportSummaryCard(report = report, titleOverride = titleOverride)
 
-        // 筛选条常驻(与计划页同一形态):报告 56 行,滚到一半想改筛选不该被迫滚回顶部。
-        if (report.entries.isNotEmpty()) {
-            IssueFilterRow(
-                issueCount = issueCount,
-                issuesOnly = issuesOnly,
-                onIssuesOnlyChange = { issuesOnly = it },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                allTag = TAG_REPORT_FILTER_ALL,
-                issuesTag = TAG_REPORT_FILTER_ISSUES,
-            )
+            // 筛选条常驻(与计划页同一形态):报告 56 行,滚到一半想改筛选不该被迫滚回顶部。
+            if (report.entries.isNotEmpty()) {
+                IssueFilterRow(
+                    issueCount = issueCount,
+                    issuesOnly = issuesOnly,
+                    onIssuesOnlyChange = { issuesOnly = it },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    allTag = TAG_REPORT_FILTER_ALL,
+                    issuesTag = TAG_REPORT_FILTER_ISSUES,
+                )
+            }
         }
 
         LazyColumn(
@@ -253,6 +193,31 @@ fun ExecutionReportPage(
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
+            if (topHeaderContent != null) {
+                item(key = "top-header") {
+                    topHeaderContent()
+                }
+                item(key = "report-summary") {
+                    ReportSummaryCard(report = report, titleOverride = titleOverride)
+                }
+                if (report.entries.isNotEmpty()) {
+                    stickyHeader(key = "report-filter") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            IssueFilterRow(
+                                issueCount = issueCount,
+                                issuesOnly = issuesOnly,
+                                onIssuesOnlyChange = { issuesOnly = it },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                allTag = TAG_REPORT_FILTER_ALL,
+                                issuesTag = TAG_REPORT_FILTER_ISSUES,
+                            )
+                        }
+                    }
+                }
+            }
             if (report.entries.isEmpty()) {
                 item(key = "report-empty") {
                     ReportEmptyState()
@@ -276,61 +241,65 @@ fun ExecutionReportPage(
 
         // 终局动作常驻底栏(A 侧整库报告有 56 行,原先要滚到底才够得到撤销入口)。
         // 左 = 退回(撤销本次执行),右 = 推进(完成)—— 与全站底栏一致(用户 2026-09-25)。
-        PageActionBar(
-            leading = {
-                // ⚠️ 无障碍文案必须在 `semantics {}` **外面**解析(那个 lambda 不是 `@Composable`)。
-                val undoLabel = stringResource(R.string.report_undo)
-                // 撤销是**破坏性 / 回退类**动作,用「危险动作」配色着底
-                // (用户 2026-09-25:「步骤3的撤销按钮背景改红色」;
-                //  2026-09-25 收紧为「表示这是个危险性质的按钮」)。
-                // 深浅两种模式要取 error 族的**不同档位**:浅色 `error`(#B3261E 深红)、
-                // 深色 `errorContainer`(#8C1D18 深红)—— 深色的 `error` 是 #F2B8B5 淡粉,
-                // 当底色不像危险动作。完整理由见 `dangerActionButtonColors()` 的 KDoc。
-                Button(
-                    onClick = {
-                        // 有覆盖项 ⇒ 先问范围,不直接执行(用户 m04079 第③项)。
-                        if (report.needsUndoWarning) scopeDialogOpen = true else onUndoScope(UndoScope.ThisRun)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    enabled = report.canUndo && !undoing,
-                    colors = dangerActionButtonColors(),
-                    modifier = Modifier
-                        .testTag(TAG_REPORT_UNDO)
-                        .semantics { contentDescription = undoLabel },
-                ) {
-                    Text(
-                        if (undoing) stringResource(R.string.report_undoing) else undoLabel,
-                    )
-                }
-            },
-            trailing = {
-                val done = stringResource(R.string.report_done)
-                Button(
-                    onClick = onDone,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .testTag(TAG_REPORT_DONE)
-                        .semantics { contentDescription = done },
-                ) { Text(done) }
-            },
-            extraContent = {
-                if (!report.canUndo) {
-                    Text(
-                        text = stringResource(R.string.report_nothing_to_undo),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                textOfOrNull(undoMessage)?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
-                    )
-                }
-            },
-        )
+        if (showActionBar) {
+            PageActionBar(
+                leading = {
+                    // ⚠️ 无障碍文案必须在 `semantics {}` **外面**解析(那个 lambda 不是 `@Composable`)。
+                    val undoLabel = stringResource(R.string.report_undo)
+                    // 撤销是**破坏性 / 回退类**动作,用「危险动作」配色着底
+                    // (用户 2026-09-25:「步骤3的撤销按钮背景改红色」;
+                    //  2026-09-25 收紧为「表示这是个危险性质的按钮」)。
+                    // 深浅两种模式要取 error 族的**不同档位**:浅色 `error`(#B3261E 深红)、
+                    // 深色 `errorContainer`(#8C1D18 深红)—— 深色的 `error` 是 #F2B8B5 淡粉,
+                    // 当底色不像危险动作。完整理由见 `dangerActionButtonColors()` 的 KDoc。
+                    Button(
+                        onClick = {
+                            // 有覆盖项 ⇒ 先问范围,不直接执行(用户 m04079 第③项)。
+                            if (report.needsUndoWarning) scopeDialogOpen = true else onUndoScope(UndoScope.ThisRun)
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = undoEnabled && !undoing,
+                        colors = dangerActionButtonColors(),
+                        modifier = Modifier
+                            .testTag(TAG_REPORT_UNDO)
+                            .semantics { contentDescription = undoLabel },
+                    ) {
+                        Text(
+                            if (undoing) stringResource(R.string.report_undoing) else undoLabel,
+                        )
+                    }
+                },
+                trailing = {
+                    if (showDoneButton) {
+                        val done = stringResource(R.string.report_done)
+                        Button(
+                            onClick = onDone,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .testTag(TAG_REPORT_DONE)
+                                .semantics { contentDescription = done },
+                        ) { Text(done) }
+                    }
+                },
+                extraContent = {
+                    if (!undoEnabled && !report.canUndo) {
+                        Text(
+                            text = stringResource(R.string.report_nothing_to_undo),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    textOfOrNull(undoMessage)?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     if (scopeDialogOpen) {
@@ -344,6 +313,87 @@ fun ExecutionReportPage(
             },
             onCancel = { scopeDialogOpen = false },
         )
+    }
+}
+
+@Composable
+private fun ReportSummaryCard(
+    report: ExecutionReport,
+    titleOverride: String? = null,
+) {
+    PixFoldSectionCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = titleOverride ?: textOf(report.kind.titleKey),
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = textOf(report.summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(TAG_REPORT_SUMMARY),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Succeeded.textKey)} ${report.succeededCount}",
+                    containerColor = if (report.succeededCount > 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.succeededCount > 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.succeededCount > 0) R.drawable.ic_check else null,
+                    border = if (report.succeededCount == 0) pixFoldSurfaceBorder() else null,
+                )
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Skipped.textKey)} ${report.skippedCount}",
+                    containerColor = if (report.skippedCount > 0) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.skippedCount > 0) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.skippedCount > 0) R.drawable.ic_forbidden else null,
+                    border = if (report.skippedCount == 0) pixFoldSurfaceBorder() else null,
+                )
+                PixFoldStatusPill(
+                    text = "${textOf(ExecOutcome.Failed.textKey)} ${report.failedCount}",
+                    containerColor = if (report.failedCount > 0) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = if (report.failedCount > 0) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconRes = if (report.failedCount > 0) R.drawable.ic_warning_triangle else null,
+                    border = if (report.failedCount == 0) pixFoldSurfaceBorder() else null,
+                )
+            }
+        }
     }
 }
 

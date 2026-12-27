@@ -21,6 +21,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
 import com.cyanix.pixfold.data.task.PackTaskBus
 import com.cyanix.pixfold.data.task.PackTaskRequest
 import com.cyanix.pixfold.data.task.PackTaskService
@@ -341,70 +343,84 @@ fun LibrarySteps(
     }
 
     // P6:策略(默认 Rename / Keep,与归档语义一致)、危险动作、确认流程、执行报告。
-    // 全部提到这一层 —— 在步骤 3 内执行完再看报告,切回来时不该丢掉策略选择。
-    var conflictPolicy by remember { mutableStateOf(OutputConflictPolicy.Rename) }
+    // 全部按 stateKey 隔离 —— 同工作区刷新不丢状态，切工作区时绝不泄漏上一工作区的报告或确认框。
+    var conflictPolicy by remember(stateKey) { mutableStateOf(OutputConflictPolicy.Rename) }
     // 卷芯片瀑布流的展开/收起态也提到这一层 —— 元数据页(步骤 2)与打包页(步骤 3)
     // 共用同一份，用户在一处收起，切到另一处仍是收起的（2026-12-06 用户反馈「打包页
     // 顶栏集合缩放状态没和整理图片同步」）。
     var waterfallExpanded by rememberSaveable { mutableStateOf(false) }
-    var sourcePolicy by remember { mutableStateOf(SourcePolicy.Keep) }
-    var cleanEmptyDirs by remember { mutableStateOf(false) }
-    var confirmFlow by remember { mutableStateOf(ConfirmFlowState()) }
-    var report by remember { mutableStateOf<ExecutionReport?>(null) }
+    var sourcePolicy by remember(stateKey) { mutableStateOf(SourcePolicy.Keep) }
+    var cleanEmptyDirs by remember(stateKey) { mutableStateOf(false) }
+    var confirmFlow by remember(stateKey) { mutableStateOf(ConfirmFlowState()) }
+    var report by remember(stateKey) { mutableStateOf<ExecutionReport?>(null) }
     // 领域层的 `Msg`(语言无关);成品文案由 ExecutionReportPage 现场解析
-    var undoMessage by remember { mutableStateOf<Msg?>(null) }
+    var undoMessage by remember(stateKey) { mutableStateOf<Msg?>(null) }
 
     // ---- 真实执行(D2b)----
     // 正在执行时,计划区与底栏都换形态(见 PackPreviewPage 的 executing 参数)。
-    var executing by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<TaskProgress?>(null) }
+    var executing by remember(stateKey) { mutableStateOf(false) }
+    var progress by remember(stateKey) { mutableStateOf<TaskProgress?>(null) }
+    val liveProgressState = remember(stateKey) { mutableStateOf<PackLiveProgress?>(null) }
     // 执行器故障(拿不到授权 / 输出目录不可写)。与「报告里的失败项」分开显示:
     // 后者是部分成功,前者是压根没跑起来。
-    var executionError by remember { mutableStateOf<String?>(null) }
+    var executionError by remember(stateKey) { mutableStateOf<String?>(null) }
     // 取消令牌。每次执行新建一个 —— 复用会让「上次取消过」污染下一次。
-    var cancelToken by remember { mutableStateOf<CancellationToken?>(null) }
+    var cancelToken by remember(stateKey) { mutableStateOf<CancellationToken?>(null) }
     // 取消已发出、任务正在收尾。必须在**执行结束时**复位 —— 否则下一次执行
     // 一进来「取消」按钮就是禁用态,用户再也停不下来。
-    var cancelling by remember { mutableStateOf(false) }
+    var cancelling by remember(stateKey) { mutableStateOf(false) }
     // 计划页预检(D4b)。进入步骤 3 时算,**不写盘**。
     // 之前预检只在「按下执行」之后那一刻跑 ⇒ 用户在计划页看不到任何结论,
     // 空间临界 / 估算下界 / 需要 Zip64 三类告知项全都没有出口。
-    var pagePreflight by remember { mutableStateOf<PackUiPreflight?>(null) }
+    var pagePreflight by remember(stateKey) { mutableStateOf<PackUiPreflight?>(null) }
+    val packRunGen = remember(stateKey) { LibraryRunGeneration() }
+    val updateRequestGen = remember(stateKey) { LibraryRunGeneration() }
+    val updateRunGen = remember(stateKey) { LibraryRunGeneration() }
     val scope = rememberCoroutineScope()
 
     // ---- 工作流 C：就地更新已有 CBZ 的元数据（2026-10-26 规格 §8.6）----
     //
-    // 全部 remember(rootPath)：这是「当前工作区」域内的状态，换工作区必须归零 ——
+    // 全部 remember(stateKey)：与 state 同域（区分同名不同 treeUri 的工作区），换工作区必须归零 ——
     // 否则用户在 A 工作区点了「更新」，切到 B 后确认框还浮着，一按确认就往 A 的
     // 路径写（target 里存的是旧卷对象）。
     //
     // 和打包链状态分开持有，理由与「打包进度不复用执行报告」同源：
     // 两种动作的取消语义、结果形态、可撤销性都不同，混在一个状态里必然要加判别字段。
     /** 非 null ⇒ 确认框显示中。存的是**快照**，不是 id：换库后对不上就关掉它。 */
-    var updateTarget by remember(rootPath) { mutableStateOf<ComicVolume?>(null) }
+    var updateTarget by remember(stateKey) { mutableStateOf<ComicVolume?>(null) }
     /** 确认框里的体积读数；null = 还没算出来 / 拿不到（显示「未知」）。 */
-    var updateSizeBytes by remember(rootPath) { mutableStateOf<Long?>(null) }
+    var updateSizeBytes by remember(stateKey) { mutableStateOf<Long?>(null) }
     /** 确认框里的条目数；null = 未知（那一行不显示）。 */
-    var updateEntryCount by remember(rootPath) { mutableStateOf<Int?>(null) }
+    var updateEntryCount by remember(stateKey) { mutableStateOf<Int?>(null) }
     /** 非 null ⇒ 空间不足之类的**执行前**结论，确认框上要明确说出来。 */
-    var updatePreflight by remember(rootPath) { mutableStateOf<UpdatePreflight?>(null) }
+    var updatePreflight by remember(stateKey) { mutableStateOf<UpdatePreflight?>(null) }
     /** 执行中 ⇒ 进度弹窗。 */
-    var updating by remember(rootPath) { mutableStateOf(false) }
+    var updating by remember(stateKey) { mutableStateOf(false) }
     // 用 mutableIntStateOf 而不是 mutableStateOf(0)：后者会把 Int 装箱，
     // 每次进度回调（每个条目一次）都多一次分配，而进度回调正是本功能最热的写点。
-    var updateDone by remember(rootPath) { mutableIntStateOf(0) }
-    var updateTotal by remember(rootPath) { mutableIntStateOf(0) }
+    var updateDone by remember(stateKey) { mutableIntStateOf(0) }
+    var updateTotal by remember(stateKey) { mutableIntStateOf(0) }
     // 取消已发出、正等条目边界。**每次执行前复位** —— 复用会让上次的取消污染下一次
     // （与打包链 `cancelling` 同一个坑，2026-10-19 踩过）。
-    var updateCancelling by remember(rootPath) { mutableStateOf(false) }
-    var updateCancelToken by remember(rootPath) { mutableStateOf<CancellationToken?>(null) }
+    var updateCancelling by remember(stateKey) { mutableStateOf(false) }
+    var updateCancelToken by remember(stateKey) { mutableStateOf<CancellationToken?>(null) }
     /** 非 null ⇒ 结果弹框（`Cancelled` 不设它：取消不弹「失败」）。 */
-    var updateResult by remember(rootPath) { mutableStateOf<CbzMetaUpdateOutcome?>(null) }
+    var updateResult by remember(stateKey) { mutableStateOf<CbzMetaUpdateOutcome?>(null) }
     //
     // 结果与进度弹窗要显示**包名**，而那时 `updateTarget` 已经被清成 null 了
     // （startUpdate 一进门就清：确认框关掉才轮到进度框）。所以名字得单独留一份 ——
     // 指望进度运行时再回 `updateTarget` 拿，会拿到 null 并让弹窗写「null」。
-    var updateVolumeName by remember(rootPath) { mutableStateOf("") }
+    var updateVolumeName by remember(stateKey) { mutableStateOf("") }
+
+    DisposableEffect(stateKey) {
+        onDispose {
+            packRunGen.value++
+            updateRequestGen.value++
+            updateRunGen.value++
+            cancelToken?.cancel()
+            updateCancelToken?.cancel()
+        }
+    }
     // 拒绝文案与结果故障要在非 composable 的回调里取 `Context` 解析文案
     val context = androidx.compose.ui.platform.LocalContext.current
     // 这两条文案要**在组合期**取，不能在点击回调里 `context.getString`：
@@ -440,11 +456,13 @@ fun LibrarySteps(
         if (!backgroundPacking) return@LaunchedEffect
         PackTaskBus.state.collect { busState ->
             val settled = busState as? PackTaskState.Settled ?: return@collect
+            if (settled.kind != ForegroundTaskKind.Pack || settled.ownerTag != null) return@collect
             when (val outcome = settled.outcome) {
                 is PackTaskSettled.Done -> report = outcome.report
                 is PackTaskSettled.Cancelled -> report = outcome.report
                 is PackTaskSettled.Rejected -> executionError = outcome.message
                 is PackTaskSettled.Error -> executionError = outcome.message
+                is PackTaskSettled.MetaUpdateDone -> Unit
             }
             PackTaskBus.consumeResult()
         }
@@ -457,13 +475,17 @@ fun LibrarySteps(
 
     // 点通知进来 ⇒ 直接落到步骤 3。
     //
-    // **只跳一次**（`LaunchedEffect(startAtPackStep)` + `once` 容器）：这个参数在
-    // Activity 重建后仍是 true，若每次都跳，用户从步骤 3 按返回回步骤 1 会立刻被
-    // 弹回去 —— 表现成「退不出打包页」。
-    val jumpToPackOnce = remember { mutableStateOf(startAtPackStep) }
+    // 每次 `startAtPackStep` 从 false → true（含冷启即 true 与热启动 `onNewIntent`）只跳一次；
+    // 若调用方持续传常量 `true` 未回清，`handledStartAtPack` 防止回退后被无限弹回；
+    // 一旦上层清回 `false`，标记复位，下一次点通知仍可正常直达步骤 3。
+    var handledStartAtPack by remember { mutableStateOf(false) }
     LaunchedEffect(startAtPackStep) {
-        if (!jumpToPackOnce.value) return@LaunchedEffect
-        jumpToPackOnce.value = false
+        if (!startAtPackStep) {
+            handledStartAtPack = false
+            return@LaunchedEffect
+        }
+        if (handledStartAtPack) return@LaunchedEffect
+        handledStartAtPack = true
         // 复用 `goToLibraryStep`：它保证返回栈是**线性链**（往回 pop、往前 push），
         // 直接 `navigate(LibraryPackRoute)` 会让返回栈变成 [Shelf, Pack] ——
         // 少掉元数据这一步，按返回会从打包页直接回书架。
@@ -494,6 +516,7 @@ fun LibrarySteps(
         pagePreflight = null
         val plans = buildPackagePlans(state.volumes, conflictPolicy, sourcePolicy)
         pagePreflight = runCatching { executor.preflight(plans) }.getOrElse { e ->
+            if (e is CancellationException) throw e
             PackUiPreflight.Unavailable(e.message ?: e::class.simpleName ?: "预检失败")
         }
     }
@@ -537,6 +560,7 @@ fun LibrarySteps(
      */
     fun requestUpdate(volume: ComicVolume) {
         val updater = metaUpdater ?: return
+        val reqGen = ++updateRequestGen.value
         updatePreflight = null
         updateSizeBytes = null
         // 总条目数 = 页数 + 新写的 ComicInfo —— 确认框显示「条目数：N」、进度圈的总数都靠它。
@@ -545,22 +569,25 @@ fun LibrarySteps(
         updateTotal = 0
         updateCancelling = false
         updateTarget = volume
-        updateVolumeName = volume.cbzFileName
+        updateVolumeName = volume.existingCbzFileName
         scope.launch {
             val plan = CbzMetaUpdatePlan(
                 volumeId = volume.id,
                 comicInfoXml = ComicInfo.build(volume),
-                targetDisplayName = volume.cbzFileName,
+                targetDisplayName = volume.existingCbzFileName,
                 entryCount = 0,
             )
             val pre = withContext(Dispatchers.IO) {
-                runCatching { updater.preflight(plan, volume) }.getOrDefault(UpdatePreflight.Unknown)
+                runCatching { updater.preflight(plan, volume) }.getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    UpdatePreflight.Unknown
+                }
             }
-            // 期间用户可能已经关掉了确认框 —— 别把迟到结论塞回一个已关闭的框。
-            if (updateTarget?.id != volume.id) return@launch
+            // 期间用户可能已关掉/重开确认框、切工作区或重置 —— 过期预检结论一律丢弃。
+            if (updateRequestGen.value != reqGen || updateTarget?.id != volume.id) return@launch
             if (pre is UpdatePreflight.TargetMissing) {
                 updateTarget = null
-                updateResult = CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.cbzFileName)
+                updateResult = CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.existingCbzFileName)
                 return@launch
             }
             updatePreflight = pre
@@ -576,6 +603,9 @@ fun LibrarySteps(
      */
     fun startUpdate(volume: ComicVolume) {
         val updater = metaUpdater ?: return
+        if (updating) return
+        updateRequestGen.value++
+        val myGen = ++updateRunGen.value
         updateTarget = null
         // 每次执行前复位：上次取消过会让这一次的按钮一进来就是禁用态。
         updateCancelling = false
@@ -589,7 +619,7 @@ fun LibrarySteps(
         val plan = CbzMetaUpdatePlan(
             volumeId = volume.id,
             comicInfoXml = ComicInfo.build(volume),
-            targetDisplayName = volume.cbzFileName,
+            targetDisplayName = volume.existingCbzFileName,
             entryCount = updateEntryCount ?: 0,
         )
         scope.launch {
@@ -598,9 +628,11 @@ fun LibrarySteps(
                     withContext(Dispatchers.IO) {
                         runCatching {
                             updater.update(plan, volume, { token.isCancelled }) { done, total ->
-                                updateDone = done
-                                // total=0（原生 rewrite）不覆盖 startUpdate 的预期总数。
-                                if (total > 0) updateTotal = total
+                                if (updateRunGen.value == myGen) {
+                                    updateDone = done
+                                    // total=0（原生 rewrite）不覆盖 startUpdate 的预期总数。
+                                    if (total > 0) updateTotal = total
+                                }
                             }
                         }.getOrElse { e ->
                             if (e is CancellationException) throw e
@@ -611,36 +643,36 @@ fun LibrarySteps(
                         }
                     }
                 }
-                if (outcome is CbzMetaUpdateOutcome.Updated) {
-                    // 规格 §8.8：磁盘上的 XML 已经是新的，但内存里的 title/series 还是旧的。
-                    // 用**刚写进去的那份 XML** 回填，不重读磁盘 —— 用户下次看到的就是新值。
-                    // 建议值一个字都不动（与 applyExistingComicInfo 同一立场）。
-                    updateLibraryState(updateVolume(state, withComicInfoValues(volume, plan.comicInfoXml)))
+                if (updateRunGen.value == myGen) {
+                    if (outcome is CbzMetaUpdateOutcome.Updated) {
+                        // 规格 §8.8：磁盘上的 XML 已经是新的，但内存里的 title/series 还是旧的。
+                        // 用**刚写进去的那份 XML** 回填，不重读磁盘 —— 用户下次看到的就是新值。
+                        // 建议值一个字都不动（与 applyExistingComicInfo 同一立场）。
+                        updateLibraryState(updateVolume(state, withComicInfoValues(volume, plan.comicInfoXml)))
+                    }
+                    // 取消是用户自己按的，弹「更新失败：已取消」等于把他的决定说成一次故障。
+                    val suppressed = outcome is CbzMetaUpdateOutcome.Failed &&
+                        outcome.reason == UpdateFailure.Cancelled
+                    // `updating = false` 必须放在 `finally`（在 `updateResult` 之后）：
+                    // 先设结果再关进度，任何一帧都至少有一个框在，界面不会闪一下空白。
+                    if (!suppressed) updateResult = outcome
                 }
-                // 取消是用户自己按的，弹「更新失败：已取消」等于把他的决定说成一次故障。
-                val suppressed = outcome is CbzMetaUpdateOutcome.Failed &&
-                    outcome.reason == UpdateFailure.Cancelled
-                // `updating = false` 必须放在 `finally`（在 `updateResult` 之后）：
-                // 先设结果再关进度，任何一帧都至少有一个框在，界面不会闪一下空白。
-                if (!suppressed) updateResult = outcome
             } finally {
-                updateCancelToken = null
-                updateCancelling = false
-                updating = false
+                if (updateRunGen.value == myGen) {
+                    updateCancelToken = null
+                    updateCancelling = false
+                    updating = false
+                }
             }
         }
     }
 
     fun resetAll() {
-        // 重置时若有任务在跑,先叫停 —— 否则重置完界面归零,后台还在往磁盘写,
-        // 用户看到的是「我明明重置了,文件却还在变多」。
-        //
-        // 前台服务路径下「叫停」走总线：`requestCancel` 会让执行方在**卷间**停下。
-        // 注意**不要**在这里 `consumeResult` 清状态 —— 那会把正在跑的任务从界面上
-        // 抹掉而磁盘上它还在写，比不重置更糟。
-        //
-        // 判据同 `effectiveExecuting`：看总线有没有在跑，而不是 `backgroundPacking`
-        // （工作区还没恢复完时后者是 false，会把在跑的服务任务漏掉、只取消进程内令牌）。
+        // 重置时若有任务在跑,先推进代数并叫停 —— 否则重置完界面归零,后台还在往磁盘写,
+        // 迟到协程还会把旧报告或旧结果框写回已重置的界面。
+        packRunGen.value++
+        updateRequestGen.value++
+        updateRunGen.value++
         if (PackTaskBus.isRunning()) PackTaskBus.requestCancel()
         if (!backgroundPacking) cancelToken?.cancel()
         cancelToken = null
@@ -890,19 +922,23 @@ fun LibrarySteps(
                                                 executionError = unknownErrorText
                                             } else {
                                                 executionError = null
-                                                val accepted = PackTaskService.enqueue(
-                                                    context = context,
-                                                    request = PackTaskRequest(
-                                                        treeUri = treeUri,
-                                                        rootDisplayName = rootName,
-                                                        plans = plans,
-                                                        workspaceName = rootName,
-                                                    ),
-                                                )
-                                                // `false` = 已有任务在跑。并发写同一批输出路径
-                                                // 会互相覆盖，故必须让用户知道这次没启动。
-                                                if (!accepted) {
-                                                    executionError = busyErrorText
+                                                try {
+                                                    val accepted = PackTaskService.enqueue(
+                                                        context = context,
+                                                        request = PackTaskRequest(
+                                                            treeUri = treeUri,
+                                                            rootDisplayName = rootName,
+                                                            plans = plans,
+                                                            workspaceName = rootName,
+                                                        ),
+                                                    )
+                                                    // `false` = 已有任务在跑。并发写同一批输出路径
+                                                    // 会互相覆盖，故必须让用户知道这次没启动。
+                                                    if (!accepted) {
+                                                        executionError = busyErrorText
+                                                    }
+                                                } catch (e: Exception) {
+                                                    executionError = e.message ?: unknownErrorText
                                                 }
                                             }
                                         } else if (executor == null) {
@@ -912,38 +948,48 @@ fun LibrarySteps(
                                             report = executePackagePlans(plans)
                                         } else {
                                             // ---- 真实执行(D2b)----
+                                            if (executing) return@PackPreviewPage
                                             // 令牌每次新建:复用会让上次的取消污染这一次。
                                             val token = CancellationToken()
+                                            val myGen = ++packRunGen.value
                                             cancelToken = token
                                             executing = true
                                             cancelling = false
                                             progress = null
+                                            liveProgressState.value = null
                                             executionError = null
                                             scope.launch {
                                                 val outcome = try {
-                                                    withCancellationToken(token) {
-                                                        executor.execute(
-                                                            plans = plans,
-                                                            token = token,
-                                                            // 回调在 IO 线程上;快照状态本身线程安全,
-                                                            // 但为了让 Compose 观察到变化,写回主线程。
-                                                            onProgress = { p -> progress = p },
-                                                        )
-                                                    }
+                                                    executePackWithLiveProgress(
+                                                        executor = executor,
+                                                        plans = plans,
+                                                        token = token,
+                                                        shouldEmit = { packRunGen.value == myGen },
+                                                        onLiveProgress = { p ->
+                                                            liveProgressState.value = p
+                                                            progress = p?.progress
+                                                        },
+                                                    )
                                                 } finally {
                                                     // 无论成功、被拒、异常还是取消,都必须复位 ——
                                                     // 留在 executing 会让底栏永远停在「取消」,
                                                     // 用户再也点不到「确认打包」。
-                                                    executing = false
-                                                    cancelling = false
-                                                    cancelToken = null
+                                                    if (packRunGen.value == myGen) {
+                                                        executing = false
+                                                        cancelling = false
+                                                        cancelToken = null
+                                                        progress = null
+                                                        liveProgressState.value = null
+                                                    }
                                                 }
-                                                when (outcome) {
-                                                    is PackUiOutcome.Done -> report = outcome.report
-                                                    is PackUiOutcome.Rejected ->
-                                                        executionError = rejectionText(context, outcome)
-                                                    is PackUiOutcome.Error ->
-                                                        executionError = outcome.message
+                                                if (packRunGen.value == myGen) {
+                                                    when (outcome) {
+                                                        is PackUiOutcome.Done -> report = outcome.report
+                                                        is PackUiOutcome.Rejected ->
+                                                            executionError = rejectionText(context, outcome)
+                                                        is PackUiOutcome.Error ->
+                                                            executionError = outcome.message
+                                                    }
                                                 }
                                             }
                                         }
@@ -958,6 +1004,7 @@ fun LibrarySteps(
                                 executing = effectiveExecuting,
                                 showProgressDialog = !isBackgroundRunning,
                                 progress = if (backgroundPacking || isBackgroundRunning) null else progress,
+                                liveProgressProvider = if (backgroundPacking || isBackgroundRunning) null else ({ liveProgressState.value }),
                                 pageDone = null,
                                 pageTotal = null,
                                 volumeLabel = null,
@@ -1019,7 +1066,10 @@ fun LibrarySteps(
                         startUpdate(confirmTarget)
                     }
                 },
-                onCancel = { updateTarget = null },
+                onCancel = {
+                    updateRequestGen.value++
+                    updateTarget = null
+                },
             )
         }
         if (updating) {
@@ -1150,6 +1200,9 @@ internal fun updateEntryCountOf(volume: ComicVolume): Int? =
 
 /** 记录上一次对账的卷列表（普通可变字段，避免组合期写快照状态触发多余重组）。 */
 private class LastLibraryVolumes(var volumes: List<ComicVolume>)
+
+/** 记录工作流 B/C 异步协程的运行代数，避免重置或切工作区后迟到结果回写界面。 */
+private class LibraryRunGeneration(var value: Int = 0)
 
 /** 仅供测试观测关键节点的重组次数；生产环境下为 null，零运行时开销。 */
 internal val LocalRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }

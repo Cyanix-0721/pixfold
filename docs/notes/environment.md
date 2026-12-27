@@ -338,19 +338,17 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
 - **配合用法**：Compose Preview 与 Device Hub 侧栏面板的 UI 调试分工与跨机推荐组合见 [`docs/notes/d4-m3e-ui-polish.md`](d4-m3e-ui-polish.md) §6.2。
 
 
-### 12.9 Rust 与 NDK（2026-12-16，Rust 核心迁移带来的新依赖）
+### 12.9 Rust 与 NDK（2026-12-16，2026-12-25 迁至 MSVC）
 
-- **Rust**：mise 管理，`.mise.toml` 声明 `rust = "stable"`。**host 用 `stable-x86_64-pc-windows-gnu`，不是默认的 msvc**：
-  本机没有 MSVC C++ 工具（VS Installer 在、VC Tools 无）⇒ msvc host 链接不了；GNU host 的链接器用 scoop 装的
-  `mingw-winlibs-ucrt`（16.2.0）。
+- **Rust**：mise 管理，`.mise.toml` 声明 `rust = "stable"`。**MSVC host 的链接器不在 Rust 里** —— Windows 上需装 **Visual Studio Build Tools 2026**（winget `Microsoft.VisualStudio.BuildTools`，VCTools workload + includeRecommended）提供 `link.exe` 与 Windows SDK：
   ```
-  rustup toolchain install stable-x86_64-pc-windows-gnu
-  rustup default stable-x86_64-pc-windows-gnu
-  rustup target add aarch64-linux-android x86_64-linux-android --toolchain stable-x86_64-pc-windows-gnu
-  scoop install mingw-winlibs-ucrt
+  winget install --id Microsoft.VisualStudio.BuildTools --exact --source winget --override "--wait --quiet --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+  rustup default stable
+  rustup target add aarch64-linux-android x86_64-linux-android --toolchain stable
   ```
+  （2026-12-24/25 追记：由早期 `stable-x86_64-pc-windows-gnu` + scoop `mingw-winlibs-ucrt` 迁回 `stable-x86_64-pc-windows-msvc`；`android/app/build.gradle.kts` 中 `cargoBuildAndroid` / `CargoHostBuildTask` / `cargoBuildHost` 默认值已同步更新为 `windows-msvc`。）
   另：`RUSTUP_HOME` 是 `C:\Users\Administrator\.rustup`（mise 的 rustup 也指这里）；mise 会注入 `RUSTUP_TOOLCHAIN`，
-  命令行要显式选 toolchain 时用 `rustup run stable-x86_64-pc-windows-gnu …` 绕它。
+  命令行要显式选 toolchain 时用 `rustup run stable-x86_64-pc-windows-msvc …` 绕它。
 - **NDK**：Android Studio → SDK Tools 装 **NDK (Side by Side)**，本机 **r30 / `30.0.16248370`**（`Sdk\ndk\30.0.16248370`，带 `package.xml`）。
   `app/build.gradle.kts` 的 `pixfold.ndk` 属性默认指它（`-Ppixfold.ndk=…` 可覆盖）。
   ⚠️ **手动解压的 NDK 没有 `package.xml`，SDK Manager 认不到**（SDK Tools 里显示 Not Installed）—— 不要那样装。

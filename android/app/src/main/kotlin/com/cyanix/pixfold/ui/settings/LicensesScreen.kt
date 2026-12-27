@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -42,9 +43,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ui.components.PixFoldConfirmDialog
+import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.components.PixFoldTopBar
+import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
@@ -150,68 +153,142 @@ fun LicensesScreen(
 
     var pendingLink by remember { mutableStateOf<PendingLicenseLink?>(null) }
 
-    Column(
+    PixFoldResponsiveContainer(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(contentInsets)
             .testTag(TAG_LICENSES_PAGE),
-    ) {
-        PixFoldTopBar(
-            title = stringResource(R.string.licenses_title),
-            onBack = onBack,
-            backTag = TAG_LICENSES_BACK,
-            backCd = backLabel,
-            windowInsets = WindowInsets(0, 0, 0, 0),
-        )
-
-        // ⚠️ **不能**把 LibrariesContainer 放进 Column(verticalScroll):
-        // 它自身是 LazyColumn，嵌套会给它无界高度导致运行时崩溃。
-        LibrariesContainer(
-            libraries = libraries,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .testTag(TAG_LICENSES_LIST),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            divider = { Spacer(Modifier.height(ListItemDefaults.SegmentedGap)) },
-            onLibraryClick = { lib ->
-                resolveLibraryUrl(lib)?.let { url ->
-                    pendingLink = PendingLicenseLink(title = lib.name, url = url)
-                }
-                true
-            },
-            header = {
-                item {
-                    LicensesHeader(
-                        thanks = thanksText,
-                        ownTitle = ownTitle,
-                        ownLicense = ownLicenseLine,
-                        thirdPartyTitle = thirdPartyTitle,
-                        totalLibraries = totalLibraries,
-                        correctionTitle = correctionTitle,
-                        correctionBody = correctionBody,
-                        iconsDesc = ICONS_DESC,
-                        onOpenOwnLicense = {
-                            pendingLink = PendingLicenseLink(title = "PixFold", url = URL_OWN_LICENSE)
-                        },
-                        onOpenIcons = {
-                            pendingLink = PendingLicenseLink(title = "Material Symbols", url = URL_MATERIAL_ICONS)
-                        },
+        contentInsets = contentInsets,
+    ) { layout ->
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                header = {
+                    PixFoldTopBar(
+                        title = stringResource(R.string.licenses_title),
+                        onBack = onBack,
+                        backTag = TAG_LICENSES_BACK,
+                        backCd = backLabel,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
                     )
-                }
-            },
-            libraryRow = { index, library, _, _, _ ->
-                val targetUrl = remember(library) { resolveLibraryUrl(library) }
-                ThirdPartyLicenseRow(
-                    library = library,
-                    index = index,
-                    totalCount = totalLibraries.coerceAtLeast(index + 1),
-                    onClick = targetUrl?.let { url ->
-                        { pendingLink = PendingLicenseLink(title = library.name, url = url) }
+                },
+                leftBody = {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        LicensesHeader(
+                            thanks = thanksText,
+                            ownTitle = ownTitle,
+                            ownLicense = ownLicenseLine,
+                            thirdPartyTitle = thirdPartyTitle,
+                            totalLibraries = totalLibraries,
+                            correctionTitle = correctionTitle,
+                            correctionBody = correctionBody,
+                            iconsDesc = ICONS_DESC,
+                            onOpenOwnLicense = {
+                                pendingLink = PendingLicenseLink(title = "PixFold", url = URL_OWN_LICENSE)
+                            },
+                            onOpenIcons = {
+                                pendingLink = PendingLicenseLink(title = "Material Symbols", url = URL_MATERIAL_ICONS)
+                            },
+                        )
+                    }
+                },
+                rightContent = { _, _ ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        LibrariesContainer(
+                            libraries = libraries,
+                            modifier = Modifier
+                                .widthIn(max = 680.dp)
+                                .fillMaxSize()
+                                .testTag(TAG_LICENSES_LIST),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            divider = { Spacer(Modifier.height(ListItemDefaults.SegmentedGap)) },
+                            onLibraryClick = { lib ->
+                                resolveLibraryUrl(lib)?.let { url ->
+                                    pendingLink = PendingLicenseLink(title = lib.name, url = url)
+                                }
+                                true
+                            },
+                            libraryRow = { index, library, _, _, _ ->
+                                val targetUrl = remember(library) { resolveLibraryUrl(library) }
+                                ThirdPartyLicenseRow(
+                                    library = library,
+                                    index = index,
+                                    totalCount = totalLibraries.coerceAtLeast(index + 1),
+                                    onClick = targetUrl?.let { url ->
+                                        { pendingLink = PendingLicenseLink(title = library.name, url = url) }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(contentInsets),
+            ) {
+                PixFoldTopBar(
+                    title = stringResource(R.string.licenses_title),
+                    onBack = onBack,
+                    backTag = TAG_LICENSES_BACK,
+                    backCd = backLabel,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                )
+
+                // ⚠️ **不能**把 LibrariesContainer 放进 Column(verticalScroll):
+                // 它自身是 LazyColumn，嵌套会给它无界高度导致运行时崩溃。
+                LibrariesContainer(
+                    libraries = libraries,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .testTag(TAG_LICENSES_LIST),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    divider = { Spacer(Modifier.height(ListItemDefaults.SegmentedGap)) },
+                    onLibraryClick = { lib ->
+                        resolveLibraryUrl(lib)?.let { url ->
+                            pendingLink = PendingLicenseLink(title = lib.name, url = url)
+                        }
+                        true
+                    },
+                    header = {
+                        item {
+                            LicensesHeader(
+                                thanks = thanksText,
+                                ownTitle = ownTitle,
+                                ownLicense = ownLicenseLine,
+                                thirdPartyTitle = thirdPartyTitle,
+                                totalLibraries = totalLibraries,
+                                correctionTitle = correctionTitle,
+                                correctionBody = correctionBody,
+                                iconsDesc = ICONS_DESC,
+                                onOpenOwnLicense = {
+                                    pendingLink = PendingLicenseLink(title = "PixFold", url = URL_OWN_LICENSE)
+                                },
+                                onOpenIcons = {
+                                    pendingLink = PendingLicenseLink(title = "Material Symbols", url = URL_MATERIAL_ICONS)
+                                },
+                            )
+                        }
+                    },
+                    libraryRow = { index, library, _, _, _ ->
+                        val targetUrl = remember(library) { resolveLibraryUrl(library) }
+                        ThirdPartyLicenseRow(
+                            library = library,
+                            index = index,
+                            totalCount = totalLibraries.coerceAtLeast(index + 1),
+                            onClick = targetUrl?.let { url ->
+                                { pendingLink = PendingLicenseLink(title = library.name, url = url) }
+                            },
+                        )
                     },
                 )
-            },
-        )
+            }
+        }
     }
 
     pendingLink?.let { link ->

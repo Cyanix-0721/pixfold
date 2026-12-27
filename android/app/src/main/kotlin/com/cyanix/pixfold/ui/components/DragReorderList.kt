@@ -72,6 +72,8 @@ fun DragReorderList(
     header: (@Composable () -> Unit)? = null,
     /** 共享元素 scope,透传给每一行缩略图(排序页列表 ↔ 全屏大图)。 */
     sharedScope: SharedTransitionScope? = null,
+    /** 只读模式：禁用长按拖拽重排并隐藏图钉按钮（用于归档只读预览）。 */
+    readOnly: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -141,85 +143,91 @@ fun DragReorderList(
                 containerHeight = it.size.height.toFloat()
                 containerWidth = it.size.width.toFloat()
             }
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { local ->
-                        // 起点按**包含**判定:长按空白处不该起拖。
-                        val root = containerInRoot + local
-                        val bounds = currentSlotBounds()
-                        val index = findContainedSlotAt(root, bounds)
-                        if (index != null && index < currentItems.size) {
-                            dragStartIndex = index
-                            dragItems = currentItems
-                            val started = currentItems[index]
-                            draggingId = started.id
-                            draggingItem = started
-                            pointerInRoot = root
-                            dragSize = bounds[index]?.size ?: Size.Zero
-                            edgeBurst = 0
-                        }
-                    },
-                    onDrag = { change, _ ->
-                        if (draggingId != null) {
-                            change.consume()
-                            pointerInRoot = containerInRoot + change.position
-                            // 实时让位:容器**内部**用严格包含判定(收敛性关键,见 [DragReorderGrid] KDoc);
-                            // 落在行间缝隙时返回 null -> 保持原目标不动。
-                            // 拖到容器**外**时兜底到最近的行 —— 否则贴边自动滚动期间让位停摆。
-                            val hit = resolveReflowTarget(
-                                point = pointerInRoot,
-                                containerTopLeft = containerInRoot,
-                                containerWidth = containerWidth,
-                                containerHeight = containerHeight,
-                                bounds = currentSlotBounds(),
-                            )
-                            val list = dragItems
-                            if (hit != null && list != null) {
-                                val from = list.indexOfFirst { it.id == draggingId }
-                                if (from >= 0 && hit != from && hit < list.size) {
-                                    val moved = list.toMutableList()
-                                    val item = moved.removeAt(from)
-                                    moved.add(hit, item)
-                                    dragItems = moved
+            .then(
+                if (readOnly) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { local ->
+                                // 起点按**包含**判定:长按空白处不该起拖。
+                                val root = containerInRoot + local
+                                val bounds = currentSlotBounds()
+                                val index = findContainedSlotAt(root, bounds)
+                                if (index != null && index < currentItems.size) {
+                                    dragStartIndex = index
+                                    dragItems = currentItems
+                                    val started = currentItems[index]
+                                    draggingId = started.id
+                                    draggingItem = started
+                                    pointerInRoot = root
+                                    dragSize = bounds[index]?.size ?: Size.Zero
+                                    edgeBurst = 0
                                 }
-                            }
-                            // 第 18 条:指针贴边时带动列表滚动,否则跨视口拖拽物理上不可能。
-                            val step = edgeAutoScrollStep(
-                                pointerYInRoot = pointerInRoot.y,
-                                containerTopInRoot = containerInRoot.y,
-                                containerHeight = containerHeight,
-                                density = density,
-                                burst = edgeBurst,
-                            )
-                            if (step == 0f) {
+                            },
+                            onDrag = { change, _ ->
+                                if (draggingId != null) {
+                                    change.consume()
+                                    pointerInRoot = containerInRoot + change.position
+                                    // 实时让位:容器**内部**用严格包含判定(收敛性关键,见 [DragReorderGrid] KDoc);
+                                    // 落在行间缝隙时返回 null -> 保持原目标不动。
+                                    // 拖到容器**外**时兜底到最近的行 —— 否则贴边自动滚动期间让位停摆。
+                                    val hit = resolveReflowTarget(
+                                        point = pointerInRoot,
+                                        containerTopLeft = containerInRoot,
+                                        containerWidth = containerWidth,
+                                        containerHeight = containerHeight,
+                                        bounds = currentSlotBounds(),
+                                    )
+                                    val list = dragItems
+                                    if (hit != null && list != null) {
+                                        val from = list.indexOfFirst { it.id == draggingId }
+                                        if (from >= 0 && hit != from && hit < list.size) {
+                                            val moved = list.toMutableList()
+                                            val item = moved.removeAt(from)
+                                            moved.add(hit, item)
+                                            dragItems = moved
+                                        }
+                                    }
+                                    // 第 18 条:指针贴边时带动列表滚动,否则跨视口拖拽物理上不可能。
+                                    val step = edgeAutoScrollStep(
+                                        pointerYInRoot = pointerInRoot.y,
+                                        containerTopInRoot = containerInRoot.y,
+                                        containerHeight = containerHeight,
+                                        density = density,
+                                        burst = edgeBurst,
+                                    )
+                                    if (step == 0f) {
+                                        edgeBurst = 0
+                                    } else {
+                                        edgeBurst++
+                                        scope.launch { listState.scrollBy(step) }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val id = draggingId
+                                val finalIndex = dragItems?.indexOfFirst { it.id == id } ?: -1
+                                draggingId = null
+                                draggingItem = null
+                                dragItems = null
                                 edgeBurst = 0
-                            } else {
-                                edgeBurst++
-                                scope.launch { listState.scrollBy(step) }
-                            }
-                        }
-                    },
-                    onDragEnd = {
-                        val id = draggingId
-                        val finalIndex = dragItems?.indexOfFirst { it.id == id } ?: -1
-                        draggingId = null
-                        draggingItem = null
-                        dragItems = null
-                        edgeBurst = 0
-                        // **数据只在松手时提交一次**:拖动中一次都没提交过,故领域层的
-                        // manualIds 只增长一次、撤销记录里也只有一个动作(见文件 KDoc)。
-                        if (id != null && finalIndex >= 0 && finalIndex != dragStartIndex) {
-                            currentOnMoveTo(id, finalIndex)
-                        }
-                    },
-                    onDragCancel = {
-                        draggingId = null
-                        draggingItem = null
-                        dragItems = null
-                        edgeBurst = 0
-                    },
-                )
-            },
+                                // **数据只在松手时提交一次**:拖动中一次都没提交过,故领域层的
+                                // manualIds 只增长一次、撤销记录里也只有一个动作(见文件 KDoc)。
+                                if (id != null && finalIndex >= 0 && finalIndex != dragStartIndex) {
+                                    currentOnMoveTo(id, finalIndex)
+                                }
+                            },
+                            onDragCancel = {
+                                draggingId = null
+                                draggingItem = null
+                                dragItems = null
+                                edgeBurst = 0
+                            },
+                        )
+                    }
+                },
+            ),
     ) {
         LazyColumn(
             state = listState,
@@ -266,7 +274,9 @@ fun DragReorderList(
                         isPinned = isPinned(item.id),
                         isDragging = draggingId == item.id,
                         onClick = { onClick(index) },
-                        onPin = { onPin(item.id) },
+                        onPin = if (readOnly) null else {
+                            { onPin(item.id) }
+                        },
                         pageIndex = index + 1,
                         sharedScope = sharedScope,
                     )

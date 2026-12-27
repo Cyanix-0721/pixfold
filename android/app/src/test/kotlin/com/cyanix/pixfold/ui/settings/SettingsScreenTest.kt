@@ -13,14 +13,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
+import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
@@ -122,6 +124,9 @@ class SettingsScreenTest {
             TAG_SETTINGS_COLUMNS_LANDSCAPE,
             TAG_SETTINGS_PREDICTIVE_BACK,
             TAG_SETTINGS_REFRESH_RATE,
+            TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN,
+            TAG_SETTINGS_DISK_CACHE_LIMIT,
+            TAG_SETTINGS_CLEAR_SHARE_CACHE,
             TAG_SETTINGS_VERSION,
             TAG_SETTINGS_REPO,
             TAG_SETTINGS_RELEASE,
@@ -328,35 +333,36 @@ class SettingsScreenTest {
      *
      * 本限定符 `w400dp-h2000dp` 下两者差别很大:
      *  - 竖屏宽 = `min(400, 2000)` = 400 ⇒ `(400 - 16) / 80` = 4 列;
-     *  - 横屏宽 = `max(400, 2000)` = 2000 ⇒ `(2000 - 16) / 80` = 24 列。
+     *  - 横屏双栏右栏宽 = `twoPaneRightWidthOf(2000)` = `2000 - 340 - 1` = 1659
+     *    ⇒ `(1659 - 16) / 80` = 20 列。
      *
      * 只断言竖屏那一项时,「两行都按竖屏宽度算」的缺陷会**完全溜过去**
-     * (实测:该变异存活)。这里把横屏那一项自己钉住 —— 它必须播报 24,
-     * 播报 4 说明两行共用了竖屏宽度。
+     * (实测:该变异存活)。这里把横屏那一项自己钉住 —— 它必须播报 20,
+     * 播报 4 说明两行共用了竖屏宽度,播报 24 说明误用了未扣左栏的整屏宽度。
      */
     @Test
     fun `each orientation shows its own adaptive number`() {
         show()
 
-        // 两行各自都常驻显示自己算出的数:竖屏行 4、横屏行 24。
-        // 症状:若两行共用竖屏宽度,横屏行会变成 Auto (4),页面里再也找不到 24。
+        // 两行各自都常驻显示自己算出的数:竖屏行 4、横屏双栏右栏行 20。
+        // 症状:若两行共用竖屏宽度,横屏行会变成 Auto (4),页面里再也找不到 20。
         val portraitNumber = TestText.of(R.string.settings_columns_adaptive_value, 4)
-        val landscapeNumber = TestText.of(R.string.settings_columns_adaptive_value, 24)
+        val landscapeNumber = TestText.of(R.string.settings_columns_adaptive_value, 20)
         assertTrue(
             rule.onAllNodesWithText(portraitNumber).fetchSemanticsNodes().isNotEmpty(),
             "竖屏「跟随自适应」应显示 4 列(期望出现「$portraitNumber」)",
         )
         assertTrue(
             rule.onAllNodesWithText(landscapeNumber).fetchSemanticsNodes().isNotEmpty(),
-            "横屏「跟随自适应」应显示横屏宽度算出的 24 列" +
-                "(显示 4 说明误用了竖屏宽度)",
+            "横屏「跟随自适应」应显示双栏右栏宽度算出的 20 列" +
+                "(显示 4 说明误用了竖屏宽度,显示 24 说明误用了整屏宽度)",
         )
 
-        // 展开横屏行,确认它自己那一项在选项列表里也带着 24(而不只是行上显示)
+        // 展开横屏行,确认它自己那一项在选项列表里也带着 20(而不只是行上显示)
         tap(TAG_SETTINGS_COLUMNS_LANDSCAPE)
         assertTrue(
             rule.onAllNodesWithText(landscapeNumber).fetchSemanticsNodes().isNotEmpty(),
-            "展开横屏行后「跟随自适应」选项仍应显示 24",
+            "展开横屏行后「跟随自适应」选项仍应显示 20",
         )
     }
 
@@ -528,5 +534,204 @@ class SettingsScreenTest {
         currentSettings = currentSettings.copy(portraitDefaultColumns = 3)
         rule.waitForIdle()
         assertEquals(3, rendered?.portraitDefaultColumns)
+    }
+
+    @Test
+    fun `clear share cache row is disabled when cache is empty`() {
+        show()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `clear share cache opens confirm dialog, invokes callback, and updates feedback`() {
+        var clearCalls = 0
+        val initialStats = SharedImportsCacheStats(fileCount = 3, totalBytes = 5L * 1024L * 1024L)
+        rule.setContent {
+            var settings by remember { mutableStateOf(PixFoldSettings()) }
+            var stats by remember { mutableStateOf(initialStats) }
+            PixFoldTheme(settings = settings) {
+                SettingsScreen(
+                    settings = settings,
+                    onChange = { settings = it },
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    shareCacheStats = stats,
+                    onClearShareCache = {
+                        clearCalls += 1
+                        val freed = stats
+                        stats = SharedImportsCacheStats(0, 0L)
+                        freed
+                    },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val row = rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE)
+        row.performScrollTo()
+        row.assertIsEnabled()
+        row.performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG).assertExists()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        assertEquals(1, clearCalls, "确认清理后应调用一次 onClearShareCache 回调")
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsNotEnabled()
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val filesText = appContext.resources.getQuantityString(R.plurals.settings_share_cache_files, 3, 3)
+        val expectedText = appContext.getString(
+            R.string.settings_clear_share_cache_done,
+            filesText,
+            "5.0 MB",
+        )
+        rule.onAllNodesWithText(expectedText, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+            .let { assertTrue(it, "清理完成后应展示释放反馈文案: $expectedText") }
+    }
+
+    @Test
+    fun `clear cache row subtitle omits redundant auto clean duration`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val emptyDesc = appContext.getString(R.string.settings_clear_share_cache_empty)
+        val populatedDesc = appContext.getString(
+            R.string.settings_clear_share_cache_desc,
+            appContext.resources.getQuantityString(R.plurals.settings_share_cache_files, 3, 3),
+            "5.0 MB",
+        )
+        listOf(emptyDesc, populatedDesc).forEach { desc ->
+            assertFalse(desc.contains("24h", ignoreCase = true), "副标题不应重复 auto clean 时长: $desc")
+            assertFalse(desc.contains("24 小时"), "副标题不应重复 auto clean 时长: $desc")
+            assertFalse(desc.contains("after 24h", ignoreCase = true), "副标题不应重复 auto clean 时长: $desc")
+        }
+    }
+
+    @Test
+    fun `toggling clean on launch and choosing size limit updates settings and reset restores defaults`() {
+        show(
+            PixFoldSettings(
+                cleanCacheOnLaunch = true,
+                diskCacheLimitMb = null,
+            ),
+        )
+
+        tap(TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN)
+        assertEquals(false, latest.cleanCacheOnLaunch)
+
+        // DiskCacheLimitPresets.optionsMb = [null, 256, 512, 1024, 2048, 5120] -> index 3 = 1024 MB (1 GB)
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 3)
+        assertEquals(1024, latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 0)
+        assertNull(latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 2)
+        assertEquals(false, latest.cleanCacheOnLaunch)
+        assertEquals(512, latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_RESET)
+        rule.onNodeWithTag(TAG_SETTINGS_RESET_CONFIRM).performClick()
+        rule.waitForIdle()
+        assertEquals(true, latest.cleanCacheOnLaunch)
+        assertNull(latest.diskCacheLimitMb)
+    }
+
+    @Test
+    fun `battery optimization row shows live status and invokes callback on click`() {
+        var requested = 0
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        var ignored by mutableStateOf(false)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    isBatteryOptimizationIgnored = ignored,
+                    onRequestBatteryOptimization = { requested++ },
+                    deviceManufacturer = "OnePlus",
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_BATTERY_OPTIMIZATION).performScrollTo()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_battery_optimization_restricted),
+            useUnmergedTree = true,
+        ).assertExists()
+
+        rule.onNodeWithTag(TAG_SETTINGS_BATTERY_OPTIMIZATION).performClick()
+        rule.waitForIdle()
+        assertEquals(1, requested)
+
+        ignored = true
+        rule.waitForIdle()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_battery_optimization_ignored),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
+
+    @Test
+    fun `dont kill my app row shows vendor label for known manufacturer and generic fallback otherwise`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        var manufacturer by mutableStateOf("OnePlus")
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    deviceManufacturer = manufacturer,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_DONT_KILL_MY_APP).performScrollTo()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_dont_kill_my_app_vendor_desc, "OnePlus"),
+            useUnmergedTree = true,
+        ).assertExists()
+
+        manufacturer = "UnknownVendor"
+        rule.waitForIdle()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_dont_kill_my_app_generic_desc),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
+
+    @Test
+    fun `manual clear returning zero freed keeps remaining cache count enabled instead of showing empty`() {
+        val initial = SharedImportsCacheStats(fileCount = 3, totalBytes = 2L * 1024L * 1024L)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    shareCacheStats = initial,
+                    onClearShareCache = { SharedImportsCacheStats(0, 0L) },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsEnabled()
     }
 }

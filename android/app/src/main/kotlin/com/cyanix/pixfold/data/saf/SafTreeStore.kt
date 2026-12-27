@@ -47,9 +47,13 @@ class SafTreeStore(context: Context) {
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /** 全部条目,顺序即显示顺序(图钉只影响渲染,不影响这里)。 */
-    fun loadAll(): List<WorkspaceEntry> {
+    fun loadAll(): List<WorkspaceEntry> = synchronized(storeLock) {
+        loadAllLocked()
+    }
+
+    private fun loadAllLocked(): List<WorkspaceEntry> {
         val raw = prefs.getString(KEY_LIST, null)
-        if (raw.isNullOrEmpty()) return migratedFromLegacy()
+        if (raw.isNullOrEmpty()) return migratedFromLegacyLocked()
         val decoded = runCatching {
             json.decodeFromString<List<StoredEntry>>(raw)
         }.getOrNull() ?: return emptyList()
@@ -63,8 +67,8 @@ class SafTreeStore(context: Context) {
      * 已满 [WORKSPACE_LIST_LIMIT] 且全部钉住 ⇒ 一个字都不改,返回 [RememberResult.RejectedAllPinned]。
      * 否则从**尾部**往前找第一条未钉住的剔除。
      */
-    fun remember(handle: WorkspaceHandle): RememberResult {
-        val current = loadAll().toMutableList()
+    fun remember(handle: WorkspaceHandle): RememberResult = synchronized(storeLock) {
+        val current = loadAllLocked().toMutableList()
         val existing = current.indexOfFirst { it.handle.treeUri == handle.treeUri }
         if (existing >= 0) {
             // 重复添加**不得**无条件 add:那会静默长出重复行,条数也会突破上限。
@@ -72,32 +76,32 @@ class SafTreeStore(context: Context) {
             current.removeAt(existing)
             current.add(0, WorkspaceEntry(handle, pinned))
             persist(current)
-            return RememberResult.MovedToFront
+            return@synchronized RememberResult.MovedToFront
         }
 
         if (current.size >= WORKSPACE_LIST_LIMIT) {
             val victim = current.indexOfLast { !it.pinned }
             // 全钉住时**先返回、后写入**,保证拒绝路径一个字都不改。
-            if (victim < 0) return RememberResult.RejectedAllPinned
+            if (victim < 0) return@synchronized RememberResult.RejectedAllPinned
             current.removeAt(victim)
         }
 
         current.add(0, WorkspaceEntry(handle, pinned = false))
         persist(current)
-        return RememberResult.Added
+        RememberResult.Added
     }
 
     /** 只从列表移除这一条;不动磁盘(目录本身)、不动系统授权。 */
-    fun forget(treeUri: String) {
-        val current = loadAll()
+    fun forget(treeUri: String) = synchronized(storeLock) {
+        val current = loadAllLocked()
         val kept = current.filterNot { it.handle.treeUri == treeUri }
         if (kept.size != current.size) persist(kept)
     }
 
     /** 切换图钉。treeUri 不存在时无事发生。 */
-    fun setPinned(treeUri: String, pinned: Boolean) {
-        val current = loadAll()
-        if (current.none { it.handle.treeUri == treeUri }) return
+    fun setPinned(treeUri: String, pinned: Boolean) = synchronized(storeLock) {
+        val current = loadAllLocked()
+        if (current.none { it.handle.treeUri == treeUri }) return@synchronized
         persist(current.map { if (it.handle.treeUri == treeUri) it.copy(pinned = pinned) else it })
     }
 
@@ -107,9 +111,9 @@ class SafTreeStore(context: Context) {
      * 下标换算(渲染序 → 存储序、先删后插)由 domain 的 `movedOrder` 负责,这里只管搬。
      * [from] 越界时无事发生;[to] 越界时钳到合法范围。
      */
-    fun move(from: Int, to: Int) {
-        val current = loadAll().toMutableList()
-        if (from !in current.indices) return
+    fun move(from: Int, to: Int) = synchronized(storeLock) {
+        val current = loadAllLocked().toMutableList()
+        if (from !in current.indices) return@synchronized
         val item = current.removeAt(from)
         current.add(to.coerceIn(0, current.size), item)
         persist(current)
@@ -123,9 +127,9 @@ class SafTreeStore(context: Context) {
     /**
      * 旧格式只有 `tree_uri` / `tree_display_name` 两个 key。迁移成一条 `pinned = false`。
      *
-     * **顺序**:先写新 key,再删旧 key —— 反过来的话写失败就永久丢了那条工作区。
+     * 单次 `prefs.edit { ... }` 原子写入新 key 并清理旧 key，避免分两次提交导致半迁移状态。
      */
-    private fun migratedFromLegacy(): List<WorkspaceEntry> {
+    private fun migratedFromLegacyLocked(): List<WorkspaceEntry> {
         val legacyUri = prefs.getString(KEY_LEGACY_URI, null)
         if (legacyUri.isNullOrEmpty()) return emptyList()
         val entry = WorkspaceEntry(
@@ -135,8 +139,9 @@ class SafTreeStore(context: Context) {
             ),
             pinned = false,
         )
-        persist(listOf(entry))
+        val text = json.encodeToString(listOf(StoredEntry.of(entry)))
         prefs.edit {
+            putString(KEY_LIST, text)
             remove(KEY_LEGACY_URI)
             remove(KEY_LEGACY_NAME)
         }
@@ -144,6 +149,9 @@ class SafTreeStore(context: Context) {
     }
 
     private companion object {
+        /** 跨实例共享锁：保护同一 SharedPreferences 的读-改-写原子性。 */
+        val storeLock = Any()
+
         /** 唯一一处 Json 实例：读写共用，避免「写进去的」与「读出来的」用两套策略。 */
         val json = Json { ignoreUnknownKeys = true }
 

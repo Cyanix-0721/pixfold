@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.ui.theme.pixFoldCardContainerColor
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
@@ -63,6 +65,8 @@ fun DraggableThumbCard(
     pageIndex: Int? = null,
     /** 共享元素 scope(排序页缩略图 ↔ 全屏大图);为 null 时安全退化,不挂修饰符。 */
     sharedScope: SharedTransitionScope? = null,
+    /** 是否显示图钉按钮；只读归档预览传 `false`。 */
+    showPin: Boolean = true,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Card(
@@ -126,8 +130,11 @@ fun DraggableThumbCard(
                 }
                 Text(
                     text = item.fileName,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 0.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -135,14 +142,19 @@ fun DraggableThumbCard(
             }
         }
 
-        PinToggle(
-            isPinned = isPinned,
-            itemName = item.fileName,
-            onClick = onPin,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp),
-            tag = pinTag(item.id),
-        )
+        if (showPin) {
+            PinToggle(
+                isPinned = isPinned,
+                itemName = item.fileName,
+                onClick = onPin,
+                modifier = Modifier.align(Alignment.TopEnd),
+                size = 48.dp,
+                visualSize = 26.dp,
+                shape = CircleShape,
+                visualAlignment = Alignment.TopEnd,
+                visualPadding = PaddingValues(top = 6.dp, end = 6.dp),
+                tag = pinTag(item.id),
+            )
+        }
     }
 }

@@ -340,4 +340,5 @@ internal fun TextKey.resId(): Int = when (this) {
     TextKey.UpdateFailNotAZip -> R.string.domain_update_fail_not_a_zip
     TextKey.UpdateFailReadFailed -> R.string.domain_update_fail_read_failed
     TextKey.UpdateFailReplaceFailed -> R.string.domain_update_fail_replace_failed
+    TextKey.UpdateCancelled -> R.string.domain_update_cancelled
 }

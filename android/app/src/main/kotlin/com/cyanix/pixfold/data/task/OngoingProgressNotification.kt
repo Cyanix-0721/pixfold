@@ -110,21 +110,25 @@ internal object OngoingProgressNotification {
         // `Notification.ProgressStyle`：`NotificationCompat.Builder.setStyle()`
         // 只接受 `NotificationCompat.Style`，传框架那个直接编译失败。
         //
-        // `setStyledByProgress(false)` 是刻意的：true 时系统会把**整个通知的语义**
-        // 绑到进度上（通知标题等由进度决定样式），而我们要保留自己的标题与正文。
-        //
-        // Segment 只有 length/id/color/semanticStyle 四个属性，**没有 label** ——
-        // 文案一律走 setContentText。单段 100 表示「整条进度条就是这一个任务」。
-        // 注意 progressMax 是各 Segment 长度之和；漏设 segment 时默认 100，
-        // 一旦把 segment 长度写成 50 而进度还按 0..100 给，进度条就会显示成
-        // 「跑了一半就满」—— 这是最容易写出「进度条不动」的地方。
+        // r11 PJX110 真机实测（#r11-1）：setStyledByProgress(false) 会让 ColorOS 16 把整段
+        // Segment(100) 静态染成实心粉色，11% / 45% / 100% 在进度条上完全无法区分。
+        // 必须设为 true，让系统按当前 progress 区分已完成段与未完成轨道；
+        // 仍绝不调用 builder.setColorized(true)（升格硬条件 8）。
+        val segmentColor = resolveProgressColor(context)
         return builder.setStyle(
             NotificationCompat.ProgressStyle()
                 .setProgress(percent)
-                .setStyledByProgress(false)
+                .setStyledByProgress(true)
                 .setProgressSegments(
-                    listOf(NotificationCompat.ProgressStyle.Segment(100)),
+                    listOf(NotificationCompat.ProgressStyle.Segment(100).setColor(segmentColor)),
                 ),
         ).build()
     }
+
+    private const val FALLBACK_PROGRESS_COLOR = 0xFF7B93FF.toInt()
+
+    internal fun resolveProgressColor(context: Context): Int =
+        runCatching { context.getColor(android.R.color.system_accent1_300) }
+            .getOrDefault(FALLBACK_PROGRESS_COLOR)
+            .let { if (it == 0) FALLBACK_PROGRESS_COLOR else it }
 }

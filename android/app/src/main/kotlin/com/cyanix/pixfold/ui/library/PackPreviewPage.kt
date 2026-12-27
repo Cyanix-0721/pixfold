@@ -1,7 +1,9 @@
 package com.cyanix.pixfold.ui.library
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -36,19 +40,25 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.PackTaskRequest
+import com.cyanix.pixfold.data.task.PagePhase
 import com.cyanix.pixfold.domain.comic.includedVolumes
 import com.cyanix.pixfold.domain.comic.previewOf
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.selectVolume
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -56,10 +66,13 @@ import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.SourcePolicy
+import com.cyanix.pixfold.domain.plan.VolumePackPlan
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.plan.effectiveDangerActions
 import com.cyanix.pixfold.domain.plan.planCountsOf
+import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.task.TaskProgress
+import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.components.PackProgressDialog
 import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.components.PixFoldEmptyState
@@ -118,6 +131,93 @@ const val TAG_PACK_VOLUME_ALL = "pack-volume-all"
  * 冲突策略 / 源目录策略 / 危险动作开关 + 操作清单( describe() 契约) + 两次确认 + 执行。
  * 预览仍由 [previewOf] 驱动,与计划**同源**(同一份页序快照),不会互相矛盾。
  */
+/**
+ * 前台服务打包入队描述符（供图集工作台与书架批量打包复用 `PackTaskService`）。
+ */
+data class ForegroundPackLauncher(
+    val treeUri: String,
+    val rootDisplayName: String,
+    val workspaceName: String,
+    val ownerTag: String,
+    val enqueue: (PackTaskRequest) -> Boolean,
+)
+
+/** 进程内打包执行时的实时双层进度快照（含页级进度、阶段与卷名）。 */
+data class PackLiveProgress(
+    val progress: TaskProgress,
+    val pageDone: Int? = null,
+    val pageTotal: Int? = null,
+    val pagePhase: PagePhase = PagePhase.Writing,
+    val volumeLabel: String? = null,
+)
+
+/**
+ * 统一的进程内打包执行包装器：预先发射 `0 / total`，并转发卷级、探测页级与写入页级回调。
+ */
+internal suspend fun executePackWithLiveProgress(
+    executor: PackExecutorPort,
+    plans: List<VolumePackPlan>,
+    token: CancellationToken,
+    shouldEmit: () -> Boolean = { true },
+    onLiveProgress: (PackLiveProgress?) -> Unit,
+): PackUiOutcome {
+    fun labelOf(index: Int): String? =
+        plans.getOrNull(index)?.let { it.volume.dirPath.ifEmpty { it.outputDisplay } }
+
+    val lock = Any()
+    var current = PackLiveProgress(
+        progress = TaskProgress(total = plans.size),
+        pageDone = null,
+        pageTotal = plans.firstOrNull()?.pageCount?.takeIf { it > 0 },
+        pagePhase = PagePhase.Checking,
+        volumeLabel = labelOf(0),
+    )
+    if (shouldEmit()) onLiveProgress(current)
+    return withCancellationToken(token) {
+        executor.execute(
+            plans = plans,
+            token = token,
+            onProgress = { p ->
+                val snapshot = synchronized(lock) {
+                    current = PackLiveProgress(
+                        progress = p,
+                        pageDone = null,
+                        pageTotal = plans.getOrNull(p.processed)?.pageCount?.takeIf { it > 0 },
+                        pagePhase = PagePhase.Checking,
+                        volumeLabel = labelOf(p.processed),
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+            onPageChecked = { volIdx, checked, total ->
+                val snapshot = synchronized(lock) {
+                    current = current.copy(
+                        pageDone = checked,
+                        pageTotal = total,
+                        pagePhase = PagePhase.Checking,
+                        volumeLabel = labelOf(volIdx) ?: current.volumeLabel,
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+            onPageWritten = { volIdx, done, total ->
+                val snapshot = synchronized(lock) {
+                    current = current.copy(
+                        pageDone = done,
+                        pageTotal = total,
+                        pagePhase = PagePhase.Writing,
+                        volumeLabel = labelOf(volIdx) ?: current.volumeLabel,
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+        )
+    }
+}
+
 @Composable
 fun PackPreviewPage(
     libraryState: LibraryState,
@@ -167,6 +267,14 @@ fun PackPreviewPage(
      */
     progress: TaskProgress? = null,
     /**
+     * 进度按需读取提供者：传入时仅在弹窗叶节点内读取，避免高频进度刷新重组整页预览。
+     */
+    progressProvider: (() -> TaskProgress?)? = null,
+    /**
+     * 进程内打包实时双层进度提供者（优先于 [progressProvider] / [progress] / [pageDone] / [pageTotal] / [volumeLabel]）。
+     */
+    liveProgressProvider: (() -> PackLiveProgress?)? = null,
+    /**
      * 当前卷已写页数（双层圆环**外环**）。`null` = 还不知道 —— 外环画不确定态。
      *
      * 为什么需要它：一卷 1600 页时，只有卷进度会让内圈从 0 直接跳到 100%，
@@ -206,6 +314,18 @@ fun PackPreviewPage(
      * 这个是「还没按，先告诉你风险」。两者可以同时为 null。
      */
     pagePreflight: PackUiPreflight? = null,
+    /** 是否显示顶部卷切换芯片行；图集工作台单卷嵌入时传 false。 */
+    showVolumeSelector: Boolean = true,
+    /** 是否显示内置 [PackHeader] 卡片；工作台嵌入合并摘要卡时传 false。 */
+    showHeader: Boolean = true,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 是否在右栏底部内联渲染 [PackPreflightPanel] 与 [executionError]；双栏移至左栏时传 false。 */
+    showPreflightAndError: Boolean = true,
+    /** 可选的随列表滚动收起的顶部内容。 */
+    topHeaderContent: (@Composable () -> Unit)? = null,
+    /** 底部确认按钮是否可点（批量打包读取归档页列表期间传 false，防止写出空 CBZ）。 */
+    confirmEnabled: Boolean = true,
 ) {
     LocalRecompositionObserver.current?.let { observe ->
         SideEffect { observe("PackPreviewPage") }
@@ -257,37 +377,63 @@ fun PackPreviewPage(
         // `VolumeChipRow`。2026-10-23 起判据从「常驻 5 个」改为「收起态最多 3 行芯片」
         // (`CHIP_COLLAPSE_LINES`),溢出时给「全部 N 卷」虚线芯片原地展开。
         // 芯片标签保留本页特有语义:未勾选的卷要标出来,否则用户会误以为它也会被打包。
-        VolumeChipRow(
-            volumes = libraryState.volumes,
-            activeId = volume.id,
-            onSelect = { onLibraryChange(selectVolume(libraryState, it)) },
-            selectorTag = TAG_PACK_VOLUME_SELECTOR,
-            chipTag = ::packVolumeChipTag,
-            allEntryTag = TAG_PACK_VOLUME_ALL,
-            chipDescription = { id -> stringResource(R.string.pack_volume_chip_cd, id) },
-            chipLabel = { v -> v.title.ifEmpty { v.id } },
-            chipSuffix = { v ->
-                // 「未勾选」是固定短标记,单独走后缀:它不该被名称的长度上限截掉。
-                if (v.included) "" else stringResource(R.string.pack_volume_suffix_excluded)
-            },
-            waterfallExpanded = waterfallExpanded,
-            onWaterfallExpandedChange = onWaterfallExpandedChange,
-        )
+        if (showVolumeSelector) {
+            VolumeChipRow(
+                volumes = libraryState.volumes,
+                activeId = volume.id,
+                onSelect = { onLibraryChange(selectVolume(libraryState, it)) },
+                selectorTag = TAG_PACK_VOLUME_SELECTOR,
+                chipTag = ::packVolumeChipTag,
+                allEntryTag = TAG_PACK_VOLUME_ALL,
+                chipDescription = { id -> stringResource(R.string.pack_volume_chip_cd, id) },
+                chipLabel = { v -> v.title.ifEmpty { v.id } },
+                chipSuffix = { v ->
+                    // 「未勾选」是固定短标记,单独走后缀:它不该被名称的长度上限截掉。
+                    if (v.included) "" else stringResource(R.string.pack_volume_suffix_excluded)
+                },
+                waterfallExpanded = waterfallExpanded,
+                onWaterfallExpandedChange = onWaterfallExpandedChange,
+            )
+        }
 
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .testTag(TAG_PACK_LIST),
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                .weight(1f),
         ) {
-            item(key = "header") {
-                PackHeader(
-                    volume = volume,
-                    includedCount = includedCount,
-                    totalCount = libraryState.volumes.size,
-                )
+            val fontScale = LocalDensity.current.fontScale
+            val pageGridColumns = when {
+                maxWidth >= 680.dp -> 2
+                maxWidth >= 520.dp && fontScale <= 1.15f -> 2
+                else -> 1
+            }
+            val badgeMinWidth = when {
+                preview.pages.size >= 1000 -> 40.dp
+                preview.pages.size >= 100 -> 34.dp
+                preview.pages.size >= 10 -> 28.dp
+                else -> 24.dp
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(TAG_PACK_LIST),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+            if (topHeaderContent != null) {
+                item(key = "top-header") {
+                    topHeaderContent()
+                }
+            }
+            if (showHeader) {
+                item(key = "header") {
+                    PackHeader(
+                        volume = volume,
+                        includedCount = includedCount,
+                        totalCount = libraryState.volumes.size,
+                    )
+                }
             }
 
             // ---- ComicInfo.xml 预览 ----
@@ -402,60 +548,107 @@ fun PackPreviewPage(
                             )
                         }
                     }
+                    if (pageGridColumns == 1) {
+                        PagePreviewColumnHeader(
+                            badgeMinWidth = badgeMinWidth,
+                            cellHorizontalPadding = 12.dp,
+                            dividerHorizontalPadding = 8.dp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PagePreviewColumnHeader(
+                                badgeMinWidth = badgeMinWidth,
+                                cellHorizontalPadding = 10.dp,
+                                dividerHorizontalPadding = 6.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (preview.pages.size > 1) {
+                                PagePreviewColumnHeader(
+                                    badgeMinWidth = badgeMinWidth,
+                                    cellHorizontalPadding = 10.dp,
+                                    dividerHorizontalPadding = 6.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
 
             val pageCount = preview.pages.size
-            itemsIndexed(
-                items = preview.pages,
-                key = { _, page -> "page-${page.item.id}" },
-                contentType = { _, _ -> "page" },
-            ) { i, page ->
-                PixFoldSegmentedItem(
-                    shapes = ListItemDefaults.segmentedShapes(index = i, count = pageCount.coerceAtLeast(1)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .testTag(packPageRowTag(i)),
-                ) {
+            if (pageGridColumns == 1) {
+                itemsIndexed(
+                    items = preview.pages,
+                    key = { _, page -> "page-${page.item.id}" },
+                    contentType = { _, _ -> "page" },
+                ) { i, page ->
+                    PagePreviewRowCard(
+                        pageIndex = i,
+                        rowIndex = i,
+                        rowCount = pageCount,
+                        originalFileName = page.item.fileName,
+                        newFileName = page.fileName,
+                        isManual = volume.pageOrder.isManual(page.item.id),
+                        badgeMinWidth = badgeMinWidth,
+                        cellHorizontalPadding = 12.dp,
+                        dividerHorizontalPadding = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                    )
+                }
+            } else {
+                val rowCount = (pageCount + 1) / 2
+                items(
+                    count = rowCount,
+                    key = { r -> "page-pair-${preview.pages[r * 2].item.id}" },
+                    contentType = { "page-pair" },
+                ) { r ->
+                    val leftIdx = r * 2
+                    val leftPage = preview.pages[leftIdx]
+                    val rightIdx = leftIdx + 1
+                    val rightPage = preview.pages.getOrNull(rightIdx)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = "${i + 1}",
-                                style = MaterialTheme.typography.labelSmallEmphasized,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                        Text(
-                            text = page.fileName,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        PagePreviewRowCard(
+                            pageIndex = leftIdx,
+                            rowIndex = r,
+                            rowCount = rowCount,
+                            originalFileName = leftPage.item.fileName,
+                            newFileName = leftPage.fileName,
+                            isManual = volume.pageOrder.isManual(leftPage.item.id),
+                            badgeMinWidth = badgeMinWidth,
+                            cellHorizontalPadding = 10.dp,
+                            dividerHorizontalPadding = 6.dp,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = "← ${page.item.fileName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (volume.pageOrder.isManual(page.item.id)) {
-                            // 人工调整过的页:预览必须能看出来(归档原型用蓝字标注同一意图)
-                            PixFoldStatusPill(
-                                text = stringResource(R.string.pack_page_manual),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        if (rightPage != null) {
+                            PagePreviewRowCard(
+                                pageIndex = rightIdx,
+                                rowIndex = r,
+                                rowCount = rowCount,
+                                originalFileName = rightPage.item.fileName,
+                                newFileName = rightPage.fileName,
+                                isManual = volume.pageOrder.isManual(rightPage.item.id),
+                                badgeMinWidth = badgeMinWidth,
+                                cellHorizontalPadding = 10.dp,
+                                dividerHorizontalPadding = 6.dp,
+                                modifier = Modifier.weight(1f),
                             )
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -576,16 +769,17 @@ fun PackPreviewPage(
                 }
             }
         }
+        }
 
         // 计划页预检（D4b）:**按下执行之前**就该看到的结论。
         // 放在 executionError 之前 —— 预检是「还不知道会怎样」，故障是「已经怎样了」。
-        if (pagePreflight != null) {
+        if (showPreflightAndError && pagePreflight != null) {
             PackPreflightPanel(pagePreflight)
         }
 
         // 执行故障横条:必须是**错误色**而不是普通的提示色 —— 它是「这次什么都没写成」,
         // 不是「有个小提醒」。放在底栏正上方,因为用户的视线在按钮附近。
-        if (executionError != null) {
+        if (showPreflightAndError && executionError != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -608,9 +802,9 @@ fun PackPreviewPage(
         }
 
         // 底栏:左 = 返回上一步,右 = 确认打包(用户 2026-09-25 指定)。
-        if (showPlanSection && executing) {
+        if (showActionBar && showPlanSection && executing) {
             Spacer(Modifier.height(72.dp))
-        } else if (showPlanSection) {
+        } else if (showActionBar && showPlanSection) {
             val back = onBack
             val backCd = stringResource(R.string.b_step_back_cd)
             val confirmCd = stringResource(R.string.pack_confirm_cd)
@@ -638,6 +832,7 @@ fun PackPreviewPage(
                 trailing = {
                     Button(
                         onClick = onStartConfirm,
+                        enabled = confirmEnabled,
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .testTag(TAG_PLAN_CONFIRM)
@@ -651,8 +846,10 @@ fun PackPreviewPage(
     // 打包进度弹窗（D2b / 2026-10-20 用户裁决「弹窗双层圆圈 + 背景高斯模糊」）。
     // 与确认框同层：独立窗口，放进滚动容器会被裁切。
     if (showPlanSection && executing && showProgressDialog) {
-        PackProgressDialog(
-            progress = progress ?: TaskProgress(total = 0),
+        PackProgressDialogHost(
+            progress = progress,
+            progressProvider = progressProvider,
+            liveProgressProvider = liveProgressProvider,
             pageDone = pageDone,
             pageTotal = pageTotal,
             onCancel = onCancelExecution,
@@ -675,6 +872,30 @@ fun PackPreviewPage(
     }
 }
 
+@Composable
+private fun PackProgressDialogHost(
+    progress: TaskProgress?,
+    progressProvider: (() -> TaskProgress?)?,
+    liveProgressProvider: (() -> PackLiveProgress?)?,
+    pageDone: Int?,
+    pageTotal: Int?,
+    onCancel: () -> Unit,
+    cancelling: Boolean,
+    volumeLabel: String?,
+) {
+    val live = liveProgressProvider?.invoke()
+    val currentProgress = live?.progress ?: progressProvider?.invoke() ?: progress ?: TaskProgress(total = 0)
+    PackProgressDialog(
+        progress = currentProgress,
+        pageDone = live?.pageDone ?: pageDone,
+        pageTotal = live?.pageTotal ?: pageTotal,
+        onCancel = onCancel,
+        cancelling = cancelling,
+        volumeLabel = live?.volumeLabel ?: volumeLabel,
+        pagePhase = live?.pagePhase ?: PagePhase.Writing,
+    )
+}
+
 /** 「清理空目录」开关(默认关闭;勾选后仍需在确认对话框中再次确认)。 */
 const val TAG_CLEAN_EMPTY_TOGGLE = "pack-clean-empty-toggle"
 
@@ -683,7 +904,10 @@ const val TAG_DELETE_WARNING = "pack-delete-warning"
 
 @Composable
 private fun PackHeader(volume: ComicVolume, includedCount: Int, totalCount: Int) {
-    val outputText = stringResource(R.string.pack_output, "${volume.outputDir}/${volume.cbzFileName}") +
+    val outputText = stringResource(
+        R.string.pack_output,
+        "${volume.outputDir}/${normalizeCbzFileName(volume.cbzFileName)}",
+    ) +
         if (volume.outputExists) stringResource(R.string.pack_output_exists) else ""
     val languageText = stringResource(R.string.pack_language_iso, langLabel(volume))
     val includedText = pluralStringResource(R.plurals.pack_included_count, includedCount, includedCount, totalCount) +
@@ -871,13 +1095,16 @@ const val TAG_PACK_PREFLIGHT_WARNING = "pack-preflight-warning"
  * 这个是「还没按，先告诉你」。
  */
 @Composable
-private fun PackPreflightPanel(preflight: PackUiPreflight) {
+internal fun PackPreflightPanel(
+    preflight: PackUiPreflight,
+    horizontalPadding: Dp = 12.dp,
+) {
     val rows = preflightRows(preflight)
     if (rows.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = horizontalPadding, vertical = 6.dp)
             .testTag(TAG_PACK_PREFLIGHT),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {
@@ -988,5 +1215,151 @@ private fun preflightRows(preflight: PackUiPreflight): List<PreflightRow> = when
             )
         }
         rows
+    }
+}
+
+@Composable
+private fun PagePreviewColumnHeader(
+    badgeMinWidth: Dp,
+    cellHorizontalPadding: Dp,
+    dividerHorizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = cellHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = badgeMinWidth)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "#",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.pack_page_col_original),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.62f),
+            )
+            Spacer(Modifier.width(dividerHorizontalPadding * 2 + 1.dp))
+            Text(
+                text = stringResource(R.string.pack_page_col_new),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.38f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PagePreviewRowCard(
+    pageIndex: Int,
+    rowIndex: Int,
+    rowCount: Int,
+    originalFileName: String,
+    newFileName: String,
+    isManual: Boolean,
+    badgeMinWidth: Dp,
+    cellHorizontalPadding: Dp,
+    dividerHorizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = ListItemDefaults.segmentedShapes(index = rowIndex, count = rowCount.coerceAtLeast(1)).shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = pixFoldSurfaceBorder(),
+        modifier = modifier.testTag(packPageRowTag(pageIndex)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = cellHorizontalPadding, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = badgeMinWidth),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "${pageIndex + 1}",
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = originalFileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .alignByBaseline(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = dividerHorizontalPadding)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            .align(Alignment.CenterVertically),
+                    )
+                    Text(
+                        text = newFileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .alignByBaseline(),
+                    )
+                }
+            }
+            if (isManual) {
+                PixFoldStatusPill(
+                    text = stringResource(R.string.pack_page_manual),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(start = badgeMinWidth + 8.dp),
+                )
+            }
+        }
     }
 }

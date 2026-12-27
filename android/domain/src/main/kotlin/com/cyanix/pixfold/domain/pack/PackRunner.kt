@@ -36,6 +36,14 @@ fun interface CbzOutputSink {
     fun openFor(plan: VolumePackPlan): OutputStream?
 
     /**
+     * 写入成功且输出流已关闭后的提交钩子。
+     *
+     * 默认返回 `true`（直写目标流无需额外搬运）；原地覆盖读源归档等暂存写实现
+     * 在此将暂存文件落回目标位置，返回 `false` 时调用方会触发 [discardFor] 并记失败。
+     */
+    fun commitFor(plan: VolumePackPlan): Boolean = true
+
+    /**
      * 丢弃这一卷的半成品。
      *
      * 只在「流已打开、但写入过程中失败了」时被调用。实现必须幂等且不抛异常。
@@ -186,6 +194,11 @@ private fun writeOne(
 ): PackRunOutcome {
     val cbzPlan = buildCbzWritePlan(plan.volume)
 
+    // ⓪ 拒绝零页卷：未加载归档页或空目录绝不能打开输出流写出只有 ComicInfo.xml 的空 CBZ（#r10-5）。
+    if (cbzPlan.pages.isEmpty()) {
+        return PackRunOutcome.Failed("该卷没有可打包的图片页")
+    }
+
     // ① 先探测:缺页就到此为止,输出文件根本不会被创建。
     //
     // 探测**只问能不能打开**,不读内容 —— 旧实现调 `bytesOf` 会把整页读进内存,
@@ -213,7 +226,12 @@ private fun writeOne(
         // 上面已经逐页探测过（并报了 onPageChecked）⇒ 跳过 writeCbz 里重复的那一遍。
         val result = out.use { writeCbz(cbzPlan, bytes, it, timeMillis, onPageWritten, onPageChecked, prechecked = true) }
         if (result.ok) {
-            PackRunOutcome.Written(pageCount = cbzPlan.pageCount)
+            if (sink.commitFor(plan)) {
+                PackRunOutcome.Written(pageCount = cbzPlan.pageCount)
+            } else {
+                sink.discardFor(plan)
+                PackRunOutcome.Failed("无法提交打包输出文件")
+            }
         } else {
             // 理论不可达(①已探测过),但 bytesOf 允许有副作用地变化,故保留这条防线:
             // 万一真的走到这里,流已经关了、文件已经创建 ⇒ 必须丢弃。

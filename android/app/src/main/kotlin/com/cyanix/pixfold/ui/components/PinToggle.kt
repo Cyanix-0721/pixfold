@@ -3,6 +3,8 @@ package com.cyanix.pixfold.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +54,10 @@ fun PinToggle(
     modifier: Modifier = Modifier,
     size: Dp = 32.dp,
     tag: String = TAG_PIN_TOGGLE,
+    visualSize: Dp = size,
+    shape: Shape = MaterialTheme.shapes.small,
+    visualAlignment: Alignment = Alignment.Center,
+    visualPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val container by animateColorAsState(
         targetValue = if (isPinned) {
@@ -78,28 +85,53 @@ fun PinToggle(
         stringResource(R.string.pin_toggle_unpinned, itemName)
     }
 
-    val shape = MaterialTheme.shapes.small
-    Surface(
-        modifier = modifier
-            .size(size)
-            .testTag(tag)
-            .clip(shape)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = pinCd },
-        shape = shape,
-        color = container,
-        border = if (!isPinned) pixFoldSurfaceBorder() else null,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(
-                    // 未固定 = outlined,已固定 = filled:两态形状确有区别,不只靠颜色
-                    if (isPinned) R.drawable.ic_push_pin_filled else R.drawable.ic_push_pin_outlined,
-                ),
-                contentDescription = null, // 由外层 semantics 统一提供,避免读屏重复
-                tint = contentColor,
-                modifier = Modifier.size(size * 0.62f),
-            )
+    val iconRes = if (isPinned) R.drawable.ic_push_pin_filled else R.drawable.ic_push_pin_outlined
+    if (visualSize < size) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .testTag(tag)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = pinCd }
+                .padding(visualPadding),
+            contentAlignment = visualAlignment,
+        ) {
+            Surface(
+                modifier = Modifier.size(visualSize),
+                shape = shape,
+                color = container,
+                border = if (!isPinned) pixFoldSurfaceBorder() else null,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(visualSize * 0.58f),
+                    )
+                }
+            }
+        }
+    } else {
+        Surface(
+            modifier = modifier
+                .size(size)
+                .testTag(tag)
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = pinCd },
+            shape = shape,
+            color = container,
+            border = if (!isPinned) pixFoldSurfaceBorder() else null,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null, // 由外层 semantics 统一提供,避免读屏重复
+                    tint = contentColor,
+                    modifier = Modifier.size(size * 0.62f),
+                )
+            }
         }
     }
 }

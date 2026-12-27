@@ -30,6 +30,15 @@ class PackedCbzCollectTest {
         relPath = path,
     )
 
+    private fun zip(path: String, mime: String = "application/zip") = SourceDoc(
+        documentUri = "content://tree/doc/$path",
+        displayName = path.substringAfterLast('/'),
+        mimeType = mime,
+        sizeBytes = 2000L,
+        lastModifiedEpochMillis = 7L,
+        relPath = path,
+    )
+
     @Test
     fun `a folder of cbz files yields one packed collection per cbz`() {
         val cols = collectionsFrom(
@@ -73,5 +82,40 @@ class PackedCbzCollectTest {
         assertEquals(1, cols.size)
         assertEquals("", cols.single().seriesName)
         assertEquals("", cols.single().seriesKey)
+        assertTrue(cols.single().isArchive)
+        assertFalse(cols.single().isZipArchive)
+        assertEquals(cols.single().packedCbz, cols.single().archiveItem)
+    }
+
+    @Test
+    fun `zip files are collected as archive collections alongside images and cbz in natural order`() {
+        val cols = collectionsFrom(
+            "test",
+            listOf(
+                img("book/001.jpg"),
+                cbz("s/v10.cbz"),
+                zip("s/v2.ZIP", mime = "application/octet-stream"),
+                zip("solo.zip"),
+            ),
+        )
+        assertEquals(listOf("book", "s/v2.ZIP", "s/v10.cbz", "solo.zip"), cols.map { it.id })
+
+        val v2 = cols[1]
+        assertTrue(v2.isZipArchive)
+        assertTrue(v2.isArchive)
+        assertFalse(v2.isPackedCbz)
+        assertNull(v2.packedCbz)
+        assertNotNull(v2.sourceZip)
+        assertEquals(v2.sourceZip, v2.archiveItem)
+        assertEquals("v2", v2.name)
+        assertEquals("s", v2.seriesKey)
+        assertEquals("s", v2.seriesName)
+        assertTrue(v2.images.isEmpty())
+
+        val soloZip = cols[3]
+        assertTrue(soloZip.isZipArchive)
+        assertEquals("", soloZip.seriesKey)
+        assertEquals("", soloZip.seriesName)
+        assertEquals("solo", soloZip.name)
     }
 }

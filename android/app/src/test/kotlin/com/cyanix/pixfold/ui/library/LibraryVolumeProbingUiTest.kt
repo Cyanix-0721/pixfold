@@ -58,6 +58,7 @@ class LibraryVolumeProbingUiTest {
             rule.setContent {
                 PixFoldApp(
                     workspaceSource = ReadyWorkspaceSource(),
+                    useLegacyHome = true, // 过渡期：从旧双卡片首页进入工作流 A/B
                     outputExistsProbe = OutputExistsProbe {
                         existsCalls.incrementAndGet()
                         true
@@ -115,6 +116,7 @@ class LibraryVolumeProbingUiTest {
             rule.setContent {
                 PixFoldApp(
                     workspaceSource = ReadyWorkspaceSource(),
+                    useLegacyHome = true, // 过渡期：从旧双卡片首页进入工作流 A/B
                     outputExistsProbe = OutputExistsProbe {
                         existsCalls.incrementAndGet()
                         probeThreads += Thread.currentThread().name

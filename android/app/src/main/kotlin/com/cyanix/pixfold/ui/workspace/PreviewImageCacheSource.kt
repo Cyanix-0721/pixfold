@@ -1,6 +1,11 @@
 package com.cyanix.pixfold.ui.workspace
 
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 预览大图专用的小容量有界 LRU 缓存装饰器（P1 #8）。
@@ -19,6 +24,8 @@ class PreviewImageCacheSource(
 ) : ThumbnailSource {
 
     private val cache = ThumbnailCache(maxBytes = maxBytes, maxEntries = maxEntries)
+    private val inFlight = HashMap<String, CompletableDeferred<ImageBitmap?>>()
+    private val cacheGeneration = AtomicLong(0L)
 
     /** 当前缓存条目数（测试与调试用）。 */
     val cachedCount: Int get() = cache.size
@@ -31,13 +38,62 @@ class PreviewImageCacheSource(
         val h = heightPx.coerceAtLeast(1)
         val key = cacheKey(uri, w, h)
         cache.get(key)?.let { return it }
-        return delegate.thumbnail(uri, w, h)?.also { bitmap ->
-            cache.put(key, bitmap)
+
+        // 合并同键在途大图解码，避免翻页/预取并发解码同一张 4K 位图导致峰值内存翻倍 OOM。
+        val request: CompletableDeferred<ImageBitmap?>
+        val owner: Boolean
+        val requestGeneration: Long
+        synchronized(inFlight) {
+            val existing = inFlight[key]
+            if (existing != null) {
+                request = existing
+                owner = false
+                requestGeneration = cacheGeneration.get()
+            } else {
+                request = CompletableDeferred()
+                inFlight[key] = request
+                owner = true
+                requestGeneration = cacheGeneration.get()
+            }
+        }
+
+        if (!owner) {
+            return try {
+                request.await()
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
+                null
+            }
+        }
+
+        return try {
+            val loaded = cache.get(key) ?: delegate.thumbnail(uri, w, h)?.also { bitmap ->
+                if (cacheGeneration.get() == requestGeneration) {
+                    cache.put(key, bitmap)
+                }
+            }
+            request.complete(loaded)
+            loaded
+        } catch (e: Throwable) {
+            request.completeExceptionally(e)
+            throw e
+        } finally {
+            synchronized(inFlight) {
+                if (inFlight[key] === request) {
+                    inFlight.remove(key)
+                }
+            }
         }
     }
 
     /** 清空缓存（切换工作区或关闭会话时调用）。 */
-    fun clearCache() = cache.clear()
+    fun clearCache() {
+        synchronized(inFlight) {
+            cacheGeneration.incrementAndGet()
+            inFlight.clear()
+            cache.clear()
+        }
+    }
 
     private fun cacheKey(uri: String, widthPx: Int, heightPx: Int): String =
         "$uri@${widthPx}x$heightPx"

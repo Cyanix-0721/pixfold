@@ -64,8 +64,8 @@ fun comicVolumesFrom(
     rootDisplayName: String,
     outputExists: OutputExistsProbe,
 ): List<ComicVolume> = collections.map { collection ->
-    if (collection.packedCbz != null) {
-        return@map packedCbzVolumeOf(collection, rootDisplayName, outputExists)
+    if (collection.isArchive) {
+        return@map archiveVolumeOf(collection, rootDisplayName, outputExists)
     }
     // 全部展示形态从集合的派生属性取 —— 清洗规则的**唯一**实现是
     // `com.cyanix.pixfold.domain.naming.NameCleaning`,这里不重算一遍。
@@ -125,23 +125,23 @@ fun comicVolumesFrom(
         seriesDir = collection.seriesName,
     )
     // outputExists 需要拿到「输出名」才知道问谁，故在两段之后补。
-    volume.copy(outputExists = outputExists.exists(volume))
+    applyOutputProbe(volume, outputExists)
 }
 
 
 /**
- * 已打包 CBZ 卷（[ImageCollection.packedCbz] 非空）→ [ComicVolume]。
+ * 归档卷（[ImageCollection.packedCbz] 或 [ImageCollection.sourceZip] 非空）→ [ComicVolume]。
  *
- * 与散图卷的差别只有两处：`pages` 为空（没有可排序的散图）、`cbzFileName` 就是那个
- * .cbz 的文件名（不是由 title 推的默认名）。其它建议值（title / series / writer /
- * volume）与散图卷走**同一套**目录名推导 —— 名字就是 .cbz 文件名（去掉后缀）。
+ * 与散图卷的差别：`cbzFileName` 在 `.cbz` 场景沿用真实文件名（不能由 title 推），
+ * 在 `.zip` 场景保留推导出的 `.cbz` 输出名；归档未探测出图片前 `included = false`，
+ * 避免误入打包队列（「更新元数据」不看 `included`，照常可用）。
  */
-private fun packedCbzVolumeOf(
+private fun archiveVolumeOf(
     collection: ImageCollection,
     rootDisplayName: String,
     outputExists: OutputExistsProbe,
 ): ComicVolume {
-    val cbz = collection.packedCbz!!
+    val archive = collection.archiveItem!!
     val own: DerivedNames = collection.derived
     val seriesOf: DerivedNames = collection.seriesDerived
     val hasSeries = collection.seriesName.isNotEmpty()
@@ -158,7 +158,7 @@ private fun packedCbzVolumeOf(
     val volume = comicVolumeOf(
         id = collection.id,
         dirPath = collection.id,
-        pages = emptyList(),
+        pages = collection.images,
         titleSug = titleSug,
         seriesSug = seriesSug,
         writerSug = writerSource.writerCleaned.takeIf { it.isNotEmpty() }?.let {
@@ -174,11 +174,13 @@ private fun packedCbzVolumeOf(
         cbzBaseSug = cbzBaseSug,
         seriesDir = collection.seriesName,
     )
-    // 已有文件就叫这个名字 —— 不能由 title 推（推出来的是「Title 第N卷.cbz」）。
-    // `included = false`：不参与「打包」（它已经打了；pages 为空，拿去打包会产出空包）；
-    // 「更新元数据」不看 included，照常可用。
-    val withName = volume.copy(cbzFileName = cbz.fileName, included = false)
-    return withName.copy(outputExists = outputExists.exists(withName))
+    val targetCbzName = if (collection.isPackedCbz) archive.fileName else volume.cbzFileName
+    val withName = volume.copy(
+        cbzFileName = targetCbzName,
+        sourceCbzFileName = if (collection.isPackedCbz) archive.fileName else null,
+        included = collection.images.isNotEmpty(),
+    )
+    return applyOutputProbe(withName, outputExists)
 }
 /**
  * 输出目录 = 卷目录的**父目录**(相对工作区根时用根显示名兜底)。
@@ -330,11 +332,24 @@ fun interface OutputExistsProbe {
     fun exists(volume: ComicVolume): Boolean
 }
 
-/** 用 [OutputExistsProbe] 批量标注 `outputExists`。 */
+/**
+ * 可选扩展端口：返回输出目录下的全部文件名集合（供冲突自动递增与编辑文件名即时刷新复用）。
+ */
+interface OutputDirectoryFilesProbe {
+    fun existingFileNames(volume: ComicVolume): Set<String>?
+}
+
+private fun applyOutputProbe(volume: ComicVolume, probe: OutputExistsProbe): ComicVolume {
+    val names = (probe as? OutputDirectoryFilesProbe)?.existingFileNames(volume)
+    val exists = names?.any { it.equals(volume.cbzFileName, ignoreCase = true) } ?: probe.exists(volume)
+    return volume.copy(outputExists = exists, existingOutputNames = names)
+}
+
+/** 用 [OutputExistsProbe] 批量标注 `outputExists`（若实现 [OutputDirectoryFilesProbe] 一并写入目录文件名快照）。 */
 fun markOutputExists(
     volumes: List<ComicVolume>,
     probe: OutputExistsProbe,
-): List<ComicVolume> = volumes.map { it.copy(outputExists = probe.exists(it)) }
+): List<ComicVolume> = volumes.map { applyOutputProbe(it, probe) }
 
 /**
  * 真实扫描文档里一页都取不到的集合**不该进打包链** —— 空卷打出来的 CBZ 只有

@@ -67,6 +67,7 @@ fun PageActionBar(
     leading: (@Composable RowScope.() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
+    leadingFillWidth: Boolean = false,
 ) {
     Surface(
         modifier = modifier
@@ -87,9 +88,22 @@ fun PageActionBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (leading != null) leading()
-                    // 单侧按钮时保证它仍贴自己那一侧(见上方 KDoc)
-                    Spacer(Modifier.weight(1f))
+                    if (leading != null) {
+                        if (leadingFillWidth) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                leading()
+                            }
+                        } else {
+                            leading()
+                        }
+                    }
+                    if (!leadingFillWidth || leading == null) {
+                        // 单侧按钮时保证它仍贴自己那一侧(见上方 KDoc)
+                        Spacer(Modifier.weight(1f))
+                    }
                     if (trailing != null) trailing()
                 }
                 if (extraContent != null) extraContent()

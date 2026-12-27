@@ -76,6 +76,13 @@ enum class AppLanguage {
 }
 
 /**
+ * 磁盘临时缓存大小上限预设档位（MB，`null` 表示不限制）。
+ */
+object DiskCacheLimitPresets {
+    val optionsMb: List<Int?> = listOf(null, 256, 512, 1024, 2048, 5120)
+}
+
+/**
  * 应用设置(纯数据,可持久化)。
  *
  * **本类不含任何面向用户的文案** —— 枚举取值 → 显示文案的映射在 `app` 层
@@ -134,6 +141,16 @@ data class PixFoldSettings(
      * 与 [portraitDefaultColumns] 同理，纯领域层不写死具体机型档位，`null` 忠实表示「未固定」。
      */
     val preferredRefreshRateHz: Int? = null,
+    /**
+     * 打开软件时是否自动清理残留磁盘临时缓存（`shared_imports/` 与非运行期残留 `repack_stage/`）。
+     *
+     * 默认 `true`：重启进程后旧分享副本已无恢复入口，默认清理可避免长期白占空间。
+     */
+    val cleanCacheOnLaunch: Boolean = true,
+    /**
+     * 磁盘临时缓存大小上限（MB）。`null` = 不限制（默认）。
+     */
+    val diskCacheLimitMb: Int? = null,
 ) {
     /**
      * 是否使用系统动态取色(Monet)。

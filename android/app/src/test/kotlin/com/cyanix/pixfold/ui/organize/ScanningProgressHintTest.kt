@@ -1,7 +1,7 @@
 package com.cyanix.pixfold.ui.organize
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import com.cyanix.pixfold.domain.mock.MockData

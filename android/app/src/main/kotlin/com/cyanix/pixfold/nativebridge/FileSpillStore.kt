@@ -149,7 +149,7 @@ private class FileSpillSlot(
  */
 fun utcOffsetSecondsAt(millis: Long): Int {
     val offsetMillis = java.util.TimeZone.getDefault().getOffset(millis)
-    return (offsetMillis / 1000).toInt()
+    return offsetMillis / 1000
 }
 
 /** 统计用：Rust 路径被真正走了多少次（诊断/日志用，不参与业务判断）。 */

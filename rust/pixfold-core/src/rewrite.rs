@@ -349,6 +349,30 @@ impl<R: Read> BufReader<R> {
         Ok(self.buf[..n].to_vec())
     }
 
+    /// 偷看接下来的 4 字节（不推进读取位置与 `offset`；到达 EOF 不足 4 字节返回 `None`）。
+    fn peek_u32(&mut self) -> Result<Option<u32>> {
+        let available = self.buf.len() - self.pos;
+        if available < 4 {
+            if self.pos > 0 {
+                self.buf.drain(..self.pos);
+                self.pos = 0;
+            }
+            while self.buf.len() < 4 {
+                let mut chunk = [0u8; 4];
+                let want = 4 - self.buf.len();
+                let n = self.inner.read(&mut chunk[..want])?;
+                if n == 0 {
+                    break;
+                }
+                self.buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+        if self.buf.len() - self.pos < 4 {
+            return Ok(None);
+        }
+        Ok(Some(u32_at(&self.buf, self.pos)))
+    }
+
     fn read_exact_or_eof(&mut self, buf: &mut [u8]) -> Result<bool> {
         let mut filled = 0usize;
         while filled < buf.len() {
@@ -1075,28 +1099,84 @@ fn parse_central_entry_fields(rest: &[u8], extra: &[u8]) -> Result<CentralEntryF
     let mut local_offset = u64::from(local_offset32);
     let mut disk_start = u32::from(disk_start16);
 
-    if uncompressed_size32 == u32::MAX
-        || compressed_size32 == u32::MAX
-        || local_offset32 == u32::MAX
-        || disk_start16 == u16::MAX
-    {
+    let need_u = uncompressed_size32 == u32::MAX;
+    let need_c = compressed_size32 == u32::MAX;
+    let need_o = local_offset32 == u32::MAX;
+    let need_d = disk_start16 == u16::MAX;
+
+    if need_u || need_c || need_o || need_d {
         let data = find_extra_field(extra, ZIP64_EXTRA_ID).ok_or_else(|| {
             CoreError::Io(
                 "中央目录项使用了 Zip64 字段，但 extra 缺少有效的 0x0001 字段".to_string(),
             )
         })?;
-        let mut pos = 0usize;
-        if uncompressed_size32 == u32::MAX {
-            uncompressed_size = take_u64_le(data, &mut pos, "未压缩大小")?;
+        let strict_len = (if need_u { 8 } else { 0 })
+            + (if need_c { 8 } else { 0 })
+            + (if need_o { 8 } else { 0 })
+            + (if need_d { 4 } else { 0 });
+
+        let mut handled_legacy = false;
+        if data.len() > strict_len {
+            if (!need_u || !need_c) && need_o && (data.len() == 24 || data.len() == 28) {
+                let cand_u = u64_at(data, 0);
+                let cand_c = u64_at(data, 8);
+                let cand_o = u64_at(data, 16);
+                if (!need_u && cand_u != u64::from(uncompressed_size32))
+                    || (!need_c && cand_c != u64::from(compressed_size32))
+                {
+                    return Err(CoreError::Io(
+                        "中央目录项 Zip64 extra 与 32 位大小字段不一致".to_string(),
+                    ));
+                }
+                let cand_d = if need_d {
+                    if data.len() != 28 {
+                        return Err(CoreError::Io(
+                            "中央目录项 Zip64 extra 缺少分卷号".to_string(),
+                        ));
+                    }
+                    u32_at(data, 24)
+                } else if data.len() == 28 {
+                    let d = u32_at(data, 24);
+                    if d != u32::from(disk_start16) {
+                        return Err(CoreError::Io(
+                            "中央目录项 Zip64 extra 与 16 位分卷号不一致".to_string(),
+                        ));
+                    }
+                    d
+                } else {
+                    u32::from(disk_start16)
+                };
+                uncompressed_size = cand_u;
+                compressed_size = cand_c;
+                local_offset = cand_o;
+                disk_start = cand_d;
+                handled_legacy = true;
+            } else if !need_u && need_c && !need_o && !need_d && data.len() == 16 {
+                let cand_u = u64_at(data, 0);
+                if cand_u != u64::from(uncompressed_size32) {
+                    return Err(CoreError::Io(
+                        "中央目录项 Zip64 extra 与 32 位未压缩大小不一致".to_string(),
+                    ));
+                }
+                compressed_size = u64_at(data, 8);
+                handled_legacy = true;
+            }
         }
-        if compressed_size32 == u32::MAX {
-            compressed_size = take_u64_le(data, &mut pos, "压缩大小")?;
-        }
-        if local_offset32 == u32::MAX {
-            local_offset = take_u64_le(data, &mut pos, "本地头偏移")?;
-        }
-        if disk_start16 == u16::MAX {
-            disk_start = take_u32_le(data, &mut pos, "分卷号")?;
+
+        if !handled_legacy {
+            let mut pos = 0usize;
+            if need_u {
+                uncompressed_size = take_u64_le(data, &mut pos, "未压缩大小")?;
+            }
+            if need_c {
+                compressed_size = take_u64_le(data, &mut pos, "压缩大小")?;
+            }
+            if need_o {
+                local_offset = take_u64_le(data, &mut pos, "本地头偏移")?;
+            }
+            if need_d {
+                disk_start = take_u32_le(data, &mut pos, "分卷号")?;
+            }
         }
     }
 
@@ -1441,7 +1521,12 @@ fn read_data_descriptor<R: Read>(
             expected_compressed_size,
         )
     {
-        return Ok(narrow);
+        // 当未压缩大小为 0 时，64 位 Zip64 描述符中 csize64 的高 32 位也是 0，
+        // 会与 32 位窄描述符的 (csize32, usize32=0) 发生值碰撞；此时紧随合法窄描述符的
+        // 应是下一个 ZIP 记录签名（PK..），绝不会是 0x00000000（64 位 usize64 的低 4 字节）。
+        if expected_uncompressed_size != 0 || source.peek_u32()? != Some(0) {
+            return Ok(narrow);
+        }
     }
 
     let uncompressed_low = source.read_u32()?;
@@ -1682,5 +1767,30 @@ mod tests {
         let header = source.next_local_header(&[]).unwrap().unwrap();
         assert_eq!(header.compressed_size, 0x1_0000_0005);
         assert_eq!(header.uncompressed_size, 77);
+    }
+
+    #[test]
+    fn disambiguates_zero_byte_deflated_zip64_and_narrow_descriptors_without_consuming_next_sig() {
+        // 0 字节 DEFLATED 条目（compressed_size=2, uncompressed_size=0, crc=0）：
+        // 64 位描述符的前两个 u32 为 (2, 0)，与 32 位窄描述符完全一致；必须靠后续字节区分，
+        // 且两种情形下紧随其后的下一记录签名（PK\x03\x04 / PK\x01\x02）都不得被误吞。
+        for signed in [false, true] {
+            for zip64 in [false, true] {
+                for next_sig in [SIG_LOCAL, SIG_CENTRAL] {
+                    let mut bytes = descriptor_bytes(signed, zip64, 0, 2, 0);
+                    bytes.extend_from_slice(&next_sig.to_le_bytes());
+                    let mut source = BufReader::new(Cursor::new(bytes));
+                    let descriptor = read_data_descriptor(&mut source, 0, 0, 2).unwrap();
+                    assert_eq!(descriptor.crc, 0);
+                    assert_eq!(descriptor.compressed_size, 2);
+                    assert_eq!(descriptor.uncompressed_size, 0);
+                    assert_eq!(
+                        source.read_u32().unwrap(),
+                        next_sig,
+                        "signed={signed} zip64={zip64} 后续签名必须完整保留"
+                    );
+                }
+            }
+        }
     }
 }

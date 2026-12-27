@@ -489,4 +489,21 @@ class RenameExecutionTest {
         assertEquals(0, touched, "令牌已取消时不得再调用平台撤销端口")
         assertFalse(result.applied)
     }
+
+    @Test
+    fun `failed rename entries preserve intendedTarget for retry numbering`() {
+        val failingActions = RenameActions { _, _ -> null }
+        val report = executeRenamePlanReal(
+            listOf(
+                op("io-fail", "b.jpg", "r8_s6_retry_test_002.jpg"),
+                op("no-uri", "c.jpg", "r8_s6_retry_test_003.jpg", uri = null),
+                op("blank", "d.jpg", "  "),
+            ),
+            failingActions,
+        )
+
+        assertEquals("r8_s6_retry_test_002.jpg", report.entries[0].intendedTarget)
+        assertEquals("r8_s6_retry_test_003.jpg", report.entries[1].intendedTarget)
+        assertEquals(null, report.entries[2].intendedTarget)
+    }
 }

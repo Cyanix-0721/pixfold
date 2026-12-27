@@ -6,13 +6,17 @@ import androidx.core.net.toUri
 import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.storage.SpaceThreshold
+import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.ui.library.PackUiPreflight
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -63,9 +67,7 @@ class SafPackExecutorPreflightTest {
 
     @Test
     fun `plenty of space yields a ready result without blockers`() = runBlocking {
-        val outcome = executor(available = 100L * 1024 * 1024 * 1024).preflight(plans)
-        assertTrue(outcome is PackUiPreflight.Ready, "空间充足时必须是 Ready")
-        val ready = outcome as PackUiPreflight.Ready
+        val ready = assertIs<PackUiPreflight.Ready>(executor(available = 100L * 1024 * 1024 * 1024).preflight(plans))
         assertEquals(100L * 1024 * 1024 * 1024, ready.availableBytes)
         assertTrue(ready.result.blockers.isEmpty(), "空间充足不该有阻断项：${ready.result.blockers}")
     }
@@ -74,9 +76,8 @@ class SafPackExecutorPreflightTest {
     fun `unknown space is reported as unknown rather than as plenty`() = runBlocking {
         // 承重：`null` 是「问不到」不是「不足」。但界面**不能**把它说成充足 ——
         // 所以 `availableBytes` 必须原样保留 null 传到 UI 层。
-        val outcome = executor(available = null).preflight(plans)
-        assertTrue(outcome is PackUiPreflight.Ready)
-        assertNull((outcome as PackUiPreflight.Ready).availableBytes, "问不到就要如实说问不到")
+        val ready = assertIs<PackUiPreflight.Ready>(executor(available = null).preflight(plans))
+        assertNull(ready.availableBytes, "问不到就要如实说问不到")
     }
 
     @Test
@@ -87,11 +88,8 @@ class SafPackExecutorPreflightTest {
             rootDisplayName = MockDataB.library.rootPath,
             spaceSource = { throw IllegalStateException("StatFs 炸了") },
         )
-        val outcome = subject.preflight(plans)
-        assertTrue(outcome is PackUiPreflight.Unavailable, "查询失败必须降级成 Unavailable")
-        // 注意 `assertNotNull` 返回非空值，直接放在 runBlocking 末尾会让本函数
-        // 变成 `String` 返回值，JUnit 报 "should be void"。
-        assertTrue((outcome as PackUiPreflight.Unavailable).message.isNotEmpty())
+        val unavailable = assertIs<PackUiPreflight.Unavailable>(subject.preflight(plans))
+        assertTrue(unavailable.message.isNotEmpty())
     }
 
     @Test
@@ -129,5 +127,32 @@ class SafPackExecutorPreflightTest {
         val outcome = executor(available = 100L * 1024 * 1024 * 1024).preflight(plans)
         val ready = outcome as PackUiPreflight.Ready
         assertTrue(ready.result.volumes.all { it.entryCount > 0 }, "预检只做计算，不产生写入结果")
+    }
+
+    @Test
+    fun `preflight rethrows CancellationException instead of turning it into Unavailable`() = runBlocking {
+        val subject = SafPackExecutor(
+            context = context,
+            treeUri = treeUri,
+            rootDisplayName = MockDataB.library.rootPath,
+            spaceSource = { throw CancellationException("cancelled during preflight") },
+        )
+        assertFailsWith<CancellationException> {
+            subject.preflight(plans)
+        }
+        Unit
+    }
+
+    @Test
+    fun `execute rethrows CancellationException instead of swallowing it into Error`() = runBlocking {
+        val subject = executor(available = 100L * 1024 * 1024 * 1024)
+        assertFailsWith<CancellationException> {
+            subject.execute(
+                plans = plans,
+                token = CancellationToken(),
+                onProgress = { throw CancellationException("cancelled during execute") },
+            )
+        }
+        Unit
     }
 }

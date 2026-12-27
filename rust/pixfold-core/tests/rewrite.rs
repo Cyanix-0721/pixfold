@@ -2181,3 +2181,67 @@ fn the_written_bytes_are_returned_to_the_caller() {
     returned.write_all(b"TRAILER").unwrap();
     assert!(out.ends_with(b"TRAILER"));
 }
+
+#[test]
+fn accepts_legacy_24_byte_zip64_central_extra_with_offset_only_sentinel_and_rejects_mismatch() {
+    let payload = b"legacy-zip64-entry";
+    let local = raw_local_header(
+        "001.jpg",
+        0,
+        0,
+        pixfold_core::crc32::crc32(payload),
+        payload.len() as u32,
+        payload.len() as u32,
+        payload,
+    );
+
+    let build_archive = |extra_usize: u64, extra_csize: u64, extra_offset: u64| {
+        let mut extra = Vec::with_capacity(28);
+        extra.extend_from_slice(&0x0001u16.to_le_bytes());
+        extra.extend_from_slice(&24u16.to_le_bytes());
+        extra.extend_from_slice(&extra_usize.to_le_bytes());
+        extra.extend_from_slice(&extra_csize.to_le_bytes());
+        extra.extend_from_slice(&extra_offset.to_le_bytes());
+
+        let mut cd = Vec::new();
+        cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        cd.extend_from_slice(&45u16.to_le_bytes());
+        cd.extend_from_slice(&45u16.to_le_bytes());
+        cd.extend_from_slice(&0x0800u16.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&0u32.to_le_bytes());
+        cd.extend_from_slice(&pixfold_core::crc32::crc32(payload).to_le_bytes());
+        cd.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(b"001.jpg".len() as u16).to_le_bytes());
+        cd.extend_from_slice(&(extra.len() as u16).to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&0u32.to_le_bytes());
+        cd.extend_from_slice(&u32::MAX.to_le_bytes());
+        cd.extend_from_slice(b"001.jpg");
+        cd.extend_from_slice(&extra);
+
+        raw_zip_with_central_entries(local.clone(), &[cd], &[])
+    };
+
+    let valid = build_archive(payload.len() as u64, payload.len() as u64, 0);
+    let out = rewrite(&valid, "<ComicInfo />", None);
+    assert_eq!(names(&out), vec!["ComicInfo.xml", "001.jpg"]);
+
+    let mismatched = build_archive(payload.len() as u64 + 1, payload.len() as u64, 0);
+    let err = rewrite_cbz(
+        Cursor::new(mismatched),
+        &mut Vec::new(),
+        &RewriteOptions::new("<ComicInfo />", TIME),
+        None,
+        |_, _| Ok(()),
+        || Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("Zip64") || err.to_string().contains("不一致"),
+        "expected Zip64 mismatch rejection, got: {err}"
+    );
+}

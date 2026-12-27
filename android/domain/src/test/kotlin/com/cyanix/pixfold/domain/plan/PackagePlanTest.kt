@@ -4,6 +4,10 @@ import com.cyanix.pixfold.domain.mock.MockDataB
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.Suggestion
 import com.cyanix.pixfold.domain.comic.defaultCbzName
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
+import com.cyanix.pixfold.domain.comic.setMetaValue
+import com.cyanix.pixfold.domain.model.MetaField
+import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.domain.text.TextKey
 import kotlin.test.Test
@@ -221,5 +225,47 @@ class PackagePlanTest {
         val shrunk = aot1.copy(pageOrder = aot1.pageOrder.copy(order = aot1.pageOrder.order.take(3)))
         assertEquals(16, plan.pageCount, "计划是快照,不应随卷变化")
         assertEquals(3, shrunk.pageCount)
+    }
+
+    @Test
+    fun `outputDisplayOf skips occupied numbered slots case-insensitively`() {
+        assertEquals(
+            "Vol_01 (2).cbz",
+            outputDisplayOf(
+                cbzFileName = "Vol_01.cbz",
+                policy = OutputConflictPolicy.Rename,
+                outputExists = true,
+                existingOutputNames = setOf("Vol_01.cbz", "vol_01 (1).cbz"),
+            ),
+        )
+    }
+
+    @Test
+    fun `normalizeCbzFileName appends cbz suffix when missing and preserves existing suffix`() {
+        assertEquals("998810.cbz", normalizeCbzFileName("998810"))
+        assertEquals("998810.cbz", normalizeCbzFileName("  998810  "))
+        assertEquals("998810.cbz", normalizeCbzFileName("998810.cbz"))
+        assertEquals("998810.CBZ", normalizeCbzFileName("998810.CBZ"))
+        assertEquals("", normalizeCbzFileName(""))
+        assertEquals("", normalizeCbzFileName("   "))
+    }
+
+    @Test
+    fun `buildPackagePlans and setMetaValue normalize missing cbz suffix for output and conflict detection`() {
+        val base = aot1.copy(
+            cbzFileName = "Vol_01.cbz",
+            existingOutputNames = setOf("Vol_01.cbz"),
+            outputExists = true,
+        )
+        val edited = setMetaValue(base, MetaField.CbzName, MetaValue.Text("Vol_01"))
+        assertTrue(edited.outputExists, "输入无后缀的 Vol_01 必须命中磁盘上已有的 Vol_01.cbz")
+
+        val renamedPlan = buildPackagePlans(listOf(edited), conflictPolicy = OutputConflictPolicy.Rename).single()
+        assertEquals("Vol_01 (1).cbz", renamedPlan.outputDisplay)
+
+        val noConflict = setMetaValue(base, MetaField.CbzName, MetaValue.Text("998810"))
+        assertFalse(noConflict.outputExists)
+        val plan = buildPackagePlans(listOf(noConflict), conflictPolicy = OutputConflictPolicy.Rename).single()
+        assertEquals("998810.cbz", plan.outputDisplay)
     }
 }

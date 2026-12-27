@@ -29,6 +29,55 @@
     *;
 }
 
+# S5 命名模板 JSON 持久化 DTO（SharedPrefsNamingTemplateStore.kt）
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredComponent {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredComponent$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredComponent$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredTemplate {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredTemplate$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore$StoredTemplate$$serializer {
+    *;
+}
+
+# S6 活动历史 JSON 持久化 DTO（SharedPrefsActivityHistoryStore.kt）
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredArg {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredArg$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredArg$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredEntry {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredEntry$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredEntry$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredRecord {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredRecord$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredRecord$$serializer {
+    *;
+}
+
 # 3. 经 ViewModelProvider 反射实例化的应用会话 ViewModel
 -keepclassmembers class com.cyanix.pixfold.PixFoldSessionViewModel {
     public <init>(android.app.Application);

@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.ui.settings
 
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -47,9 +48,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +67,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,22 +81,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cyanix.pixfold.BuildConfig
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
 import com.cyanix.pixfold.domain.settings.ColorStyle
+import com.cyanix.pixfold.domain.settings.DiskCacheLimitPresets
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
+import com.cyanix.pixfold.domain.settings.dontKillMyAppUrlFor
+import com.cyanix.pixfold.domain.settings.dontKillMyAppVendorLabel
 import com.cyanix.pixfold.ui.components.LANDSCAPE_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PORTRAIT_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PixFoldConfirmDialog
+import com.cyanix.pixfold.ui.components.PixFoldPaneNavItem
+import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldTopBar
+import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
+import com.cyanix.pixfold.ui.components.TWO_PANE_MIN_WIDTH
 import com.cyanix.pixfold.ui.components.adaptiveColumnCount
 import com.cyanix.pixfold.ui.components.columnOptions
 import com.cyanix.pixfold.ui.components.orientationWidth
+import com.cyanix.pixfold.ui.components.twoPaneRightWidthOf
 import com.cyanix.pixfold.ui.theme.AccentPresets
 import com.cyanix.pixfold.ui.theme.ColorSchemes
 import com.cyanix.pixfold.ui.theme.LocalIsPureBlack
@@ -101,6 +120,8 @@ import com.cyanix.pixfold.ui.theme.dangerOutlineButtonColors
 import com.cyanix.pixfold.ui.theme.isAffectedByColorSpec
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.theme.resolveSeedArgb
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * M3 禁用态内容的不透明度(Material Design 规范值 38%)。
@@ -114,6 +135,22 @@ internal val CHOICE_MENU_MAX_WIDTH = 280.dp
 // ---- 测试 tag(集中定义,便于测试与实现同步) ----
 const val TAG_SETTINGS_PAGE = "settings-page"
 const val TAG_SETTINGS_BACK = "settings-back"
+
+/** 设置页双栏左侧分类导航（R8 安全 Int ordinal 序列化）。 */
+enum class SettingsCategory {
+    Appearance,
+    Language,
+    Behavior,
+    Storage,
+    About,
+}
+
+private val SettingsCategorySaver: Saver<SettingsCategory, Int> = Saver(
+    save = { it.ordinal },
+    restore = { ordinal -> SettingsCategory.entries.getOrElse(ordinal) { SettingsCategory.Appearance } },
+)
+
+fun settingsCategoryTag(category: SettingsCategory) = "settings-category-${category.name.lowercase()}"
 
 /** 主题三态:相连切换组的三项。 */
 fun themeOptionTag(mode: ThemeMode) = "settings-theme-${mode.name.lowercase()}"
@@ -138,6 +175,13 @@ const val TAG_SETTINGS_COLUMNS_PORTRAIT = "settings-columns-portrait"
 const val TAG_SETTINGS_COLUMNS_LANDSCAPE = "settings-columns-landscape"
 const val TAG_SETTINGS_PREDICTIVE_BACK = "settings-predictive-back"
 const val TAG_SETTINGS_REFRESH_RATE = "settings-refresh-rate"
+const val TAG_SETTINGS_BATTERY_OPTIMIZATION = "settings-battery-optimization"
+const val TAG_SETTINGS_DONT_KILL_MY_APP = "settings-dont-kill-my-app"
+const val TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN = "settings-disk-cache-auto-clean"
+const val TAG_SETTINGS_DISK_CACHE_LIMIT = "settings-disk-cache-limit"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE = "settings-clear-share-cache"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG = "settings-clear-share-cache-dialog"
+const val TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM = "settings-clear-share-cache-confirm"
 const val TAG_SETTINGS_VERSION = "settings-version"
 const val TAG_SETTINGS_REPO = "settings-repo"
 const val TAG_SETTINGS_RELEASE = "settings-release"
@@ -182,9 +226,28 @@ fun SettingsScreen(
     versionName: String = BuildConfig.VERSION_NAME,
     versionCode: Int = BuildConfig.VERSION_CODE,
     supportedRefreshRates: List<Int> = rememberSupportedRefreshRates(),
+    shareCacheStats: SharedImportsCacheStats = SharedImportsCacheStats(0, 0L),
+    onClearShareCache: (suspend () -> SharedImportsCacheStats)? = null,
+    isBatteryOptimizationIgnored: Boolean? = null,
+    onRequestBatteryOptimization: (() -> Unit)? = null,
+    deviceManufacturer: String = Build.MANUFACTURER.orEmpty(),
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val openFailedMessage = stringResource(R.string.settings_open_failed)
+    var liveBatteryIgnored by remember(context) {
+        mutableStateOf(isIgnoringBatteryOptimizations(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                liveBatteryIgnored = isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val effectiveBatteryIgnored = isBatteryOptimizationIgnored ?: liveBatteryIgnored
     // `stringResource` 不能在 `semantics {}` 里调用(非 @Composable lambda),先取出。
     val backCd = stringResource(R.string.common_back)
     val isDark = when (settings.themeMode) {
@@ -197,315 +260,540 @@ fun SettingsScreen(
         providedSeed ?: resolveSeedArgb(context, settings, isDark)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(contentInsets)
-            .testTag(TAG_SETTINGS_PAGE),
-    ) {
-        // 顶部统一 M3E 顶栏（外层 Column 已消费 contentInsets，此处置零避免双重 inset）。
-        PixFoldTopBar(
-            title = stringResource(R.string.settings_title),
-            onBack = onBack,
-            backTag = TAG_SETTINGS_BACK,
-            backCd = backCd,
-            windowInsets = WindowInsets(0, 0, 0, 0),
-        )
+    var selectedCategory by rememberSaveable(stateSaver = SettingsCategorySaver) {
+        mutableStateOf(SettingsCategory.Appearance)
+    }
+    val coroutineScope = rememberCoroutineScope()
+    var currentCacheStats by remember(shareCacheStats) { mutableStateOf(shareCacheStats) }
+    var clearingShareCache by remember { mutableStateOf(false) }
+    var clearedFeedback by remember { mutableStateOf<SharedImportsCacheStats?>(null) }
+    var showClearShareCacheDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(shareCacheStats) {
+        if (!shareCacheStats.isEmpty) {
+            clearedFeedback = null
+        }
+    }
+    val cacheEnabled = !currentCacheStats.isEmpty && !clearingShareCache && onClearShareCache != null
+    val cacheDescription = when {
+        clearingShareCache -> stringResource(R.string.settings_clear_share_cache_clearing)
+        clearedFeedback != null -> {
+            val freed = requireNotNull(clearedFeedback)
+            val filesText = pluralStringResource(
+                R.plurals.settings_share_cache_files,
+                freed.fileCount,
+                freed.fileCount,
+            )
+            stringResource(
+                R.string.settings_clear_share_cache_done,
+                filesText,
+                formatShareCacheBytes(freed.totalBytes),
+            )
+        }
+        currentCacheStats.isEmpty -> stringResource(R.string.settings_clear_share_cache_empty)
+        else -> {
+            val filesText = pluralStringResource(
+                R.plurals.settings_share_cache_files,
+                currentCacheStats.fileCount,
+                currentCacheStats.fileCount,
+            )
+            stringResource(
+                R.string.settings_clear_share_cache_desc,
+                filesText,
+                formatShareCacheBytes(currentCacheStats.totalBytes),
+            )
+        }
+    }
+    val resetLabel = stringResource(R.string.settings_reset)
 
-        Column(
+    val appearanceSection: @Composable (Boolean) -> Unit = { showHeader ->
+        if (showHeader) SectionHeader(stringResource(R.string.settings_section_appearance), first = true)
+        ThemeModeToggleGroup(
+            current = settings.themeMode,
+            onSelect = { onChange(settings.copy(themeMode = it)) },
+        )
+        SegmentedGroup {
+            SwitchRow(
+                label = stringResource(R.string.settings_monet),
+                description = stringResource(R.string.settings_monet_desc),
+                iconRes = R.drawable.ic_auto_awesome,
+                iconTone = SettingIconTone.Appearance,
+                checked = settings.monetEnabled,
+                tag = TAG_SETTINGS_MONET,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
+                recordThemeTransitionOrigin = true,
+                // 走 withMonet 而不是 copy(accent=...) —— 由模型统一维护
+                // "开 Monet 即强调色跟随系统"的不变式(见 PixFoldSettings)。
+                onCheckedChange = { onChange(settings.withMonet(it)) },
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_accent),
+                current = stringResource(accentLabel(settings.accent)),
+                iconRes = R.drawable.ic_palette,
+                iconTone = SettingIconTone.Appearance,
+                tag = TAG_SETTINGS_ACCENT,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
+                options = AccentChoice.entries.map { it to stringResource(accentLabel(it)) },
+                recordThemeTransitionOrigin = true,
+                onSelect = { onChange(settings.withAccent(it)) },
+                trailingPreview = {
+                    AccentSwatch(
+                        choice = settings.accent,
+                        modifier = Modifier.testTag(TAG_SETTINGS_ACCENT_SWATCH),
+                    )
+                },
+                optionLeading = { choice ->
+                    AccentSwatch(
+                        choice = choice,
+                        modifier = Modifier.testTag(accentSwatchTag(choice)),
+                    )
+                },
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_color_style),
+                current = stringResource(colorStyleLabel(settings.colorStyle)),
+                iconRes = R.drawable.ic_tune,
+                iconTone = SettingIconTone.Appearance,
+                tag = TAG_SETTINGS_COLOR_STYLE,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
+                options = ColorStyle.entries.map { it to stringResource(colorStyleLabel(it)) },
+                recordThemeTransitionOrigin = true,
+                onSelect = { onChange(settings.copy(colorStyle = it)) },
+                trailingPreview = {
+                    PaletteDotsPreview(
+                        seedArgb = seedArgb,
+                        dark = isDark,
+                        style = settings.colorStyle,
+                        spec = settings.colorSpec,
+                        modifier = Modifier.testTag(TAG_SETTINGS_COLOR_STYLE_SWATCH),
+                    )
+                },
+                optionLeading = { style ->
+                    PaletteDotsPreview(
+                        seedArgb = seedArgb,
+                        dark = isDark,
+                        style = style,
+                        spec = settings.colorSpec,
+                    )
+                },
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_color_spec),
+                current = stringResource(colorSpecLabel(settings.colorSpec)),
+                iconRes = R.drawable.ic_layers,
+                iconTone = SettingIconTone.Appearance,
+                tag = TAG_SETTINGS_COLOR_SPEC,
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
+                options = ColorSpecVersion.entries.map { it to stringResource(colorSpecLabel(it)) },
+                recordThemeTransitionOrigin = true,
+                onSelect = { onChange(settings.copy(colorSpec = it)) },
+                optionLeading = { spec ->
+                    PaletteDotsPreview(
+                        seedArgb = seedArgb,
+                        dark = isDark,
+                        style = settings.colorStyle,
+                        spec = spec,
+                    )
+                },
+                enabled = settings.colorStyle.isAffectedByColorSpec(),
+            )
+            SwitchRow(
+                label = stringResource(R.string.settings_pure_black),
+                description = stringResource(R.string.settings_pure_black_desc),
+                iconRes = R.drawable.ic_invert_colors,
+                iconTone = SettingIconTone.Appearance,
+                checked = settings.pureBlack,
+                tag = TAG_SETTINGS_PURE_BLACK,
+                shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
+                recordThemeTransitionOrigin = true,
+                onCheckedChange = { onChange(settings.copy(pureBlack = it)) },
+            )
+        }
+    }
+
+    val languageSection: @Composable (Boolean) -> Unit = { showHeader ->
+        if (showHeader) SectionHeader(stringResource(R.string.settings_section_language))
+        SegmentedGroup {
+            ChoiceRow(
+                label = stringResource(R.string.settings_language),
+                current = stringResource(languageLabel(settings.language)),
+                iconRes = R.drawable.ic_translate,
+                iconTone = SettingIconTone.Language,
+                tag = TAG_SETTINGS_LANGUAGE,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                options = AppLanguage.entries.map { it to stringResource(languageLabel(it)) },
+                onSelect = { onChange(settings.copy(language = it)) },
+            )
+        }
+    }
+
+    val behaviorSection: @Composable (Boolean) -> Unit = { showHeader ->
+        if (showHeader) SectionHeader(stringResource(R.string.settings_section_behavior))
+        SegmentedGroup {
+            DefaultColumnsRow(
+                label = stringResource(R.string.settings_columns_portrait),
+                iconRes = R.drawable.ic_stay_current_portrait,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_COLUMNS_PORTRAIT,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                current = settings.portraitDefaultColumns,
+                portrait = true,
+                onSelect = { onChange(settings.copy(portraitDefaultColumns = it)) },
+            )
+            DefaultColumnsRow(
+                label = stringResource(R.string.settings_columns_landscape),
+                iconRes = R.drawable.ic_stay_current_landscape,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_COLUMNS_LANDSCAPE,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                current = settings.landscapeDefaultColumns,
+                portrait = false,
+                onSelect = { onChange(settings.copy(landscapeDefaultColumns = it)) },
+            )
+        }
+        Note(stringResource(R.string.settings_columns_note))
+        SegmentedGroup {
+            SwitchRow(
+                label = stringResource(R.string.settings_predictive_back),
+                description = stringResource(R.string.settings_predictive_back_desc),
+                iconRes = R.drawable.ic_dynamic_feed,
+                iconTone = SettingIconTone.Behavior,
+                checked = settings.predictiveBackAnimation,
+                tag = TAG_SETTINGS_PREDICTIVE_BACK,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 4),
+                onCheckedChange = { onChange(settings.copy(predictiveBackAnimation = it)) },
+            )
+            val preferredHz = settings.preferredRefreshRateHz
+            val refreshCurrent = when {
+                preferredHz != null ->
+                    stringResource(R.string.settings_refresh_rate_hz, preferredHz)
+                supportedRefreshRates.size == 1 ->
+                    stringResource(R.string.settings_refresh_rate_system_current, supportedRefreshRates.first())
+                else -> stringResource(R.string.settings_refresh_rate_system)
+            }
+            val refreshOptions: List<Pair<Int?, String>> =
+                listOf<Pair<Int?, String>>(null to stringResource(R.string.settings_refresh_rate_system)) +
+                    supportedRefreshRates.map { hz ->
+                        hz to stringResource(R.string.settings_refresh_rate_hz, hz)
+                    }
+            ChoiceRow(
+                label = stringResource(R.string.settings_refresh_rate),
+                current = refreshCurrent,
+                iconRes = R.drawable.ic_speed,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_REFRESH_RATE,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 4),
+                options = refreshOptions,
+                enabled = supportedRefreshRates.size > 1 || preferredHz != null,
+                onSelect = { onChange(settings.copy(preferredRefreshRateHz = it)) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_battery_optimization),
+                description = stringResource(
+                    if (effectiveBatteryIgnored) {
+                        R.string.settings_battery_optimization_ignored
+                    } else {
+                        R.string.settings_battery_optimization_restricted
+                    },
+                ),
+                iconRes = R.drawable.ic_bolt,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_BATTERY_OPTIMIZATION,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 4),
+                onClick = {
+                    if (onRequestBatteryOptimization != null) {
+                        onRequestBatteryOptimization()
+                    } else {
+                        openBatteryOptimizationRequest(context, openFailedMessage)
+                    }
+                },
+            )
+            val vendorLabel = remember(deviceManufacturer) { dontKillMyAppVendorLabel(deviceManufacturer) }
+            val dkmaUrl = remember(deviceManufacturer) { dontKillMyAppUrlFor(deviceManufacturer) }
+            ActionRow(
+                label = stringResource(R.string.settings_dont_kill_my_app),
+                description = if (vendorLabel != null) {
+                    stringResource(R.string.settings_dont_kill_my_app_vendor_desc, vendorLabel)
+                } else {
+                    stringResource(R.string.settings_dont_kill_my_app_generic_desc)
+                },
+                iconRes = R.drawable.ic_open_in_new,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_DONT_KILL_MY_APP,
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 4),
+                onClick = { openExternalUrl(context, dkmaUrl, openFailedMessage) },
+            )
+        }
+    }
+
+    val storageSection: @Composable (Boolean) -> Unit = { showHeader ->
+        if (showHeader) SectionHeader(stringResource(R.string.settings_section_storage))
+        SegmentedGroup {
+            SwitchRow(
+                label = stringResource(R.string.settings_disk_cache_auto_clean),
+                description = stringResource(R.string.settings_disk_cache_auto_clean_desc),
+                iconRes = R.drawable.ic_history,
+                iconTone = SettingIconTone.Behavior,
+                checked = settings.cleanCacheOnLaunch,
+                tag = TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                onCheckedChange = { onChange(settings.copy(cleanCacheOnLaunch = it)) },
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_disk_cache_limit),
+                current = diskCacheLimitLabel(settings.diskCacheLimitMb),
+                iconRes = R.drawable.ic_layers,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_DISK_CACHE_LIMIT,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                options = DiskCacheLimitPresets.optionsMb.map { mb ->
+                    mb to diskCacheLimitLabel(mb)
+                },
+                onSelect = { onChange(settings.copy(diskCacheLimitMb = it)) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_clear_share_cache),
+                description = cacheDescription,
+                iconRes = R.drawable.ic_folder_open,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_CLEAR_SHARE_CACHE,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                enabled = cacheEnabled,
+                onClick = { showClearShareCacheDialog = true },
+            )
+        }
+    }
+
+    val aboutSection: @Composable (Boolean) -> Unit = { showHeader ->
+        if (showHeader) SectionHeader(stringResource(R.string.settings_section_about))
+        SegmentedGroup {
+            InfoRow(
+                label = stringResource(R.string.settings_version),
+                value = "$versionName ($versionCode) · ${stringResource(R.string.settings_dev_suffix)}",
+                iconRes = R.drawable.ic_info,
+                iconTone = SettingIconTone.About,
+                tag = TAG_SETTINGS_VERSION,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_repo),
+                description = stringResource(R.string.settings_repo_desc),
+                iconRes = R.drawable.ic_code,
+                iconTone = SettingIconTone.About,
+                tag = TAG_SETTINGS_REPO,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
+                onClick = { openExternalUrl(context, URL_REPO, openFailedMessage) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_release),
+                description = stringResource(R.string.settings_release_desc),
+                iconRes = R.drawable.ic_new_releases,
+                iconTone = SettingIconTone.About,
+                tag = TAG_SETTINGS_RELEASE,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
+                onClick = { openExternalUrl(context, URL_RELEASES, openFailedMessage) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_author),
+                description = AUTHOR,
+                iconRes = R.drawable.ic_person,
+                iconTone = SettingIconTone.About,
+                tag = TAG_SETTINGS_AUTHOR,
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
+                onClick = { openExternalUrl(context, URL_AUTHOR, openFailedMessage) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_licenses),
+                description = stringResource(R.string.settings_licenses_desc),
+                iconRes = R.drawable.ic_description,
+                iconTone = SettingIconTone.About,
+                tag = TAG_SETTINGS_LICENSES,
+                shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
+                onClick = onOpenLicenses,
+            )
+        }
+        OutlinedButton(
+            onClick = { showResetDialog = true },
+            shapes = ButtonDefaults.shapes(),
+            colors = dangerOutlineButtonColors(),
+            border = dangerOutlineBorder(),
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(top = 24.dp)
+                .heightIn(min = 48.dp)
+                .testTag(TAG_SETTINGS_RESET)
+                .semantics { contentDescription = resetLabel },
         ) {
-            // ================= 外观 =================
-            SectionHeader(stringResource(R.string.settings_section_appearance), first = true)
-
-            ThemeModeToggleGroup(
-                current = settings.themeMode,
-                onSelect = { onChange(settings.copy(themeMode = it)) },
+            Icon(
+                painter = painterResource(R.drawable.ic_restart_alt),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = resetLabel,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
 
-            SegmentedGroup {
-                SwitchRow(
-                    label = stringResource(R.string.settings_monet),
-                    description = stringResource(R.string.settings_monet_desc),
-                    iconRes = R.drawable.ic_auto_awesome,
-                    iconTone = SettingIconTone.Appearance,
-                    checked = settings.monetEnabled,
-                    tag = TAG_SETTINGS_MONET,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
-                    recordThemeTransitionOrigin = true,
-                    // 走 withMonet 而不是 copy(accent=...) —— 由模型统一维护
-                    // "开 Monet 即强调色跟随系统"的不变式(见 PixFoldSettings)。
-                    onCheckedChange = { onChange(settings.withMonet(it)) },
-                )
-
-                ChoiceRow(
-                    label = stringResource(R.string.settings_accent),
-                    current = stringResource(accentLabel(settings.accent)),
-                    iconRes = R.drawable.ic_palette,
-                    iconTone = SettingIconTone.Appearance,
-                    tag = TAG_SETTINGS_ACCENT,
-                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
-                    options = AccentChoice.entries.map { it to stringResource(accentLabel(it)) },
-                    recordThemeTransitionOrigin = true,
-                    onSelect = { onChange(settings.withAccent(it)) },
-                    trailingPreview = {
-                        AccentSwatch(
-                            choice = settings.accent,
-                            modifier = Modifier.testTag(TAG_SETTINGS_ACCENT_SWATCH),
-                        )
-                    },
-                    optionLeading = { choice ->
-                        AccentSwatch(
-                            choice = choice,
-                            modifier = Modifier.testTag(accentSwatchTag(choice)),
-                        )
-                    },
-                )
-
-                ChoiceRow(
-                    label = stringResource(R.string.settings_color_style),
-                    current = stringResource(colorStyleLabel(settings.colorStyle)),
-                    iconRes = R.drawable.ic_tune,
-                    iconTone = SettingIconTone.Appearance,
-                    tag = TAG_SETTINGS_COLOR_STYLE,
-                    shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
-                    options = ColorStyle.entries.map { it to stringResource(colorStyleLabel(it)) },
-                    recordThemeTransitionOrigin = true,
-                    onSelect = { onChange(settings.copy(colorStyle = it)) },
-                    trailingPreview = {
-                        PaletteDotsPreview(
-                            seedArgb = seedArgb,
-                            dark = isDark,
-                            style = settings.colorStyle,
-                            spec = settings.colorSpec,
-                            modifier = Modifier.testTag(TAG_SETTINGS_COLOR_STYLE_SWATCH),
-                        )
-                    },
-                    optionLeading = { style ->
-                        PaletteDotsPreview(
-                            seedArgb = seedArgb,
-                            dark = isDark,
-                            style = style,
-                            spec = settings.colorSpec,
-                        )
-                    },
-                )
-
-                ChoiceRow(
-                    label = stringResource(R.string.settings_color_spec),
-                    current = stringResource(colorSpecLabel(settings.colorSpec)),
-                    iconRes = R.drawable.ic_layers,
-                    iconTone = SettingIconTone.Appearance,
-                    tag = TAG_SETTINGS_COLOR_SPEC,
-                    shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
-                    options = ColorSpecVersion.entries.map { it to stringResource(colorSpecLabel(it)) },
-                    recordThemeTransitionOrigin = true,
-                    onSelect = { onChange(settings.copy(colorSpec = it)) },
-                    optionLeading = { spec ->
-                        PaletteDotsPreview(
-                            seedArgb = seedArgb,
-                            dark = isDark,
-                            style = settings.colorStyle,
-                            spec = spec,
-                        )
-                    },
-                    // 如实反映能力边界(2026-09-21 用户裁决「置灰」):
-                    // 算法库里 2025 规范只重写 4 个变体,其余 5 个风格下两套规范产出
-                    // 逐字节相同的结果 —— 置灰而非隐藏:值仍可见,用户能看出"设过,只是现在不生效"。
-                    enabled = settings.colorStyle.isAffectedByColorSpec(),
-                )
-
-                SwitchRow(
-                    label = stringResource(R.string.settings_pure_black),
-                    description = stringResource(R.string.settings_pure_black_desc),
-                    iconRes = R.drawable.ic_invert_colors,
-                    iconTone = SettingIconTone.Appearance,
-                    checked = settings.pureBlack,
-                    tag = TAG_SETTINGS_PURE_BLACK,
-                    shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
-                    recordThemeTransitionOrigin = true,
-                    onCheckedChange = { onChange(settings.copy(pureBlack = it)) },
-                )
-            }
-
-            // ================= 语言 =================
-            SectionHeader(stringResource(R.string.settings_section_language))
-            SegmentedGroup {
-                ChoiceRow(
-                    label = stringResource(R.string.settings_language),
-                    current = stringResource(languageLabel(settings.language)),
-                    iconRes = R.drawable.ic_translate,
-                    iconTone = SettingIconTone.Language,
-                    tag = TAG_SETTINGS_LANGUAGE,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                    options = AppLanguage.entries.map { it to stringResource(languageLabel(it)) },
-                    onSelect = { onChange(settings.copy(language = it)) },
-                )
-            }
-
-            // ================= 行为 =================
-            SectionHeader(stringResource(R.string.settings_section_behavior))
-            SegmentedGroup {
-                DefaultColumnsRow(
-                    label = stringResource(R.string.settings_columns_portrait),
-                    iconRes = R.drawable.ic_stay_current_portrait,
-                    iconTone = SettingIconTone.Behavior,
-                    tag = TAG_SETTINGS_COLUMNS_PORTRAIT,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
-                    current = settings.portraitDefaultColumns,
-                    portrait = true,
-                    onSelect = { onChange(settings.copy(portraitDefaultColumns = it)) },
-                )
-                DefaultColumnsRow(
-                    label = stringResource(R.string.settings_columns_landscape),
-                    iconRes = R.drawable.ic_stay_current_landscape,
-                    iconTone = SettingIconTone.Behavior,
-                    tag = TAG_SETTINGS_COLUMNS_LANDSCAPE,
-                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
-                    current = settings.landscapeDefaultColumns,
-                    portrait = false,
-                    onSelect = { onChange(settings.copy(landscapeDefaultColumns = it)) },
-                )
-            }
-            Note(stringResource(R.string.settings_columns_note))
-
-            SegmentedGroup {
-                SwitchRow(
-                    label = stringResource(R.string.settings_predictive_back),
-                    description = stringResource(R.string.settings_predictive_back_desc),
-                    iconRes = R.drawable.ic_dynamic_feed,
-                    iconTone = SettingIconTone.Behavior,
-                    checked = settings.predictiveBackAnimation,
-                    tag = TAG_SETTINGS_PREDICTIVE_BACK,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
-                    onCheckedChange = { onChange(settings.copy(predictiveBackAnimation = it)) },
-                )
-                val preferredHz = settings.preferredRefreshRateHz
-                val refreshCurrent = when {
-                    preferredHz != null ->
-                        stringResource(R.string.settings_refresh_rate_hz, preferredHz)
-                    supportedRefreshRates.size == 1 ->
-                        stringResource(R.string.settings_refresh_rate_system_current, supportedRefreshRates.first())
-                    else -> stringResource(R.string.settings_refresh_rate_system)
-                }
-                val refreshOptions: List<Pair<Int?, String>> =
-                    listOf<Pair<Int?, String>>(null to stringResource(R.string.settings_refresh_rate_system)) +
-                        supportedRefreshRates.map { hz ->
-                            hz to stringResource(R.string.settings_refresh_rate_hz, hz)
+    PixFoldResponsiveContainer(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(TAG_SETTINGS_PAGE),
+        contentInsets = contentInsets,
+    ) { layout ->
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                header = {
+                    PixFoldTopBar(
+                        title = stringResource(R.string.settings_title),
+                        onBack = onBack,
+                        backTag = TAG_SETTINGS_BACK,
+                        backCd = backCd,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    )
+                },
+                leftBody = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SettingsCategory.entries.forEach { cat ->
+                            PixFoldPaneNavItem(
+                                label = stringResource(settingsCategoryLabel(cat)),
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = cat },
+                                iconRes = settingsCategoryIcon(cat),
+                                testTag = settingsCategoryTag(cat),
+                            )
                         }
-                ChoiceRow(
-                    label = stringResource(R.string.settings_refresh_rate),
-                    current = refreshCurrent,
-                    iconRes = R.drawable.ic_speed,
-                    iconTone = SettingIconTone.Behavior,
-                    tag = TAG_SETTINGS_REFRESH_RATE,
-                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
-                    options = refreshOptions,
-                    enabled = supportedRefreshRates.size > 1 || preferredHz != null,
-                    onSelect = { onChange(settings.copy(preferredRefreshRateHz = it)) },
-                )
-            }
-
-            // ================= 关于 =================
-            SectionHeader(stringResource(R.string.settings_section_about))
-            SegmentedGroup {
-                InfoRow(
-                    label = stringResource(R.string.settings_version),
-                    value = "$versionName ($versionCode) · ${stringResource(R.string.settings_dev_suffix)}",
-                    iconRes = R.drawable.ic_info,
-                    iconTone = SettingIconTone.About,
-                    tag = TAG_SETTINGS_VERSION,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
-                )
-                ActionRow(
-                    label = stringResource(R.string.settings_repo),
-                    description = stringResource(R.string.settings_repo_desc),
-                    iconRes = R.drawable.ic_code,
-                    iconTone = SettingIconTone.About,
-                    tag = TAG_SETTINGS_REPO,
-                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
-                    onClick = { openExternalUrl(context, URL_REPO, openFailedMessage) },
-                )
-                ActionRow(
-                    label = stringResource(R.string.settings_release),
-                    description = stringResource(R.string.settings_release_desc),
-                    iconRes = R.drawable.ic_new_releases,
-                    iconTone = SettingIconTone.About,
-                    tag = TAG_SETTINGS_RELEASE,
-                    shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
-                    onClick = { openExternalUrl(context, URL_RELEASES, openFailedMessage) },
-                )
-                ActionRow(
-                    label = stringResource(R.string.settings_author),
-                    description = AUTHOR,
-                    iconRes = R.drawable.ic_person,
-                    iconTone = SettingIconTone.About,
-                    tag = TAG_SETTINGS_AUTHOR,
-                    shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
-                    onClick = { openExternalUrl(context, URL_AUTHOR, openFailedMessage) },
-                )
-                ActionRow(
-                    label = stringResource(R.string.settings_licenses),
-                    description = stringResource(R.string.settings_licenses_desc),
-                    iconRes = R.drawable.ic_description,
-                    iconTone = SettingIconTone.About,
-                    tag = TAG_SETTINGS_LICENSES,
-                    shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
-                    onClick = onOpenLicenses,
-                )
-            }
-
-            // ---- 恢复默认设置:底部,带二次确认 ----
-            var showResetDialog by remember { mutableStateOf(false) }
-            val resetLabel = stringResource(R.string.settings_reset)
-            OutlinedButton(
-                onClick = { showResetDialog = true },
-                shapes = ButtonDefaults.shapes(),
-                colors = dangerOutlineButtonColors(),
-                border = dangerOutlineBorder(),
+                    }
+                },
+                rightContent = { _, _ ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 640.dp)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            when (selectedCategory) {
+                                SettingsCategory.Appearance -> appearanceSection(false)
+                                SettingsCategory.Language -> languageSection(false)
+                                SettingsCategory.Behavior -> behaviorSection(false)
+                                SettingsCategory.Storage -> storageSection(false)
+                                SettingsCategory.About -> aboutSection(false)
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
+                },
+            )
+        } else {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp)
-                    .heightIn(min = 48.dp)
-                    .testTag(TAG_SETTINGS_RESET)
-                    .semantics { contentDescription = resetLabel },
+                    .fillMaxSize()
+                    .windowInsetsPadding(contentInsets),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_restart_alt),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                PixFoldTopBar(
+                    title = stringResource(R.string.settings_title),
+                    onBack = onBack,
+                    backTag = TAG_SETTINGS_BACK,
+                    backCd = backCd,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = resetLabel,
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                )
-            }
-            Spacer(Modifier.height(24.dp))
 
-            if (showResetDialog) {
-                PixFoldConfirmDialog(
-                    onDismissRequest = { showResetDialog = false },
-                    title = stringResource(R.string.settings_reset_title),
-                    body = stringResource(R.string.settings_reset_body),
-                    confirmText = stringResource(R.string.settings_reset_confirm),
-                    onConfirm = {
-                        showResetDialog = false
-                        // 全部重置(含语言与网格默认列数)—— 用户裁决(2026-09-20)。
-                        onChange(PixFoldSettings())
-                    },
-                    dismissText = stringResource(R.string.settings_reset_cancel),
-                    isDangerous = true,
-                    confirmTag = TAG_SETTINGS_RESET_CONFIRM,
-                    modifier = Modifier.testTag(TAG_SETTINGS_RESET_DIALOG),
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                ) {
+                    appearanceSection(true)
+                    languageSection(true)
+                    behaviorSection(true)
+                    storageSection(true)
+                    aboutSection(true)
+                }
             }
         }
     }
+
+    if (showClearShareCacheDialog && onClearShareCache != null) {
+        PixFoldConfirmDialog(
+            onDismissRequest = { showClearShareCacheDialog = false },
+            title = stringResource(R.string.settings_clear_share_cache_title),
+            body = stringResource(R.string.settings_clear_share_cache_body),
+            confirmText = stringResource(R.string.settings_clear_share_cache_confirm),
+            onConfirm = {
+                showClearShareCacheDialog = false
+                if (!clearingShareCache) {
+                    clearingShareCache = true
+                    coroutineScope.launch {
+                        val freed = try {
+                            onClearShareCache()
+                        } finally {
+                            clearingShareCache = false
+                        }
+                        clearedFeedback = freed
+                        currentCacheStats = SharedImportsCacheStats(
+                            fileCount = (currentCacheStats.fileCount - freed.fileCount).coerceAtLeast(0),
+                            totalBytes = (currentCacheStats.totalBytes - freed.totalBytes).coerceAtLeast(0L),
+                        )
+                    }
+                }
+            },
+            dismissText = stringResource(R.string.settings_reset_cancel),
+            isDangerous = true,
+            confirmTag = TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM,
+            modifier = Modifier.testTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG),
+        )
+    }
+
+    if (showResetDialog) {
+        PixFoldConfirmDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = stringResource(R.string.settings_reset_title),
+            body = stringResource(R.string.settings_reset_body),
+            confirmText = stringResource(R.string.settings_reset_confirm),
+            onConfirm = {
+                showResetDialog = false
+                // 全部重置(含语言与网格默认列数)—— 用户裁决(2026-09-20)。
+                onChange(PixFoldSettings())
+            },
+            dismissText = stringResource(R.string.settings_reset_cancel),
+            isDangerous = true,
+            confirmTag = TAG_SETTINGS_RESET_CONFIRM,
+            modifier = Modifier.testTag(TAG_SETTINGS_RESET_DIALOG),
+        )
+    }
+}
+
+private fun settingsCategoryLabel(category: SettingsCategory): Int = when (category) {
+    SettingsCategory.Appearance -> R.string.settings_section_appearance
+    SettingsCategory.Language -> R.string.settings_section_language
+    SettingsCategory.Behavior -> R.string.settings_section_behavior
+    SettingsCategory.Storage -> R.string.settings_section_storage
+    SettingsCategory.About -> R.string.settings_section_about
+}
+
+@DrawableRes
+private fun settingsCategoryIcon(category: SettingsCategory): Int = when (category) {
+    SettingsCategory.Appearance -> R.drawable.ic_palette
+    SettingsCategory.Language -> R.drawable.ic_translate
+    SettingsCategory.Behavior -> R.drawable.ic_tune
+    SettingsCategory.Storage -> R.drawable.ic_folder_open
+    SettingsCategory.About -> R.drawable.ic_info
 }
 
 // ---------------- 组件 ----------------
@@ -649,7 +937,7 @@ private fun ThemeModeToggleGroup(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        painter = painterResource(themeModeIcon(mode)),
+                        painter = painterResource(themeModeIcon(mode, checked = checked)),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1007,7 +1295,13 @@ private fun DefaultColumnsRow(
     portrait: Boolean,
     onSelect: (Int?) -> Unit,
 ) {
-    val adaptive = adaptiveColumnCount(orientationWidth(LocalConfiguration.current, portrait))
+    val rawWidth = orientationWidth(LocalConfiguration.current, portrait)
+    val adaptiveWidth = if (!portrait && rawWidth >= TWO_PANE_MIN_WIDTH) {
+        twoPaneRightWidthOf(rawWidth)
+    } else {
+        rawWidth
+    }
+    val adaptive = adaptiveColumnCount(adaptiveWidth)
     val adaptiveText = stringResource(R.string.settings_columns_adaptive_value, adaptive)
     val maxColumns = if (portrait) PORTRAIT_MAX_COLUMNS else LANDSCAPE_MAX_COLUMNS
     val numbers = columnOptions(maxColumns, current ?: adaptive)
@@ -1070,24 +1364,40 @@ private fun ActionRow(
     tag: String,
     shapes: ListItemShapes,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
+    val labelColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA)
+    }
+    val valueColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_CONTENT_ALPHA)
+    }
     PixFoldSegmentedItem(
         onClick = onClick,
         shapes = shapes,
+        enabled = enabled,
         contentPadding = SETTINGS_ROW_PADDING,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
             .semantics { contentDescription = label },
         leadingContent = {
-            SettingLeadingIcon(iconRes = iconRes, tone = iconTone)
+            SettingLeadingIcon(
+                iconRes = iconRes,
+                tone = iconTone,
+                enabled = enabled,
+            )
         },
         supportingContent = description?.let { desc ->
             {
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = valueColor,
                 )
             }
         },
@@ -1095,7 +1405,7 @@ private fun ActionRow(
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = valueColor,
                 modifier = Modifier.size(20.dp),
             )
         },
@@ -1103,8 +1413,18 @@ private fun ActionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = labelColor,
         )
+    }
+}
+
+private fun formatShareCacheBytes(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    return when {
+        safe < 1024L -> "$safe B"
+        safe < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", safe / 1024.0)
+        safe < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+        else -> String.format(Locale.US, "%.2f GB", safe / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -1127,10 +1447,10 @@ internal fun openExternalUrl(context: android.content.Context, url: String, fail
 
 // ---------------- 枚举 -> 文案 / 图标(集中在一处,避免散落) ----------------
 
-private fun themeModeIcon(mode: ThemeMode): Int = when (mode) {
+private fun themeModeIcon(mode: ThemeMode, checked: Boolean): Int = when (mode) {
     ThemeMode.System -> R.drawable.ic_contrast
-    ThemeMode.Light -> R.drawable.ic_light_mode
-    ThemeMode.Dark -> R.drawable.ic_dark_mode
+    ThemeMode.Light -> if (checked) R.drawable.ic_light_mode_filled else R.drawable.ic_light_mode
+    ThemeMode.Dark -> if (checked) R.drawable.ic_dark_mode_filled else R.drawable.ic_dark_mode
 }
 
 private fun themeModeLabel(mode: ThemeMode): Int = when (mode) {
@@ -1170,4 +1490,11 @@ private fun languageLabel(language: AppLanguage): Int = when (language) {
     AppLanguage.System -> R.string.settings_theme_system
     AppLanguage.Chinese -> R.string.language_chinese
     AppLanguage.English -> R.string.language_english
+}
+
+@Composable
+private fun diskCacheLimitLabel(limitMb: Int?): String = when {
+    limitMb == null -> stringResource(R.string.cache_limit_unlimited)
+    limitMb >= 1024 && limitMb % 1024 == 0 -> stringResource(R.string.cache_limit_gb, limitMb / 1024)
+    else -> stringResource(R.string.cache_limit_mb, limitMb)
 }

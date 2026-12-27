@@ -227,4 +227,40 @@ class ThumbnailCacheTest {
         assertTrue(cache.size in 0..maxEntries, "并发后条目数越界: ${cache.size}")
         assertTrue(cache.sizeBytes in 0L..maxBytes, "并发后字节数越界: ${cache.sizeBytes}")
     }
+
+    @Test
+    fun `单张超预算位图不清空已有热缓存`() {
+        val cache = ThumbnailCache(maxBytes = bytes(256) * 2, maxEntries = 4)
+        val warm = bmp(256)
+        cache.put("warm", warm)
+        assertEquals(1, cache.size)
+
+        // 放入一张超过整个字节预算的大图（512px = 4 × 256px 字节）
+        cache.put("huge", bmp(512))
+
+        assertNull(cache.get("huge"), "超预算单图不得入缓存")
+        assertEquals(warm, cache.get("warm"), "超预算单图绝不能把已有热缓存一并清光")
+        assertEquals(1, cache.size)
+        assertEquals(bytes(256), cache.sizeBytes)
+    }
+
+    @Test
+    fun `maxBytes 为非正数时退化为仅按 maxEntries 限制`() {
+        val cache = ThumbnailCache(maxBytes = 0L, maxEntries = 2)
+        val a = bmp(128)
+        val b = bmp(128)
+        val c = bmp(128)
+        cache.put("a", a)
+        cache.put("b", b)
+
+        assertEquals(2, cache.size, "maxBytes <= 0 时应按 maxEntries 上限保留条目")
+        assertEquals(a, cache.get("a"))
+        assertEquals(b, cache.get("b"))
+
+        cache.put("c", c)
+        assertEquals(2, cache.size)
+        assertNull(cache.get("a"))
+        assertEquals(b, cache.get("b"))
+        assertEquals(c, cache.get("c"))
+    }
 }

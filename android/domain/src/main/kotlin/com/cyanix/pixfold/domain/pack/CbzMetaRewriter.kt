@@ -583,21 +583,30 @@ internal class StrictZipInputStream(
         if (remaining > 0) {
             (`in` as PushbackInputStream).unread(buf, this.len - remaining, remaining)
         }
-        val input = `in` as InputStream
-        val first = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val pushback = `in` as PushbackInputStream
+        val first = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         val signed = first == 0x0807_4b50L
         val crc = if (signed) {
-            readU32Strict(input, "ZIP Zip64 数据描述符截断")
+            readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         } else {
             first
         }
-        val firstSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        val secondSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        if (forcedDescriptorMatches(crc, firstSizeWord, secondSizeWord)) {
-            return
+        val firstSizeWord = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        val secondSizeWord = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        if (
+            inf.bytesRead < MAX_U32 &&
+            inf.bytesWritten < MAX_U32 &&
+            forcedDescriptorMatches(crc, firstSizeWord, secondSizeWord)
+        ) {
+            // 当未压缩大小为 0 时，64 位 Zip64 描述符中 csize64 的高 32 位也是 0，
+            // 会与 32 位窄描述符的 (csize32, usize32=0) 碰撞；合法窄描述符后必为
+            // 下一个 ZIP 记录签名（PK..），绝不会是 0x00000000（64 位 usize64 的低 4 字节）。
+            if (inf.bytesWritten != 0L || peekU32OrNull(pushback) != 0L) {
+                return
+            }
         }
-        val uncompressedLow = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        val uncompressedHigh = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val uncompressedLow = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        val uncompressedHigh = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         val compressedSize = firstSizeWord or (secondSizeWord shl 32)
         val uncompressedSize = uncompressedLow or (uncompressedHigh shl 32)
         if (forcedDescriptorMatches(crc, compressedSize, uncompressedSize)) {
@@ -618,6 +627,20 @@ internal class StrictZipInputStream(
                 "invalid entry size (expected $uncompressedSize but got ${inf.bytesWritten} bytes)",
             )
         }
+    }
+
+    private fun peekU32OrNull(input: PushbackInputStream): Long? {
+        val peek = ByteArray(4)
+        var filled = 0
+        while (filled < 4) {
+            val read = input.read(peek, filled, 4 - filled)
+            if (read < 0) break
+            filled += read
+        }
+        if (filled > 0) {
+            input.unread(peek, 0, filled)
+        }
+        return if (filled == 4) u32At(peek, 0) else null
     }
 
     private fun forcedDescriptorMatches(
@@ -1107,41 +1130,88 @@ private fun parseCentralEntryFields(rest: ByteArray, extra: ByteArray): CentralE
     var localOffset = localOffset32
     var diskStart = diskStart16.toLong()
 
-    if (
-        uncompressedSize32 == MAX_U32 ||
-        compressedSize32 == MAX_U32 ||
-        localOffset32 == MAX_U32 ||
-        diskStart16 == MAX_U16
-    ) {
+    val needU = uncompressedSize32 == MAX_U32
+    val needC = compressedSize32 == MAX_U32
+    val needO = localOffset32 == MAX_U32
+    val needD = diskStart16 == MAX_U16
+
+    if (needU || needC || needO || needD) {
         val data = findExtraField(extra, ZIP64_EXTRA_ID)
             ?: throw IOException("ZIP 中央目录项使用了 Zip64 字段，但 extra 缺少有效的 0x0001 字段")
-        var pos = 0
-        if (uncompressedSize32 == MAX_U32) {
-            if (pos + 8 > data.size) {
-                throw IOException("ZIP 中央目录项 Zip64 extra 缺少未压缩大小")
+        val strictLen = (if (needU) 8 else 0) +
+            (if (needC) 8 else 0) +
+            (if (needO) 8 else 0) +
+            (if (needD) 4 else 0)
+
+        var handledLegacy = false
+        if (data.size > strictLen) {
+            if ((!needU || !needC) && needO && (data.size == 24 || data.size == 28)) {
+                val candU = u64At(data, 0)
+                val candC = u64At(data, 8)
+                val candO = u64At(data, 16)
+                if ((!needU && candU != uncompressedSize32) || (!needC && candC != compressedSize32)) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 与 32 位大小字段不一致")
+                }
+                val candD = when {
+                    needD -> {
+                        if (data.size != 28) {
+                            throw IOException("ZIP 中央目录项 Zip64 extra 缺少分卷号")
+                        }
+                        u32At(data, 24)
+                    }
+                    data.size == 28 -> {
+                        val d = u32At(data, 24)
+                        if (d != diskStart16.toLong()) {
+                            throw IOException("ZIP 中央目录项 Zip64 extra 与 16 位分卷号不一致")
+                        }
+                        d
+                    }
+                    else -> diskStart16.toLong()
+                }
+                uncompressedSize = candU
+                compressedSize = candC
+                localOffset = candO
+                diskStart = candD
+                handledLegacy = true
+            } else if (!needU && needC && !needO && !needD && data.size == 16) {
+                val candU = u64At(data, 0)
+                if (candU != uncompressedSize32) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 与 32 位未压缩大小不一致")
+                }
+                compressedSize = u64At(data, 8)
+                handledLegacy = true
             }
-            uncompressedSize = u64At(data, pos)
-            pos += 8
         }
-        if (compressedSize32 == MAX_U32) {
-            if (pos + 8 > data.size) {
-                throw IOException("ZIP 中央目录项 Zip64 extra 缺少压缩大小")
+
+        if (!handledLegacy) {
+            var pos = 0
+            if (needU) {
+                if (pos + 8 > data.size) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 缺少未压缩大小")
+                }
+                uncompressedSize = u64At(data, pos)
+                pos += 8
             }
-            compressedSize = u64At(data, pos)
-            pos += 8
-        }
-        if (localOffset32 == MAX_U32) {
-            if (pos + 8 > data.size) {
-                throw IOException("ZIP 中央目录项 Zip64 extra 缺少本地头偏移")
+            if (needC) {
+                if (pos + 8 > data.size) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 缺少压缩大小")
+                }
+                compressedSize = u64At(data, pos)
+                pos += 8
             }
-            localOffset = u64At(data, pos)
-            pos += 8
-        }
-        if (diskStart16 == MAX_U16) {
-            if (pos + 4 > data.size) {
-                throw IOException("ZIP 中央目录项 Zip64 extra 缺少分卷号")
+            if (needO) {
+                if (pos + 8 > data.size) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 缺少本地头偏移")
+                }
+                localOffset = u64At(data, pos)
+                pos += 8
             }
-            diskStart = u32At(data, pos)
+            if (needD) {
+                if (pos + 4 > data.size) {
+                    throw IOException("ZIP 中央目录项 Zip64 extra 缺少分卷号")
+                }
+                diskStart = u32At(data, pos)
+            }
         }
     }
 

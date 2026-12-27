@@ -8,6 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
+import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.data.clearShareIntentExtras
+import com.cyanix.pixfold.data.extractShareRequest
+import com.cyanix.pixfold.data.resolveAppLabel
+import com.cyanix.pixfold.data.resolveReferrerPackage
 
 class MainActivity : ComponentActivity() {
     /**
@@ -36,6 +41,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             openPackOnStart = intent?.getBooleanExtra(EXTRA_OPEN_LIBRARY_PACK, false) == true
             intent?.removeExtra(EXTRA_OPEN_LIBRARY_PACK)
+            consumeShareIntent(intent)
         }
         val session = sessionViewModel.session
         setContent {
@@ -53,7 +59,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 应用已在后台时点通知走这里（`FLAG_ACTIVITY_CLEAR_TOP` 复用已有 Activity）。
+     * 应用已在后台时点通知或再次接收分享走这里（`singleTask` 复用已有 Activity 实例）。
      *
      * **这条路径比 `onCreate` 更常见**：用户点了「执行」→ 按 HOME 回桌面 →
      * 从通知点回来。只处理 `onCreate` 等于只修了「应用被杀掉」那一半。
@@ -67,6 +73,26 @@ class MainActivity : ComponentActivity() {
             openPackOnStart = true
             intent.removeExtra(EXTRA_OPEN_LIBRARY_PACK)
         }
+        consumeShareIntent(intent)
+    }
+
+    private fun consumeShareIntent(intent: Intent?) {
+        val current = intent ?: return
+        val parsed = extractShareRequest(
+            intent = current,
+            referrerPackage = resolveReferrerPackage(this),
+            packageLabelOf = { pkg -> resolveAppLabel(this, pkg) },
+        ) ?: return
+        // 直接提交给应用级会话控制器，避免复制大文件期间旋转屏幕取消协程并丢失本次分享（#r6-2）。
+        val currentSettings = SharedPrefsSettingsStore(applicationContext).load()
+        sessionViewModel.session.shareImportController.submit(
+            context = applicationContext,
+            request = parsed,
+            looseCollectionName = getString(R.string.share_loose_collection_name),
+            cleanOnLaunch = currentSettings.cleanCacheOnLaunch,
+            limitMb = currentSettings.diskCacheLimitMb,
+        )
+        clearShareIntentExtras(current)
     }
 
     companion object {

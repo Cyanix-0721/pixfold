@@ -22,6 +22,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -107,8 +108,16 @@ fun RenamePlanPage(
     executing: Boolean = false,
     /** 执行进度。仅 [executing] 为 true 时渲染。 */
     progress: TaskProgress? = null,
+    /** 进度按需读取提供者：传入时仅在进度条叶节点内读取，避免高频刷新重组整页计划表。 */
+    progressProvider: (() -> TaskProgress?)? = null,
     /** 请求中断。中断只在**项之间**生效(见 `executeRenamePlanReal`)。 */
     onCancelExecution: () -> Unit = {},
+    /** 底栏返回按钮文案覆盖；为 null 时沿用工作流 A 默认文案。 */
+    backLabel: String? = null,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 可选的随列表滚动收起的顶部内容；非 null 时筛选条随滚动吸顶。 */
+    topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
     // 计划是纯函数的结果,但本页**现在会因本地筛选状态而重组** —— 不再每次重组都重算。
     val plan = remember(collections, orders, namingState) {
@@ -117,7 +126,8 @@ fun RenamePlanPage(
     val dangers = organizeDangerActions(cleanEmptyDirs)
     // 要进 semantics{} / 作为参数传给子组件,故先在组合上下文里解析
     val cleanToggleCd = stringResource(R.string.a_plan_clean_empty_cd)
-    val backCd = stringResource(R.string.a_plan_back_cd)
+    val resolvedBackLabel = backLabel ?: stringResource(R.string.a_plan_back)
+    val backCd = backLabel ?: stringResource(R.string.a_plan_back_cd)
     val confirmCd = stringResource(R.string.a_plan_confirm_cd)
 
     // 筛选状态是**本页的**显示偏好,不上报(与 NamingPage 同样的状态提升约定)。
@@ -136,15 +146,17 @@ fun RenamePlanPage(
             .testTag(TAG_A_PLAN_PAGE),
     ) {
         // 筛选条**常驻**(用户裁决 2026-09-26):56 行的计划滚到一半想改筛选时,
-        // 不该被迫先滚回顶部。它是本页唯一不随列表滚走的控件。
-        IssueFilterRow(
-            issueCount = plan.skipped,
-            issuesOnly = issuesOnly,
-            onIssuesOnlyChange = { issuesOnly = it },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            allTag = TAG_A_PLAN_FILTER_ALL,
-            issuesTag = TAG_A_PLAN_FILTER_ISSUES,
-        )
+        // 不该被迫先滚回顶部。工作台嵌入带顶部滚动区时放入 stickyHeader 避免压在终点切换之上。
+        if (topHeaderContent == null) {
+            IssueFilterRow(
+                issueCount = plan.skipped,
+                issuesOnly = issuesOnly,
+                onIssuesOnlyChange = { issuesOnly = it },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                allTag = TAG_A_PLAN_FILTER_ALL,
+                issuesTag = TAG_A_PLAN_FILTER_ISSUES,
+            )
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -154,6 +166,26 @@ fun RenamePlanPage(
             contentPadding = PaddingValues(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
+            if (topHeaderContent != null) {
+                item(key = "top-header") {
+                    topHeaderContent()
+                }
+                stickyHeader(key = "filter-row") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        IssueFilterRow(
+                            issueCount = plan.skipped,
+                            issuesOnly = issuesOnly,
+                            onIssuesOnlyChange = { issuesOnly = it },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            allTag = TAG_A_PLAN_FILTER_ALL,
+                            issuesTag = TAG_A_PLAN_FILTER_ISSUES,
+                        )
+                    }
+                }
+            }
             item(key = "header") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -236,46 +268,49 @@ fun RenamePlanPage(
         // 且未滚到之前按钮根本没被组合。移出 LazyColumn 后与 [TAG_TO_PLAN] 一致。
         // 左 = 退回(返回命名结构),右 = 终局(确认执行)—— 与全站底栏一致(用户 2026-09-25)。
         // `onBack` 为 null 表示本页被单独使用(无多步骤流程),此时左侧为空槽。
-        if (executing) {
-            // 执行期只留进度条 + 行内取消。取消按钮挂在进度条行内由组件自己负责
-            // (见 TaskProgressBar 的 KDoc「为什么取消按钮在进度条行内」)。
-            TaskProgressBar(
-                progress = progress ?: TaskProgress(total = 0),
-                onCancel = onCancelExecution,
-            )
-        } else {
-            val back = onBack
-            PageActionBar(
-                leading = {
-                    if (back != null) {
-                        FilledTonalButton(
-                            onClick = back,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                            modifier = Modifier
-                                .testTag(TAG_STEP_BACK)
-                                .semantics { contentDescription = backCd },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.a_plan_back))
+        if (showActionBar) {
+            if (executing) {
+                // 执行期只留进度条 + 行内取消。取消按钮挂在进度条行内由组件自己负责
+                // (见 TaskProgressBar 的 KDoc「为什么取消按钮在进度条行内」)。
+                RenameProgressBarHost(
+                    progress = progress,
+                    progressProvider = progressProvider,
+                    onCancel = onCancelExecution,
+                )
+            } else {
+                val back = onBack
+                PageActionBar(
+                    leading = {
+                        if (back != null) {
+                            FilledTonalButton(
+                                onClick = back,
+                                shapes = ButtonDefaults.shapes(),
+                                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                                modifier = Modifier
+                                    .testTag(TAG_STEP_BACK)
+                                    .semantics { contentDescription = backCd },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_arrow_back),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(resolvedBackLabel)
+                            }
                         }
-                    }
-                },
-                trailing = {
-                    Button(
-                        onClick = onStartConfirm,
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier
-                            .testTag(TAG_A_PLAN_CONFIRM)
-                            .semantics { contentDescription = confirmCd },
-                    ) { Text(stringResource(R.string.a_plan_confirm)) }
-                },
-            )
+                    },
+                    trailing = {
+                        Button(
+                            onClick = onStartConfirm,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .testTag(TAG_A_PLAN_CONFIRM)
+                                .semantics { contentDescription = confirmCd },
+                        ) { Text(stringResource(R.string.a_plan_confirm)) }
+                    },
+                )
+            }
         }
     }
 
@@ -290,6 +325,18 @@ fun RenamePlanPage(
             onCancel = onCancelConfirm,
         )
     }
+}
+
+@Composable
+private fun RenameProgressBarHost(
+    progress: TaskProgress?,
+    progressProvider: (() -> TaskProgress?)?,
+    onCancel: () -> Unit,
+) {
+    TaskProgressBar(
+        progress = progressProvider?.invoke() ?: progress ?: TaskProgress(total = 0),
+        onCancel = onCancel,
+    )
 }
 
 @Composable

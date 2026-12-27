@@ -61,8 +61,13 @@ class ThumbnailCache(
     fun put(uri: String, bitmap: ImageBitmap) = synchronized(lock) {
         // 同一 uri 覆盖时先把旧账扣掉，否则重复加载同一张会让账目越滚越大。
         entries.remove(uri)?.let { this.bytes -= entryBytesOf(it) }
+        if (bytes < 0L) bytes = 0L
+        if (maxEntries <= 0) return@synchronized
+        val entryBytes = entryBytesOf(bitmap)
+        // 单张图本身就超过字节总预算时直接跳过缓存，避免先清光所有已热缓存再把自身淘汰。
+        if (maxBytes > 0L && entryBytes > maxBytes) return@synchronized
         entries[uri] = bitmap
-        this.bytes += entryBytesOf(bitmap)
+        this.bytes += entryBytes
         trim()
     }
 
@@ -73,10 +78,9 @@ class ThumbnailCache(
     }
 
     private fun trim() {
-        // 双约束：字节超了 或 条目超了都要淘汰。字节是主约束（大图几张就吃满），
-        // 条目数是兜底（防止极小的图把 map 撑爆）。accessOrder = true ⇒ 迭代器头部
-        // 即最久未用，`remove()` 摘掉刚取出的那个就是标准 LRU 淘汰。
-        while ((bytes > maxBytes || entries.size > maxEntries) && entries.isNotEmpty()) {
+        // 双约束：字节超了（仅在 maxBytes > 0 时生效；<= 0 退化为纯条目上限）或 条目超了都要淘汰。
+        // accessOrder = true ⇒ 迭代器头部即最久未用，`remove()` 摘掉刚取出的那个就是标准 LRU 淘汰。
+        while (((maxBytes > 0L && bytes > maxBytes) || entries.size > maxEntries) && entries.isNotEmpty()) {
             val eldest = entries.entries.iterator()
             val entry = eldest.next()
             eldest.remove()

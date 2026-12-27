@@ -369,4 +369,78 @@ class CachingThumbnailSourceTest {
         preview.thumbnail("content://doc/p1", 1200, 2400)
         assertEquals(5, platform.calls.size, "淘汰后的条目再次请求应重新解码")
     }
+
+    @Test
+    fun `clearCache 后在途旧请求返回不得污染新缓存`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ImageBitmap?>()
+        val delegate = object : ThumbnailSource {
+            override suspend fun thumbnail(uri: String, widthPx: Int, heightPx: Int): ImageBitmap? {
+                started.complete(Unit)
+                return release.await()
+            }
+        }
+        val source = CachingThumbnailSource(delegate, budget(concurrent = 4, entries = 8))
+
+        val inFlightOld = async { source.thumbnail("content://old-ws/1", 256, 256) }
+        started.await()
+
+        // 切工作区触发清空
+        source.clearCache()
+
+        // 旧请求此时才完成解码
+        val oldBmp = FakeBitmap(256, 256)
+        release.complete(oldBmp)
+        assertEquals(oldBmp, inFlightOld.await())
+
+        // 清空前的旧位图绝不能写进新缓存
+        assertNull(source.peek("content://old-ws/1"), "clearCache 前发起的在途请求不得回写污染新缓存")
+        assertEquals(0, source.cachedCount)
+    }
+
+    @Test
+    fun `PreviewImageCacheSource deduplicates concurrent in-flight decodes and drops stale pre-clear bitmaps`() = runTest {
+        val calls = AtomicInteger(0)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ImageBitmap?>()
+        val delegate = object : ThumbnailSource {
+            override suspend fun thumbnail(uri: String, widthPx: Int, heightPx: Int): ImageBitmap? {
+                calls.incrementAndGet()
+                started.complete(Unit)
+                return release.await()
+            }
+        }
+        val preview = PreviewImageCacheSource(delegate, maxEntries = 3)
+
+        val r1 = async { preview.thumbnail("content://doc/4k", 2048, 3072) }
+        started.await()
+        val r2 = async { preview.thumbnail("content://doc/4k", 2048, 3072) }
+        runCurrent()
+
+        val bmp = FakeBitmap(256, 256)
+        release.complete(bmp)
+        assertEquals(bmp, r1.await())
+        assertEquals(bmp, r2.await())
+        assertEquals(1, calls.get(), "相同预览键的并发请求必须合并为一次解码，防止峰值内存翻倍")
+        assertEquals(1, preview.cachedCount)
+
+        // 第二阶段：验证 clearCache 拦截在途旧预览图回写
+        val started2 = CompletableDeferred<Unit>()
+        val release2 = CompletableDeferred<ImageBitmap?>()
+        val preview2 = PreviewImageCacheSource(
+            delegate = object : ThumbnailSource {
+                override suspend fun thumbnail(uri: String, widthPx: Int, heightPx: Int): ImageBitmap? {
+                    started2.complete(Unit)
+                    return release2.await()
+                }
+            },
+            maxEntries = 3,
+        )
+        val oldReq = async { preview2.thumbnail("content://old/p1", 1200, 1800) }
+        started2.await()
+        preview2.clearCache()
+        release2.complete(FakeBitmap(256, 256))
+        oldReq.await()
+        assertEquals(0, preview2.cachedCount, "clearCache 前发起的预览解码完成后不得回写新缓存")
+    }
 }

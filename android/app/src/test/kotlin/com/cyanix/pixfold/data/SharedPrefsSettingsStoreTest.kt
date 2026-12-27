@@ -43,6 +43,9 @@ class SharedPrefsSettingsStoreTest {
         const val KEY_COLUMNS_PORTRAIT = "columns_portrait"
         const val KEY_COLUMNS_LANDSCAPE = "columns_landscape"
         const val KEY_REFRESH_RATE_HZ = "refresh_rate_hz"
+        const val KEY_CLEAN_CACHE_ON_LAUNCH = "clean_cache_on_launch"
+        const val KEY_DISK_CACHE_AUTO_CLEAN_LEGACY = "disk_cache_auto_clean"
+        const val KEY_DISK_CACHE_LIMIT_MB = "disk_cache_limit_mb"
 
         /**
          * 每个构造参数一个**非默认**样本值,顺序 = [PixFoldSettings] 的声明顺序,
@@ -60,6 +63,8 @@ class SharedPrefsSettingsStoreTest {
             "landscapeDefaultColumns" to 7,
             "language" to AppLanguage.English,
             "preferredRefreshRateHz" to 120,
+            "cleanCacheOnLaunch" to false,
+            "diskCacheLimitMb" to 1024,
         )
     }
 
@@ -98,6 +103,8 @@ class SharedPrefsSettingsStoreTest {
         landscapeDefaultColumns = 7,
         language = AppLanguage.English,
         preferredRefreshRateHz = 120,
+        cleanCacheOnLaunch = false,
+        diskCacheLimitMb = 2048,
     )
 
     /**
@@ -254,6 +261,44 @@ class SharedPrefsSettingsStoreTest {
         listOf(0, -60).forEach { illegal ->
             prefs().edit().putInt(KEY_REFRESH_RATE_HZ, illegal).commit()
             assertNull(store().load().preferredRefreshRateHz, "非法刷新率 $illegal 应回退为 null")
+        }
+    }
+
+    @Test
+    fun `disk cache settings persist, migrate legacy enum key, remove absent limit key, and reject illegal values`() {
+        val initial = store().load()
+        assertEquals(true, initial.cleanCacheOnLaunch)
+        assertNull(initial.diskCacheLimitMb)
+
+        // Legacy migration: "Off" -> false, duration/OnLaunch/unknown -> true
+        prefs().edit().putString(KEY_DISK_CACHE_AUTO_CLEAN_LEGACY, "Off").commit()
+        assertEquals(false, store().load().cleanCacheOnLaunch)
+
+        listOf("OnLaunch", "Hours24", "Hours1", "Days7", "RemovedPreset").forEach { legacy ->
+            prefs().edit().putString(KEY_DISK_CACHE_AUTO_CLEAN_LEGACY, legacy).commit()
+            assertEquals(true, store().load().cleanCacheOnLaunch, "Legacy value $legacy should migrate to true")
+        }
+
+        store().save(
+            PixFoldSettings(
+                cleanCacheOnLaunch = false,
+                diskCacheLimitMb = 512,
+            ),
+        )
+        assertEquals(false, prefs().getBoolean(KEY_CLEAN_CACHE_ON_LAUNCH, true))
+        assertEquals(false, prefs().contains(KEY_DISK_CACHE_AUTO_CLEAN_LEGACY), "保存后应移除旧 key")
+        assertEquals(512, prefs().getInt(KEY_DISK_CACHE_LIMIT_MB, 0))
+        assertEquals(false, store().load().cleanCacheOnLaunch)
+        assertEquals(512, store().load().diskCacheLimitMb)
+
+        store().save(PixFoldSettings(cleanCacheOnLaunch = true, diskCacheLimitMb = null))
+        assertEquals(true, store().load().cleanCacheOnLaunch)
+        assertNull(store().load().diskCacheLimitMb)
+        assertEquals(false, prefs().contains(KEY_DISK_CACHE_LIMIT_MB), "null 应移除 disk_cache_limit_mb key")
+
+        listOf(0, -256).forEach { illegal ->
+            prefs().edit().putInt(KEY_DISK_CACHE_LIMIT_MB, illegal).commit()
+            assertNull(store().load().diskCacheLimitMb, "非法缓存上限 $illegal 应回退为 null")
         }
     }
 }

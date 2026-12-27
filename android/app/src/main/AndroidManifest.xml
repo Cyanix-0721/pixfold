@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!--
       D2b「后台任务与进度」：打包任务跑在前台服务里（见 <service> 的注释）。
 
@@ -34,6 +35,14 @@
       能正常显示实时活动即是反证。
     -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!--
+      用户主动在「设置 → 行为 → 忽略电池优化」点击时弹系统原生一键确认窗（仅按需触发，
+      不首次启动弹窗打扰），用于减少大体积 CBZ 后台打包被国产 ROM 限频/强杀。
+      自用与 GitHub Release 分发，按规约显式压制 Play 向 BatteryLife 告警。
+    -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
     <!--
       android:enableOnBackInvokedCallback="true" —— 启用 Android 13+ 的预测性返回
       (predictive back)。targetSdk 33+ 默认即为 true,这里**显式声明**以表明意图:
@@ -76,10 +85,30 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
+            <!-- r6 实测：singleTop 在 ColorOS/Android 16 intentresolver (flg=0x1b0800c3, NEW_TASK|MULTIPLE_TASK)
+                 下会为热启动分享新建第二个任务栈，改 singleTask 统一经 onNewIntent 复用现有实例。 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- S8 分享入口：单本 CBZ/ZIP 或单图直达；*/* 兜底兼容 QQ/微信等标错 MIME 的 .cbz。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

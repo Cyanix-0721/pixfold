@@ -9,7 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -167,7 +167,7 @@ class ResetAllTest {
      */
     @Test
     fun `returning home resets the workflow so re-entering starts clean`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：校验旧双卡片首页重置契约
 
         rule.onNodeWithText(TestText.of(R.string.home_workflow_a)).performClick()
         rule.waitForIdle()

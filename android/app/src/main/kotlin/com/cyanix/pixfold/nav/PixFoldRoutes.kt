@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
  *   若把步骤做成 `Step(index: Int)` 这种单一带参 route,所有步骤都是同类实例,无法区分。
  */
 
-// ---------------------------------------------------------------- 根导航(6 个目的地)
+// ---------------------------------------------------------------- 根导航(8 个目的地)
 
 /** 首页(导航图起点)。在首页按返回 = 交回系统(退出应用)。 */
 @Serializable
@@ -35,6 +35,26 @@ data object SettingsRoute : NavKey
 /** 开放源代码许可页(从设置页进入)。 */
 @Serializable
 data object LicensesRoute : NavKey
+
+/** 活动中心(S1 占位页,预留 S6 接入执行历史、撤销与失败项重试)。 */
+@Serializable
+data object ActivityRoute : NavKey
+
+/** 图集工作台(S1):围绕单个图集组织「页面 / 信息 / 交付」。 */
+@Serializable
+data class CollectionWorkbenchRoute(val collectionId: String) : NavKey
+
+/** 批量打包(S4):从书架多选进入，复用 PackPreviewPage 打包所选图集。 */
+@Serializable
+data class BatchPackRoute(val collectionIds: List<String>) : NavKey
+
+/** 批量改名规则台(S5):一屏规则 + 模板 + 实时预览表。 */
+@Serializable
+data class BatchRenameRoute(val collectionIds: List<String>) : NavKey
+
+/** 分享入口落地页(S8):多本归档列表「收到 N 本」与不支持载荷说明。 */
+@Serializable
+data object ShareImportRoute : NavKey
 
 /** 工作流 A:图片整理与命名。 */
 @Serializable

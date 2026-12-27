@@ -59,6 +59,8 @@ data class ExecEntry(
      * 本就产不出 uri,`null` 正是它们的正确取值。
      */
     val uri: String? = null,
+    /** 改名失败时记录计划原本想改成的目标文件名，供活动中心单项重试保持原序号。 */
+    val intendedTarget: String? = null,
 ) {
     init {
         // ---- 不变式:只有"成功"才产生输出(createdPath 非空 ⟺ Succeeded) ----

@@ -1,7 +1,10 @@
 package com.cyanix.pixfold.data.coil
 
+import android.content.Context
 import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
 import coil3.BitmapImage
+import coil3.ImageLoader
 import coil3.asImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -13,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * CoilThumbnailSource 的单测。
@@ -66,5 +70,21 @@ class CoilThumbnailSourceTest {
     fun cancellation_is_rethrown() = runTest {
         val source = CoilThumbnailSource { _, _, _ -> throw CancellationException("cancelled") }
         assertFailsWith<CancellationException> { source.thumbnail("content://x", 128, 128) }
+    }
+
+    @Test
+    fun shutdown_image_loader_returns_null_without_cancelling_active_caller() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val loader = ImageLoader.Builder(context).build()
+        loader.shutdown()
+
+        val fetcher = ImageLoaderCoilImageFetcher(context, loader)
+        val source = CoilThumbnailSource(fetcher)
+
+        assertNull(
+            source.thumbnail("content://test/after-shutdown.jpg", 128, 128),
+            "ImageLoader 已 shutdown 时应安全返回 null，而非抛出 CancellationException 误杀存活调用方",
+        )
+        assertTrue(true)
     }
 }

@@ -2,15 +2,35 @@ package com.cyanix.pixfold
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import coil3.ImageLoader
 import coil3.request.CachePolicy
 import com.cyanix.pixfold.data.coil.CoilThumbnailSource
 import com.cyanix.pixfold.data.coil.ImageLoaderCoilImageFetcher
 import com.cyanix.pixfold.data.saf.AndroidSafSource
+import com.cyanix.pixfold.data.saf.SafArchiveIndexProbe
+import com.cyanix.pixfold.data.saf.SafArchiveReader
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskSettled
+import com.cyanix.pixfold.data.task.PackTaskState
+import com.cyanix.pixfold.data.task.TaskNotificationTarget
+import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
+import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
+import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
+import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
+import com.cyanix.pixfold.domain.bench.buildInitialBenchState
+import com.cyanix.pixfold.domain.bench.defaultDeliveryEndpointFor
+import com.cyanix.pixfold.domain.bench.reconcileBenchState
+import com.cyanix.pixfold.domain.comic.withComicInfoValues
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.NamingState
@@ -19,17 +39,326 @@ import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.domain.organize.reconcileNamingState
 import com.cyanix.pixfold.domain.organize.reconcileOrganizeState
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdater
+import com.cyanix.pixfold.domain.pack.UpdateFailure
+import com.cyanix.pixfold.domain.plan.ExecutionReport
+import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.WorkspaceSource
+import com.cyanix.pixfold.domain.task.CancellationToken
+import com.cyanix.pixfold.ui.bench.ArchiveProbeLoader
 import com.cyanix.pixfold.ui.library.LibraryVolumeLoader
 import com.cyanix.pixfold.ui.organize.ViewMode
+import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.workspace.CachingThumbnailSource
 import com.cyanix.pixfold.ui.workspace.PreviewImageCacheSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceController
+import com.cyanix.pixfold.ui.workspace.WorkspaceState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 书架多选批量更新 CBZ 元数据的会话级控制器。
+ *
+ * 托管在 [PixFoldSession] 上，确保 Activity 因旋转/分屏/动态取色重建时：
+ * - 在途更新协程不被 Compose `rememberCoroutineScope()` 取消；
+ * - 进度、取消态、单卷结果与完成标记原样保留。
+ */
+@Stable
+class BatchCbzUpdateSessionController(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    var running: Boolean by mutableStateOf(false)
+        private set
+    var cancelling: Boolean by mutableStateOf(false)
+        private set
+    var currentIndex: Int by mutableIntStateOf(0)
+        private set
+    var currentTotal: Int by mutableIntStateOf(0)
+        private set
+    var currentName: String by mutableStateOf("")
+        private set
+    var outcomes: Map<String, CbzMetaUpdateOutcome> by mutableStateOf(emptyMap())
+        private set
+    var finishedOnce: Boolean by mutableStateOf(false)
+        private set
+    var busyError: Boolean by mutableStateOf(false)
+        private set
+    var errorMessage: String? by mutableStateOf(null)
+        private set
+
+    private var activeToken: CancellationToken? = null
+    private var activeJob: Job? = null
+    private var foregroundBacked: Boolean = false
+    private val emittedUpdatedIds = HashSet<String>()
+    private var latestOnVolumeUpdated: (ComicVolume) -> Unit = {}
+    private var latestOnWorkspaceMutated: () -> Unit = {}
+    private var latestOnActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> }
+
+    /** 更新回调引用（Activity 重建后指向最新宿主，避免回调打到旧实例）。 */
+    fun updateCallbacks(
+        onVolumeUpdated: (ComicVolume) -> Unit,
+        onWorkspaceMutated: () -> Unit,
+        onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+    ) {
+        latestOnVolumeUpdated = onVolumeUpdated
+        latestOnWorkspaceMutated = onWorkspaceMutated
+        latestOnActivityRecorded = onActivityRecorded
+    }
+
+    /** 启动批量更新；若已有任务在途或目标列表为空则忽略。 */
+    fun start(
+        targets: List<BatchCbzVolumeDiff>,
+        metaUpdater: CbzMetaUpdater?,
+        onVolumeUpdated: (ComicVolume) -> Unit,
+        onWorkspaceMutated: () -> Unit,
+        onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+        workspaceTreeUri: String? = null,
+        workspaceRootName: String = "",
+        foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
+    ) {
+        if (running || targets.isEmpty()) return
+        updateCallbacks(onVolumeUpdated, onWorkspaceMutated, onActivityRecorded)
+        busyError = false
+        errorMessage = null
+
+        if (foregroundMetaEnqueuer != null && workspaceTreeUri != null) {
+            val request = UpdateMetadataTaskRequest(
+                treeUri = workspaceTreeUri,
+                rootDisplayName = workspaceRootName,
+                targets = targets,
+                workspaceName = workspaceRootName,
+                ownerTag = FOREGROUND_OWNER_TAG,
+                returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+            )
+            val accepted = runCatching { foregroundMetaEnqueuer(request) }.getOrElse { err ->
+                errorMessage = err.message ?: err::class.simpleName
+                return
+            }
+            if (!accepted) {
+                busyError = true
+                return
+            }
+            startObservingForeground(targets)
+            return
+        }
+
+        val updater = metaUpdater ?: return
+        foregroundBacked = false
+        emittedUpdatedIds.clear()
+        val token = CancellationToken()
+        activeToken = token
+        cancelling = false
+        running = true
+        currentIndex = 0
+        currentTotal = targets.size
+        currentName = targets.first().displayName
+        val nextOutcomes = outcomes.toMutableMap()
+        targets.forEach { nextOutcomes.remove(it.volume.id) }
+        outcomes = nextOutcomes
+
+        activeJob = scope.launch {
+            var anyUpdated = false
+            try {
+                for ((idx, entry) in targets.withIndex()) {
+                    if (token.isCancelled) {
+                        val cancelledMap = outcomes.toMutableMap()
+                        cancelledMap[entry.volume.id] = CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled)
+                        outcomes = cancelledMap
+                        continue
+                    }
+                    currentIndex = idx + 1
+                    currentName = entry.displayName
+                    val result = withCancellationToken(token) {
+                        withContext(ioDispatcher) {
+                            runCatching {
+                                updater.update(
+                                    plan = entry.plan,
+                                    volume = entry.volume,
+                                    shouldStop = { token.isCancelled },
+                                    onProgress = { _, _ -> },
+                                )
+                            }.getOrElse { err ->
+                                if (err is CancellationException) throw err
+                                CbzMetaUpdateOutcome.Failed(
+                                    reason = UpdateFailure.ReadFailed,
+                                    detail = err.message ?: err::class.simpleName,
+                                )
+                            }
+                        }
+                    }
+                    val updatedMap = outcomes.toMutableMap()
+                    updatedMap[entry.volume.id] = result
+                    outcomes = updatedMap
+                    if (result is CbzMetaUpdateOutcome.Updated) {
+                        anyUpdated = true
+                        latestOnVolumeUpdated(withComicInfoValues(entry.volume, entry.plan.comicInfoXml))
+                    }
+                }
+            } finally {
+                running = false
+                cancelling = false
+                activeToken = null
+                activeJob = null
+                if (outcomes.isNotEmpty()) {
+                    finishedOnce = true
+                    val reportEntries = targets.mapNotNull { e ->
+                        val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                        Triple(e.volume.id, e.displayName, outcome)
+                    }
+                    if (reportEntries.isNotEmpty()) {
+                        latestOnActivityRecorded(ActivityKind.UpdateMetadata, buildCbzUpdateReport(reportEntries))
+                    }
+                }
+                if (anyUpdated) latestOnWorkspaceMutated()
+            }
+        }
+    }
+
+    private fun startObservingForeground(targets: List<BatchCbzVolumeDiff>) {
+        val targetById = targets.associateBy { it.volume.id }
+        foregroundBacked = true
+        emittedUpdatedIds.clear()
+        running = true
+        cancelling = false
+        finishedOnce = false
+        currentIndex = 0
+        currentTotal = targets.size
+        currentName = targets.first().displayName
+        val baseOutcomes = outcomes.toMutableMap()
+        targets.forEach { baseOutcomes.remove(it.volume.id) }
+        outcomes = baseOutcomes
+
+        activeJob = scope.launch {
+            var anyUpdated = false
+            PackTaskBus.state.collect { busState ->
+                when (busState) {
+                    is PackTaskState.Running -> {
+                        if (busState.ownerTag != FOREGROUND_OWNER_TAG ||
+                            busState.kind != ForegroundTaskKind.UpdateMetadata
+                        ) {
+                            return@collect
+                        }
+                        cancelling = busState.cancelling
+                        currentIndex = busState.progress.processed
+                        currentTotal = busState.progress.total
+                        busState.currentItemName?.let { currentName = it }
+                        if (busState.metaOutcomes.isNotEmpty()) {
+                            val merged = outcomes.toMutableMap()
+                            merged.putAll(busState.metaOutcomes)
+                            outcomes = merged
+                            busState.metaOutcomes.forEach { (id, outcome) ->
+                                if (outcome is CbzMetaUpdateOutcome.Updated && emittedUpdatedIds.add(id)) {
+                                    anyUpdated = true
+                                    targetById[id]?.let { entry ->
+                                        latestOnVolumeUpdated(
+                                            withComicInfoValues(entry.volume, entry.plan.comicInfoXml),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is PackTaskState.Settled -> {
+                        if (busState.ownerTag != FOREGROUND_OWNER_TAG) return@collect
+                        val settled = PackTaskBus.consumeResultFor(FOREGROUND_OWNER_TAG) ?: return@collect
+                        when (settled) {
+                            is PackTaskSettled.MetaUpdateDone -> {
+                                val merged = outcomes.toMutableMap()
+                                merged.putAll(settled.outcomes)
+                                outcomes = merged
+                                settled.outcomes.forEach { (id, outcome) ->
+                                    if (outcome is CbzMetaUpdateOutcome.Updated && emittedUpdatedIds.add(id)) {
+                                        anyUpdated = true
+                                        targetById[id]?.let { entry ->
+                                            latestOnVolumeUpdated(
+                                                withComicInfoValues(entry.volume, entry.plan.comicInfoXml),
+                                            )
+                                        }
+                                    }
+                                }
+                                finishedOnce = true
+                                val reportEntries = targets.mapNotNull { e ->
+                                    val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                                    Triple(e.volume.id, e.displayName, outcome)
+                                }
+                                if (reportEntries.isNotEmpty()) {
+                                    latestOnActivityRecorded(
+                                        ActivityKind.UpdateMetadata,
+                                        buildCbzUpdateReport(reportEntries),
+                                    )
+                                }
+                                if (anyUpdated) latestOnWorkspaceMutated()
+                            }
+                            is PackTaskSettled.Error -> errorMessage = settled.message
+                            is PackTaskSettled.Rejected -> errorMessage = settled.message
+                            is PackTaskSettled.Done, is PackTaskSettled.Cancelled -> Unit
+                        }
+                        running = false
+                        cancelling = false
+                        foregroundBacked = false
+                        activeJob = null
+                        throw CancellationException("foreground observation completed")
+                    }
+                    PackTaskState.Idle -> Unit
+                }
+            }
+        }
+    }
+
+    /** 请求取消当前在途更新。 */
+    fun cancel() {
+        if (!running) return
+        cancelling = true
+        if (foregroundBacked) {
+            PackTaskBus.requestCancel()
+        } else {
+            activeToken?.cancel()
+        }
+    }
+
+    /** 在非运行态清空本轮进度与结果（供关闭面板时复位）。 */
+    fun reset() {
+        if (running) return
+        cancelling = false
+        currentIndex = 0
+        currentTotal = 0
+        currentName = ""
+        outcomes = emptyMap()
+        finishedOnce = false
+        busyError = false
+        errorMessage = null
+        emittedUpdatedIds.clear()
+    }
+
+    /** 会话销毁时取消在途任务并释放回调引用。 */
+    fun close() {
+        if (!foregroundBacked) {
+            activeToken?.cancel()
+        }
+        activeJob?.cancel()
+        activeToken = null
+        activeJob = null
+        foregroundBacked = false
+        running = false
+        cancelling = false
+        latestOnVolumeUpdated = {}
+        latestOnWorkspaceMutated = {}
+        latestOnActivityRecorded = { _, _ -> }
+    }
+
+    companion object {
+        internal const val FOREGROUND_OWNER_TAG = "batch_meta_update"
+    }
+}
 
 /**
  * 跨配置变更存活的应用级会话容器（P1 #7）。
@@ -38,6 +367,7 @@ import kotlinx.coroutines.cancel
  * - [workspaceController]：SAF 目录授权状态机、扫描协程与 `ContentObserver`；
  * - [coilImageLoader] / [thumbnailSource] / [previewImageSource]：解码器与内存 LRU 缓存；
  * - [volumeLoader]：工作流 B 异步卷探测与手工元数据编辑；
+ * - [safArchiveReader] / [archiveIndexProbe] / [archiveProbeLoader]：S2 归档目录索引缓存与异步探测；
  * - [organizeState] / [namingState] / [activeCollectionId] / [activeLibraryVolumeId]：工作流未保存编辑态。
  *
  * 生产路径由 [PixFoldSessionViewModel] 持有并在 `onCleared()` 中调 [close]；
@@ -51,6 +381,11 @@ class PixFoldSession(
     val previewImageSource: PreviewImageCacheSource,
     val workspaceController: WorkspaceController,
     val volumeLoader: LibraryVolumeLoader,
+    val safArchiveReader: SafArchiveReader,
+    val archiveIndexProbe: ArchiveIndexProbe,
+    val archiveProbeLoader: ArchiveProbeLoader,
+    val batchCbzUpdateController: BatchCbzUpdateSessionController,
+    val shareImportController: ShareImportSessionController,
     private val ownedScope: CoroutineScope? = null,
     private val onShutdownImageLoader: () -> Unit = { coilImageLoader.shutdown() },
 ) {
@@ -60,6 +395,12 @@ class PixFoldSession(
     var organizeState: OrganizeState by mutableStateOf(organizeStateOf(emptyList()))
     var namingState: NamingState by mutableStateOf(NamingState(namingSchemeSeedOf(emptyList())))
     var activeLibraryVolumeId: String? by mutableStateOf(null)
+    /** S1 工作区处理台状态：返回首页时保留确认/忽略与展开态，仅切换工作区时重置。 */
+    var benchState: WorkspaceBenchState by mutableStateOf(
+        buildInitialBenchState(workspaceKey = null, collections = emptyList()),
+    )
+    /** S1 图集工作台各集合的交付终点覆盖；仅切换工作区时重置。 */
+    var workbenchEndpoints: Map<String, DeliveryEndpoint> by mutableStateOf(emptyMap())
 
     var isClosed: Boolean = false
         private set
@@ -70,6 +411,9 @@ class PixFoldSession(
     private var organizeInitialized: Boolean = false
     private var organizeWorkspaceKey: String? = null
     private var lastReconciledCollections: List<ImageCollection> = emptyList()
+    private var benchInitialized: Boolean = false
+    private var benchWorkspaceKey: String? = null
+    private var lastBenchCollections: List<ImageCollection> = emptyList()
 
     /**
      * 仅在会话首次启动时执行冷启动恢复（`prime` 或 `restore`）。
@@ -95,10 +439,14 @@ class PixFoldSession(
         if (!observedWorkspaceKeyInitialized) {
             observedWorkspaceKeyInitialized = true
             observedWorkspaceKey = workspaceKey
+            archiveProbeLoader.syncWorkspace(workspaceKey)
             return
         }
         if (observedWorkspaceKey != workspaceKey) {
             observedWorkspaceKey = workspaceKey
+            archiveProbeLoader.cancelAll()
+            archiveProbeLoader.syncWorkspace(workspaceKey)
+            safArchiveReader.clearCache()
             thumbnailSource.clearCache()
             previewImageSource.clearCache()
         }
@@ -127,6 +475,74 @@ class PixFoldSession(
             lastReconciledCollections = collections
             organizeState = reconcileOrganizeState(organizeState, collections)
             namingState = reconcileNamingState(namingState, collections)
+        }
+    }
+
+    /**
+     * 组合期同步工作区处理台状态：
+     * - 仅切换工作区（或回到 [WorkspaceState.None]）时重置确认/忽略、展开态与交付终点；
+     * - 同工作区 [WorkspaceState.Ready] 集合变更时调用 [reconcileBenchState] 保留人工决定；
+     * - [WorkspaceState.Loading] / [WorkspaceState.Denied] / [WorkspaceState.Failed] 不拿空表覆盖已有状态。
+     */
+    fun syncBenchState(
+        workspaceState: WorkspaceState,
+        collections: List<ImageCollection>,
+    ) {
+        when (workspaceState) {
+            WorkspaceState.None -> {
+                if (!benchInitialized || benchWorkspaceKey != null || lastBenchCollections.isNotEmpty()) {
+                    benchInitialized = true
+                    benchWorkspaceKey = null
+                    lastBenchCollections = emptyList()
+                    benchState = buildInitialBenchState(workspaceKey = null, collections = emptyList())
+                    workbenchEndpoints = emptyMap()
+                }
+            }
+            is WorkspaceState.Idle -> {
+                val key = workspaceState.handle.treeUri
+                if (!benchInitialized || benchWorkspaceKey != key) {
+                    benchInitialized = true
+                    benchWorkspaceKey = key
+                    lastBenchCollections = emptyList()
+                    benchState = buildInitialBenchState(workspaceKey = key, collections = emptyList())
+                    workbenchEndpoints = emptyMap()
+                }
+            }
+            is WorkspaceState.Ready -> {
+                val key = workspaceState.handle.treeUri
+                if (!benchInitialized || benchWorkspaceKey != key) {
+                    benchInitialized = true
+                    benchWorkspaceKey = key
+                    lastBenchCollections = collections
+                    benchState = buildInitialBenchState(workspaceKey = key, collections = collections)
+                    workbenchEndpoints = emptyMap()
+                } else if (lastBenchCollections != collections) {
+                    lastBenchCollections = collections
+                    benchState = reconcileBenchState(benchState, key, collections)
+                    val validIds = collections.mapTo(HashSet()) { it.id }
+                    val pruned = workbenchEndpoints.filterKeys { it in validIds }
+                    if (pruned.size != workbenchEndpoints.size) {
+                        workbenchEndpoints = pruned
+                    }
+                }
+            }
+            WorkspaceState.Loading, is WorkspaceState.Denied, is WorkspaceState.Failed -> Unit
+        }
+    }
+
+    /** 读取指定图集当前生效的交付终点（用户覆盖优先，否则按领域建议默认）。 */
+    fun endpointFor(collection: ImageCollection): DeliveryEndpoint =
+        workbenchEndpoints[collection.id] ?: defaultDeliveryEndpointFor(collection)
+
+    /** 更新指定图集的交付终点。 */
+    fun setEndpoint(collectionId: String, endpoint: DeliveryEndpoint) {
+        workbenchEndpoints = workbenchEndpoints + (collectionId to endpoint)
+    }
+
+    /** 清除指定图集的交付终点覆盖（回到默认建议）。 */
+    fun clearEndpoint(collectionId: String) {
+        if (collectionId in workbenchEndpoints) {
+            workbenchEndpoints = workbenchEndpoints - collectionId
         }
     }
 
@@ -160,6 +576,10 @@ class PixFoldSession(
         isClosed = true
         workspaceController.close()
         volumeLoader.cancelProbe()
+        archiveProbeLoader.cancelAll()
+        batchCbzUpdateController.close()
+        shareImportController.close()
+        safArchiveReader.clearCache()
         thumbnailSource.clearCache()
         previewImageSource.clearCache()
         onShutdownImageLoader()
@@ -211,7 +631,17 @@ internal fun createDefaultPixFoldSession(
     val activeScope = scope ?: requireNotNull(ownedScope)
     val source = workspaceSourceOverride ?: AndroidSafSource(appContext)
     val loader = createPixFoldImageLoader(appContext)
-    val coilThumb = CoilThumbnailSource(ImageLoaderCoilImageFetcher(appContext, loader))
+    val safArchiveReader = SafArchiveReader(appContext)
+    val archiveIndexProbe = SafArchiveIndexProbe(safArchiveReader)
+    val coilThumb = CoilThumbnailSource(
+        ImageLoaderCoilImageFetcher(
+            context = appContext,
+            imageLoader = loader,
+            archiveEntryBytes = { uri, path ->
+                safArchiveReader.readEntryBytes(uri.toUri(), path)
+            },
+        ),
+    )
     val thumbnailSource = CachingThumbnailSource(coilThumb)
     val previewImageSource = PreviewImageCacheSource(coilThumb)
     val controller = WorkspaceController(
@@ -225,6 +655,18 @@ internal fun createDefaultPixFoldSession(
         scope = activeScope,
         ioDispatcher = probeDispatcher,
     )
+    val archiveProbeLoader = ArchiveProbeLoader(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
+    val batchCbzUpdateController = BatchCbzUpdateSessionController(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
+    val shareImportController = ShareImportSessionController(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
     return PixFoldSession(
         workspaceSource = source,
         coilImageLoader = loader,
@@ -232,6 +674,11 @@ internal fun createDefaultPixFoldSession(
         previewImageSource = previewImageSource,
         workspaceController = controller,
         volumeLoader = volumeLoader,
+        safArchiveReader = safArchiveReader,
+        archiveIndexProbe = archiveIndexProbe,
+        archiveProbeLoader = archiveProbeLoader,
+        batchCbzUpdateController = batchCbzUpdateController,
+        shareImportController = shareImportController,
         ownedScope = ownedScope,
         onShutdownImageLoader = onShutdownImageLoader ?: { loader.shutdown() },
     )

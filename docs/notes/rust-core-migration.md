@@ -69,6 +69,8 @@ Kotlin (domain)                       Rust (pixfold-core)
 | 产物 | `app/build/rustJniLibs/<abi>/libpixfold_core.so`（经 Variant API `addGeneratedSourceDirectory` 进 jniLibs） |
 | JVM 单测 | `app/build/rustHostLib/pixfold_core.dll`（java.library.path 由 `testOptions.unitTests.all` 设） |
 
+> **2026-12-25 追记**：本机已安装 Visual Studio Build Tools 2026（VCTools）并切回 `stable-x86_64-pc-windows-msvc` host（原 GNU 工具链已卸载）；`android/app/build.gradle.kts` 默认工具链与 host 三元组已同步迁至 `windows-msvc`，详见 [`environment.md`](environment.md) §12.9。
+
 ### 踩过的坑（按发生顺序，都有实测）
 
 1. **mise 的 rustup 默认 msvc host 要 VS 的 `link.exe`** —— 本机只有 VS Installer 没有 C++ 工具。
@@ -107,8 +109,8 @@ HANDBOOK §8.1「零三方依赖」是刻意约定；Rust 化是明确破例。�
 # 四道闸门（含 Rust 交叉编译 + host 编译）
 bash android/gate.sh
 
-# 只跑 Rust 的测试（不需要 Android 工具链）
-cd rust && cargo test --target x86_64-pc-windows-gnu
+# 只跑 Rust 的测试（不需要 Android 工具链；2026-12-25 追记：当前宿主已切 MSVC）
+cd rust && cargo test --target x86_64-pc-windows-msvc
 
 # 改 Rust 之后：只需 bash android/gate.sh（cargoBuildAndroid / cargoBuildHost 只把源码与 Cargo 清单声明为输入并排除 target，会自己重跑）
 ```

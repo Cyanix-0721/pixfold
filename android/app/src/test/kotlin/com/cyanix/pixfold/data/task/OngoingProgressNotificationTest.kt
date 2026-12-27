@@ -105,6 +105,7 @@ class OngoingProgressNotificationTest {
      * 请求会被直接忽略。
      */
     @Test
+    @Suppress("DEPRECATION")
     fun hasNoCustomContentView() {
         val notification = build()
         assertNull(notification.contentView)
@@ -221,6 +222,31 @@ class OngoingProgressNotificationTest {
         assertEquals(
             true,
             posted!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false),
+        )
+    }
+
+    @Test
+    fun progressStyleSegmentHasExplicitNonZeroColorWithoutColorizingNotification() {
+        val color = OngoingProgressNotification.resolveProgressColor(context)
+        assertTrue("ProgressStyle segment color must be non-zero (non-transparent)", color != 0)
+        val notification = build(fraction = 0.27f, shortText = "27%")
+        assertFalse(notification.extras.containsKey(Notification.EXTRA_COLORIZED))
+        @Suppress("UNCHECKED_CAST")
+        val segments = notification.extras.getParcelableArrayList(
+            "android.progressSegments",
+            android.os.Bundle::class.java,
+        )
+        assertNotNull("android.progressSegments must be present", segments)
+        assertEquals(1, segments!!.size)
+        assertEquals(color, segments[0].getInt("colorInt", 0))
+        assertEquals(100, segments[0].getInt("length", 0))
+        assertTrue(
+            "styledByProgress must be true so ColorOS/Android 16 differentiates filled vs remaining",
+            notification.extras.getBoolean(androidx.core.app.NotificationCompat.EXTRA_STYLED_BY_PROGRESS, false),
+        )
+        assertTrue(
+            "notification must not attach cancel actions",
+            notification.actions == null || notification.actions.isEmpty(),
         )
     }
 }

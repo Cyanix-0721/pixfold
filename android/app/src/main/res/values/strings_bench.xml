@@ -1,0 +1,398 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S1 Workspace Bench & Collection Workbench strings (English, default / fallback).
+  2 reserved keys carry per-entry tools:ignore="UnusedResources" until future metadata lands.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ============ Workspace bench chrome ============ -->
+    <string name="bench_activity_cd">Activity</string>
+    <string name="bench_settings_cd">Settings</string>
+    <string name="bench_current_workspace">Workspace: %1$s</string>
+    <string name="bench_switch_workspace">Switch workspace</string>
+
+    <!-- ============ Workspace empty state (None) ============ -->
+    <string name="bench_empty_title">Choose a comic or image folder</string>
+    <string name="bench_empty_body">Images, ZIP archives, and CBZ files stay untouched while you organize. You decide what to rename or pack.</string>
+    <string name="bench_pick_folder">Choose folder</string>
+    <string name="bench_recent_workspaces">Recent workspaces</string>
+    <string name="bench_manage_all_workspaces">Manage all</string>
+    <string name="bench_workspace_granted">Granted</string>
+    <string name="bench_workspace_granted_detail" tools:ignore="UnusedResources">Granted · %1$s</string>
+    <string name="bench_workspace_needs_reauth">Needs permission again</string>
+    <string name="bench_empty_share_hint">To edit a single CBZ, share it directly to PixFold.</string>
+
+    <!-- ============ Workspace lazy idle / scanning / errors ============ -->
+    <string name="bench_idle_title">Folder ready to scan</string>
+    <string name="bench_idle_body">No automatic scan runs on launch. Tap Start scan to inspect folders and build grouping suggestions.</string>
+    <string name="bench_start_scan">Start scan</string>
+    <string name="bench_scanning_title">Scanning workspace…</string>
+    <plurals name="bench_scanning_remaining_dirs">
+        <item quantity="one">%1$d folder remaining</item>
+        <item quantity="other">%1$d folders remaining</item>
+    </plurals>
+    <string name="bench_denied_title">Folder access expired</string>
+    <string name="bench_denied_body">Access to %1$s is no longer available. Choose the folder again to continue.</string>
+    <string name="bench_failed_title">Could not read workspace</string>
+    <string name="bench_failed_body">Something went wrong while reading this folder. Try again or pick another folder.</string>
+    <string name="bench_repick_folder">Choose folder again</string>
+    <string name="bench_retry_scan">Retry</string>
+    <string name="bench_ready_empty_title">No images found</string>
+    <string name="bench_ready_empty_body">This folder contains no supported images or CBZ files. Switch to another folder.</string>
+
+    <!-- ============ Source badges ============ -->
+    <string name="bench_source_folder">Folder</string>
+    <string name="bench_source_zip" translatable="false">ZIP</string>
+    <string name="bench_source_cbz" translatable="false">CBZ</string>
+
+    <!-- ============ Triage section ============ -->
+    <string name="triage_tab_label">To review (%1$d)</string>
+    <string name="triage_group_by_dir">By folder</string>
+    <string name="triage_group_by_prefix">By prefix</string>
+    <string name="triage_grouping_hint">Grouping only changes how items are recognized here; no folders are moved.</string>
+    <plurals name="triage_summary_dirs">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="triage_summary_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <plurals name="triage_summary_empty_dirs">
+        <item quantity="one">%1$d empty folder</item>
+        <item quantity="other">%1$d empty folders</item>
+    </plurals>
+    <plurals name="triage_nested_warning">
+        <item quantity="one">%1$d nested level found. Folder names stay as-is; PixFold does not guess authors.</item>
+        <item quantity="other">%1$d nested levels found. Folder names stay as-is; PixFold does not guess authors.</item>
+    </plurals>
+    <plurals name="triage_child_dirs_count">
+        <item quantity="one">%1$d subfolder</item>
+        <item quantity="other">%1$d subfolders</item>
+    </plurals>
+    <plurals name="triage_volume_count">
+        <item quantity="one">%1$d vol.</item>
+        <item quantity="other">%1$d vols.</item>
+    </plurals>
+    <plurals name="triage_image_count">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="triage_empty_dir_note">No images</string>
+    <string name="triage_action_confirm">Confirm</string>
+    <string name="triage_action_confirm_all_high">Confirm likely (%1$d)</string>
+    <string name="triage_action_ignore">Ignore</string>
+    <string name="triage_action_restore">Restore</string>
+    <string name="triage_action_change_kind">Change type</string>
+    <string name="triage_action_split">Split</string>
+    <string name="triage_action_merge">Merge</string>
+    <string name="triage_merge_cancel">Cancel merge</string>
+    <string name="triage_merge_confirm">Merge selected (%1$d)</string>
+    <string name="triage_expand_cd">Expand %1$s</string>
+    <string name="triage_collapse_cd">Collapse %1$s</string>
+    <string name="triage_more_actions_cd">Actions for %1$s</string>
+    <string name="triage_kind_pending">Pending</string>
+    <string name="triage_kind_series">Series</string>
+    <string name="triage_kind_loose">Loose images</string>
+    <string name="triage_kind_cbz" translatable="false">CBZ</string>
+    <string name="triage_kind_zip" translatable="false">ZIP</string>
+    <string name="triage_suggestion_series">Looks like series</string>
+    <string name="triage_suggestion_loose">Looks like loose images</string>
+    <string name="triage_suggestion_folder">Folder</string>
+    <string name="triage_ignored_section">Ignored (%1$d)</string>
+    <string name="triage_all_done_title">Everything reviewed</string>
+    <string name="triage_all_done_body">All items are now on the shelf.</string>
+
+    <!-- ============ Shelf section ============ -->
+    <string name="shelf_tab_label">Shelf (%1$d)</string>
+    <string name="shelf_continue_last">Continue last</string>
+    <plurals name="shelf_volume_count">
+        <item quantity="one">%1$d vol.</item>
+        <item quantity="other">%1$d vols.</item>
+    </plurals>
+    <plurals name="shelf_image_count">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="shelf_volume_label">Vol. %1$s</string>
+    <string name="shelf_volume_missing">Vol. missing</string>
+    <plurals name="shelf_status_pending_issues">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <string name="shelf_status_ready">Ready</string>
+    <string name="shelf_status_packed_cbz">Packed CBZ</string>
+    <string name="shelf_status_missing_comicinfo">Missing metadata</string>
+    <string name="shelf_loose_group_title">Loose images</string>
+    <string name="shelf_empty_title">Nothing confirmed yet</string>
+    <string name="shelf_empty_body">Confirm items in To review to show them on the shelf.</string>
+    <string name="shelf_cover_cd">Open %1$s</string>
+    <string name="shelf_menu_open_workbench">Open workbench</string>
+    <string name="shelf_menu_rename">Batch rename</string>
+    <string name="shelf_menu_pack">Pack as CBZ</string>
+    <string name="shelf_menu_repack">Repack CBZ</string>
+    <string name="shelf_menu_move_to_triage">Send back to review</string>
+    <string name="shelf_select_series">Select series</string>
+    <string name="shelf_deselect_series">Clear series</string>
+    <plurals name="shelf_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="shelf_selected_cbz_count">
+        <item quantity="one">incl. %1$d CBZ</item>
+        <item quantity="other">incl. %1$d CBZ</item>
+    </plurals>
+    <string name="shelf_selection_clear_cd">Exit selection</string>
+    <string name="shelf_select_all">Select all</string>
+    <string name="shelf_deselect_all">Clear all</string>
+    <string name="shelf_card_menu_cd">Actions for %1$s</string>
+    <string name="shelf_card_selected_cd">%1$s selected</string>
+    <string name="shelf_batch_more_cd">More batch actions</string>
+    <string name="shelf_batch_move_to_triage">Send back to review</string>
+    <string name="shelf_batch_edit">Batch edit</string>
+    <string name="shelf_batch_pack">Batch pack</string>
+    <string name="shelf_batch_update_meta">Update metadata</string>
+    <string name="batch_meta_title">Batch edit</string>
+    <string name="batch_meta_scope_summary" tools:ignore="PluralsCandidate">Will update %1$d vols · %2$d custom overrides preserved</string>
+    <plurals name="batch_meta_scope_all">
+        <item quantity="one">Will update %1$d vol · no overrides skipped</item>
+        <item quantity="other">Will update %1$d vols · no overrides skipped</item>
+    </plurals>
+    <string name="batch_meta_scope_empty">Enter at least one field to update</string>
+    <string name="batch_meta_keep_unchanged">Keep unchanged</string>
+    <string name="batch_meta_force_override">Override custom exceptions</string>
+    <plurals name="batch_meta_review_action">
+        <item quantity="one">Preview changes (%1$d)</item>
+        <item quantity="other">Preview changes (%1$d)</item>
+    </plurals>
+    <string name="batch_meta_revision_title">Change preview</string>
+    <string name="batch_meta_revision_summary" tools:ignore="PluralsCandidate">%1$d vols · %2$d changes · %3$d conflicts</string>
+    <plurals name="batch_meta_revision_skipped">
+        <item quantity="one">%1$d custom value kept</item>
+        <item quantity="other">%1$d custom values kept</item>
+    </plurals>
+    <string name="batch_meta_revision_back">Back to edit</string>
+    <string name="batch_meta_revision_apply">Apply changes</string>
+    <string name="batch_meta_revision_skipped_tag">Custom kept</string>
+    <plurals name="batch_meta_applied_notice">
+        <item quantity="one">Applied batch edit to %1$d vol</item>
+        <item quantity="other">Applied batch edit to %1$d vols</item>
+    </plurals>
+    <string name="batch_cbz_update_title">Batch update metadata</string>
+    <string name="batch_cbz_update_summary" tools:ignore="PluralsCandidate">%1$d CBZ · %2$d field changes</string>
+    <string name="batch_cbz_update_warning">Rewrites ComicInfo.xml in place without touching image pages. This action cannot be undone.</string>
+    <string name="batch_cbz_update_missing_info">Will write missing ComicInfo.xml</string>
+    <string name="batch_cbz_update_no_field_diff">Will rewrite ComicInfo.xml with current values</string>
+    <plurals name="batch_cbz_update_confirm">
+        <item quantity="one">Update %1$d CBZ</item>
+        <item quantity="other">Update %1$d CBZ</item>
+    </plurals>
+    <string name="batch_cbz_update_progress">Updating %1$d / %2$d: %3$s</string>
+    <string name="batch_cbz_update_result_summary" tools:ignore="PluralsCandidate">Done: %1$d updated · %2$d failed</string>
+    <string name="batch_cbz_update_result_cancelled" tools:ignore="PluralsCandidate">Cancelled: %1$d updated · %2$d cancelled</string>
+    <string name="batch_cbz_update_status_cancelled">Cancelled</string>
+    <plurals name="batch_cbz_update_retry_failed">
+        <item quantity="one">Retry failed (%1$d)</item>
+        <item quantity="other">Retry failed (%1$d)</item>
+    </plurals>
+    <string name="batch_cbz_update_unavailable">No writable workspace available</string>
+    <plurals name="batch_pack_title">
+        <item quantity="one">Batch pack (%1$d)</item>
+        <item quantity="other">Batch pack (%1$d)</item>
+    </plurals>
+
+    <!-- ============ Collection workbench ============ -->
+    <string name="workbench_tab_pages">Pages</string>
+    <string name="workbench_tab_info">Info</string>
+    <string name="workbench_tab_delivery">Deliver</string>
+    <string name="workbench_back_cd">Back to shelf</string>
+    <string name="workbench_more_cd">More options</string>
+    <string name="workbench_no_metadata_title">No book metadata needed</string>
+    <string name="workbench_no_metadata_body">Organize to folder only sorts and renames images in place inside the current workspace.</string>
+    <string name="workbench_switch_to_cbz">Switch to Pack as CBZ</string>
+    <string name="workbench_archive_loading">Reading archive contents…</string>
+    <string name="workbench_archive_empty_title">No images in archive</string>
+    <string name="workbench_archive_empty_body">No supported image files were found inside this archive, or the archive could not be read.</string>
+    <string name="workbench_archive_readonly_hint">Read-only preview. Changes will not modify the original archive.</string>
+    <string name="workbench_missing_comicinfo_banner">No ComicInfo.xml found in this archive.</string>
+    <string name="workbench_go_fill_metadata">Add metadata</string>
+    <string name="workbench_endpoint_folder">Organize to folder</string>
+    <string name="workbench_endpoint_cbz">Pack as CBZ</string>
+    <string name="workbench_inplace_output_title">Output: current workspace</string>
+    <string name="workbench_inplace_output_body">Files are renamed in place. No new folders are created and no directory hierarchy changes.</string>
+    <string name="workbench_folder_edit_item_cd">Edit new name for %1$s</string>
+    <string name="workbench_menu_switch_to_folder">Deliver to folder</string>
+    <string name="workbench_menu_switch_to_cbz">Deliver as CBZ</string>
+    <string name="workbench_menu_back_to_shelf">Back to shelf</string>
+    <string name="workbench_missing_title">Collection unavailable</string>
+    <string name="workbench_missing_body">It may have changed after rescanning the workspace. Return to the shelf to continue.</string>
+
+    <!-- ============ Collection workbench S3 dual endpoints ============ -->
+    <string name="workbench_header_folder_inplace">In-place</string>
+    <plurals name="workbench_header_rename_conflicts">
+        <item quantity="one">%1$d conflict</item>
+        <item quantity="other">%1$d conflicts</item>
+    </plurals>
+    <string name="workbench_meta_group_identity">Book info</string>
+    <string name="workbench_meta_group_numbering">Volume &amp; language</string>
+    <string name="workbench_meta_group_output">Output</string>
+    <string name="workbench_meta_accept_all_suggestions">Accept all suggestions</string>
+    <string name="workbench_meta_from_dir">From folder structure</string>
+    <string name="workbench_meta_extended_title">Extended fields</string>
+    <string name="workbench_meta_extended_summary">ComicInfo.xml currently writes only the 5 core tags above. No additional editable extended fields are available yet.</string>
+    <string name="workbench_folder_summary_counts" tools:ignore="PluralsCandidate">%1$d to rename · %2$d conflicts</string>
+    <string name="workbench_folder_summary_no_changes">No files need renaming</string>
+    <string name="workbench_folder_generate_preview">Review rename plan</string>
+    <string name="workbench_folder_back_to_rules">Edit rules</string>
+    <string name="workbench_folder_result_title" tools:ignore="PluralsCandidate">Organized %1$d images → %2$s</string>
+    <string name="workbench_folder_result_unsealed_hint">This collection stays open; you can return to Pages to keep adjusting.</string>
+    <string name="workbench_open_in_file_manager">Open in file manager</string>
+    <string name="workbench_open_file_manager_failed">No file manager available to open this folder</string>
+    <string name="workbench_back_to_pages">Back to Pages</string>
+    <string name="workbench_archive_no_inplace_title">Archives cannot be organized in place</string>
+    <string name="workbench_archive_no_inplace_body">In-place renaming only works on loose image folders. Switch to Pack as CBZ to rebuild or update this archive safely.</string>
+    <string name="workbench_share_no_inplace_title">Shared copies cannot be organized in place</string>
+    <string name="workbench_share_no_inplace_body">Shared images are stored in a temporary read-only staging area and cannot be renamed in place. Switch to Pack as CBZ and choose a save folder to export.</string>
+    <string name="workbench_cbz_summary_target">Will write 1 file: %1$s</string>
+    <plurals name="workbench_cbz_summary_meta_changes">
+        <item quantity="one">%1$d metadata field changed</item>
+        <item quantity="other">%1$d metadata fields changed</item>
+    </plurals>
+    <string name="workbench_cbz_summary_meta_default">Using default metadata suggestions</string>
+    <string name="workbench_cbz_summary_conflict">Output conflict detected. Review the plan before packing.</string>
+    <plurals name="workbench_cbz_summary_pending">
+        <item quantity="one">%1$d pending issue</item>
+        <item quantity="other">%1$d pending issues</item>
+    </plurals>
+    <string name="workbench_cbz_go_info">Go to Info</string>
+
+    <!-- ============ Batch rename desk & templates (S5) ============ -->
+    <string name="shelf_batch_rename">Batch rename</string>
+    <string name="rename_desk_title" tools:ignore="PluralsCandidate">Batch rename · %1$d</string>
+    <string name="rename_desk_template_btn">Templates</string>
+    <string name="rename_desk_template_tooltip">Naming templates</string>
+    <string name="rename_desk_reset_tooltip">Reset rules</string>
+    <string name="rename_desk_scope_box_title">Scope</string>
+    <string name="rename_desk_scope_single" tools:ignore="PluralsCandidate">This set (%1$d)</string>
+    <string name="rename_desk_scope_multi" tools:ignore="PluralsCandidate">All %1$d sets (%2$d)</string>
+    <string name="rename_desk_sort_box_title">Sort</string>
+    <string name="rename_desk_rule_box_title">Rule</string>
+    <string name="rename_desk_sort_edit_cd">Edit sort rules: %1$s</string>
+    <string name="rename_desk_status_summary" tools:ignore="PluralsCandidate">%1$d total · %2$d changed · %3$d conflicts</string>
+    <string name="rename_desk_zero_state_title">Add a naming rule first</string>
+    <string name="rename_desk_zero_state_body">No naming components are enabled. Open the naming rule or apply a template to preview new filenames.</string>
+    <string name="rename_desk_open_rules">Open naming rule</string>
+    <string name="rename_desk_preview_changes">Preview changes</string>
+    <string name="rename_desk_back_to_desk">Back to rules</string>
+    <string name="rename_desk_empty_title">No image folders to rename</string>
+    <string name="rename_desk_empty_body">Archives (ZIP/CBZ) cannot be renamed in place. Return to the shelf and select image folders.</string>
+    <string name="rename_desk_applied_template">Applied template: %1$s</string>
+    <string name="rename_desk_saved_template">Saved template: %1$s</string>
+    <string name="rename_desk_reset_done">Rule reset</string>
+    <string name="template_sheet_title">My templates</string>
+    <string name="template_save_current">Save current rule as template…</string>
+    <string name="template_section_defaults">Defaults</string>
+    <string name="template_section_favorites">Favorites</string>
+    <string name="template_section_recent">Recent</string>
+    <string name="template_section_others">Custom</string>
+    <string name="template_builtin_root_index_3">Folder_001</string>
+    <string name="template_builtin_index_3">001 only</string>
+    <string name="template_builtin_root_index_2">Folder_01</string>
+    <string name="template_builtin_root_orig">Folder_original</string>
+    <string name="template_save_dialog_title">Save naming template</string>
+    <string name="template_save_dialog_hint">Saves rules only (components, padding, separators), never folder names.</string>
+    <string name="template_save_name_label">Template name</string>
+    <string name="template_save_name_placeholder">e.g. Standard 3-digit</string>
+    <string name="template_save_confirm">Save</string>
+    <string name="template_favorite_add_cd">Favorite %1$s</string>
+    <string name="template_favorite_remove_cd">Unfavorite %1$s</string>
+    <string name="template_delete_cd">Delete %1$s</string>
+    <string name="template_summary_padding">Pad %1$d</string>
+    <string name="template_summary_empty">No active components</string>
+
+    <!-- ============ Activity center (S6) ============ -->
+    <string name="activity_title">Activity</string>
+    <string name="activity_back_cd" tools:ignore="UnusedResources">Back</string>
+    <string name="activity_filter_all">All</string>
+    <string name="activity_filter_undoable">Undoable</string>
+    <string name="activity_filter_failed">Failed</string>
+    <string name="activity_empty_title">No activity yet</string>
+    <string name="activity_empty_body">Rename, pack, and metadata runs will appear here with reports, undo, and retry.</string>
+    <string name="activity_filter_empty_title">No matching runs</string>
+    <string name="activity_filter_empty_body">Switch to All to see every recorded run.</string>
+    <string name="activity_kind_rename">Rename</string>
+    <string name="activity_kind_package">Pack</string>
+    <string name="activity_kind_update_meta">Update metadata</string>
+    <string name="activity_counts_ok_skip" tools:ignore="PluralsCandidate">%1$d succeeded · %2$d skipped</string>
+    <string name="activity_counts_ok_fail" tools:ignore="PluralsCandidate">%1$d succeeded · %2$d failed</string>
+    <string name="activity_counts_ok_cancelled" tools:ignore="PluralsCandidate">%1$d succeeded · %2$d cancelled</string>
+    <string name="activity_action_view_report">Report</string>
+    <string name="activity_action_retry_short" tools:ignore="PluralsCandidate">Retry %1$d</string>
+    <string name="activity_retry_failed_btn" tools:ignore="PluralsCandidate">Retry %1$d failed</string>
+    <string name="activity_retry_failed_hint">Retries only failed items without touching succeeded ones, creating a new activity entry.</string>
+    <string name="activity_retried_tag">Retry</string>
+    <string name="activity_undone_badge" tools:ignore="PluralsCandidate">Undone %1$d</string>
+    <string name="activity_retrying">Retrying failed items…</string>
+    <string name="activity_snackbar_done" tools:ignore="PluralsCandidate">%1$s done: %2$d succeeded · %3$d failed</string>
+    <string name="activity_snackbar_cancelled" tools:ignore="PluralsCandidate">%1$s cancelled: %2$d succeeded · %3$d cancelled</string>
+    <string name="activity_snackbar_view">View report</string>
+    <string name="activity_snackbar_undo">Undo</string>
+    <string name="activity_retry_unavailable">Retry targets are unavailable in the current workspace; re-run from the shelf.</string>
+    <string name="activity_report_title_update_meta">Metadata update report</string>
+
+    <!-- ============ Book editing: add / replace / delete pages (S7) ============ -->
+    <string name="book_edit_enter">Edit pages</string>
+    <string name="book_edit_exit">Done editing</string>
+    <string name="book_edit_filter_changed" tools:ignore="PluralsCandidate">Changed only (%1$d)</string>
+    <string name="book_edit_add_btn">+ Add pages</string>
+    <string name="book_edit_replace_btn">Replace</string>
+    <string name="book_edit_delete_btn">Delete</string>
+    <string name="book_edit_reset_btn">Reset edits</string>
+    <string name="book_edit_badge_added">Added</string>
+    <string name="book_edit_badge_replaced">Replaced</string>
+    <string name="book_edit_go_delivery">Go to delivery</string>
+    <string name="book_edit_summary_line" tools:ignore="PluralsCandidate">%1$d pages\n+%2$d add · %3$d rep · -%4$d del</string>
+    <string name="book_edit_summary_line_compact" tools:ignore="PluralsCandidate">%1$d pages · +%2$d add · %3$d rep · -%4$d del</string>
+    <string name="book_edit_selected_count" tools:ignore="PluralsCandidate">%1$d selected</string>
+    <string name="book_edit_replace_title">Replace selected pages</string>
+    <string name="book_edit_replace_mode_order">By page order</string>
+    <string name="book_edit_replace_mode_number">By trailing number</string>
+    <string name="book_edit_replace_matched" tools:ignore="PluralsCandidate">Matched %1$d / %2$d pages</string>
+    <string name="book_edit_replace_unmatched">Unmatched (keep original)</string>
+    <string name="book_edit_replace_change_cd">Adjust match for page %1$d</string>
+    <string name="book_edit_replace_keep_orig">Keep original</string>
+    <string name="book_edit_replace_confirm" tools:ignore="PluralsCandidate">Replace %1$d pages</string>
+    <string name="book_edit_add_title">Add pages</string>
+    <string name="book_edit_add_after">Insert after selected</string>
+    <string name="book_edit_add_end">Append to end</string>
+    <string name="book_edit_add_name">Insert by filename</string>
+    <string name="book_edit_add_renumber_hint">All pages will be renumbered from 001…</string>
+    <string name="book_edit_add_confirm" tools:ignore="PluralsCandidate">Add %1$d pages</string>
+    <string name="book_edit_delivery_diff" tools:ignore="PluralsCandidate">Edited: %1$d pages (+%2$d added · %3$d replaced · -%4$d deleted)</string>
+    <string name="book_edit_pick_images_hint">Pick images to add or replace</string>
+
+    <!-- ============ Share entry (S8) ============ -->
+    <string name="share_banner_from_app">From “%1$s” · Copied to temp workspace</string>
+    <string name="share_banner_unknown_source">From external share · Copied to temp workspace</string>
+    <string name="share_banner_save_dir_selected">Read-only share · Save to: %1$s</string>
+    <string name="share_banner_save_dir_needed">Read-only · Pick SAF folder</string>
+    <string name="share_banner_ignored_count" tools:ignore="PluralsCandidate">Ignored %1$d unsupported files</string>
+    <string name="share_pick_save_dir">Choose folder</string>
+    <string name="share_change_save_dir">Change</string>
+    <string name="share_landing_multi_title" tools:ignore="PluralsCandidate">Received %1$d books</string>
+    <string name="share_landing_multi_hint">Tap any book to open workbench (read-only copy)</string>
+    <string name="share_landing_book_subtitle">%1$s · %2$s</string>
+    <string name="share_landing_book_pages" tools:ignore="PluralsCandidate">%1$s · %2$d pages</string>
+    <string name="share_landing_unsupported_title">Cannot import shared items</string>
+    <string name="share_landing_unsupported_body" tools:ignore="PluralsCandidate">None of the %1$d shared items are CBZ, ZIP, or supported images. To organize a folder, pick it via Workspace SAF access on Home.</string>
+    <string name="share_landing_open_home">Open workspace</string>
+    <string name="share_loose_collection_name">Shared images</string>
+    <string name="share_delivery_pick_dir_hint">Shared files are temporary read-only copies and cannot overwrite originals. Pick a SAF folder to export.</string>
+    <string name="share_progress_title">Importing shared files…</string>
+    <string name="share_progress_cancelling">Cancelling import…</string>
+    <string name="share_progress_copied_only">Copied %1$s</string>
+    <string name="share_progress_from_app">From “%1$s”</string>
+    <string name="share_progress_from_app_multi" tools:ignore="PluralsCandidate">From “%1$s” · %2$d / %3$d</string>
+    <string name="share_progress_file_index" tools:ignore="PluralsCandidate">%1$d / %2$d</string>
+
+</resources>

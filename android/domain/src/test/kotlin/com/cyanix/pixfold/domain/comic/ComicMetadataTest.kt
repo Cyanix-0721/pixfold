@@ -762,4 +762,32 @@ class ComicMetadataTest {
             assertNull(volume.pendingIssueOf(field), "$field 不该有字段级红警")
         }
     }
+
+    @Test
+    fun `defaultCbzName falls back from empty cbzBaseSug to titleSug`() {
+        val nameWithEmptyBase = defaultCbzName(
+            id = "fallback-id",
+            titleSug = Suggestion("真实标题", "目录"),
+            volumeSug = Suggestion(2, "目录"),
+            cbzBaseSug = Suggestion("", "空基名"),
+        )
+        assertEquals("真实标题 第02卷.cbz", nameWithEmptyBase)
+
+        val nameWithNonEmptyBase = defaultCbzName(
+            id = "fallback-id",
+            titleSug = Suggestion("真实标题", "目录"),
+            volumeSug = Suggestion(2, "目录"),
+            cbzBaseSug = Suggestion("[作者] 真实标题", "目录"),
+        )
+        assertEquals("[作者] 真实标题 第02卷.cbz", nameWithNonEmptyBase)
+    }
+
+    @Test
+    fun `replaceVolume returns the exact same list when id is absent`() {
+        val ghost = aot2.copy(id = "non-existent")
+        val after = replaceVolume(library.volumes, ghost)
+        assertTrue(after === library.volumes, "找不到目标卷时应原样返回同一列表引用")
+        val empty = emptyList<ComicVolume>()
+        assertTrue(replaceVolume(empty, ghost) === empty)
+    }
 }

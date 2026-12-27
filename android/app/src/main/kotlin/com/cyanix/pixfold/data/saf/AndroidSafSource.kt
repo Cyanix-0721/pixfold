@@ -74,15 +74,27 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
     override fun rememberWorkspace(handle: WorkspaceHandle): RememberResult {
         val result = treeStore.remember(handle)
         if (result == RememberResult.RejectedAllPinned) return result
+        val uri = handle.treeUri.toUri()
         try {
             resolver.takePersistableUriPermission(
-                handle.treeUri.toUri(),
+                uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         } catch (e: SecurityException) {
-            // 预期内：部分 provider 不支持持久授权，或系统已回收。
-            // URI 已存下，本次会话仍可读；下次启动若真失效会走 Denied。
-            Log.w(TAG, "takePersistableUriPermission 失败 ${handle.treeUri}", e)
+            // 部分只读 DocumentsProvider 只授予读权限，读写合并申请会抛 SecurityException；
+            // 回退尝试仅持久化读权限，避免连读授权也一并丢失。
+            try {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (readErr: SecurityException) {
+                // 预期内：部分 provider 不支持持久授权，或系统已回收。
+                // URI 已存下，本次会话仍可读；下次启动若真失效会走 Denied。
+                Log.w(TAG, "takePersistableUriPermission 失败 ${handle.treeUri}", readErr)
+            } catch (readErr: Exception) {
+                Log.w(TAG, "takePersistableUriPermission 异常 ${handle.treeUri}", readErr)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "takePersistableUriPermission 异常 ${handle.treeUri}", e)
         }
@@ -183,27 +195,45 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         // 那个分支是死的（lint 之外，它还会让人误以为解析失败是可处理的已知状态）。
         val treeUri = handle.treeUri.toUri()
         // 扫描结束标志：定时取样线程据此退出，且退出后不再推快照（避免旧快照覆盖最终 Ready）。
-        val scanning = java.util.concurrent.atomic.AtomicBoolean(true)
+        val scanning = AtomicBoolean(true)
+        // 互斥锁：确保 `scanning = false` 生效后，取样线程绝不可能在 loadInternal 返回后再调用 onUpdate。
+        val emitLock = Any()
         // 还剩多少个目录任务没跑完（含排队中 + 正在查）。取样器据此显示「还剩 N 个目录」。
         val pending = java.util.concurrent.atomic.AtomicInteger(1)
         val out = java.util.Collections.synchronizedList(mutableListOf<SourceDoc>())
+        var sampler: Thread? = null
         return try {
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootName = handle.displayName.ifEmpty { queryDisplayName(treeUri, rootDocId) }
-            val sampler = if (onUpdate == null) null else startPartialSampler(out, rootName, onUpdate, scanning, pending)
+            sampler = if (onUpdate == null) null else startPartialSampler(out, rootName, onUpdate, scanning, pending, emitLock)
             collectParallel(treeUri, rootDocId, out, pending)
-            scanning.set(false)
+            synchronized(emitLock) {
+                scanning.set(false)
+            }
+            sampler?.interrupt()
             sampler?.join(EMIT_THROTTLE_MS * 2)
             LoadResult.Success(collectionsFrom(rootName, out))
         } catch (e: SecurityException) {
             // 授权失效是**预期内**状态（用户撤销 / 系统回收），不是崩溃理由。
             Log.w(TAG, "loadCollections: 授权失效", e)
             LoadResult.Denied
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Log.w(TAG, "loadCollections: 扫描被中断", e)
+            LoadResult.Failed(e.message ?: e::class.java.simpleName)
         } catch (e: Exception) {
             Log.w(TAG, "loadCollections: 扫描失败", e)
             LoadResult.Failed(e.message ?: e::class.java.simpleName)
         } finally {
-            scanning.set(false)
+            synchronized(emitLock) {
+                scanning.set(false)
+            }
+            sampler?.interrupt()
+            try {
+                sampler?.join(EMIT_THROTTLE_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
@@ -219,12 +249,13 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         out: MutableList<SourceDoc>,
         rootName: String,
         onUpdate: (com.cyanix.pixfold.domain.source.ScanUpdate) -> Unit,
-        scanning: java.util.concurrent.atomic.AtomicBoolean,
+        scanning: AtomicBoolean,
         pending: java.util.concurrent.atomic.AtomicInteger,
+        emitLock: Any,
     ): Thread {
         val t = Thread {
             var lastCount = -1
-            while (scanning.get()) {
+            while (scanning.get() && !Thread.currentThread().isInterrupted) {
                 try {
                     Thread.sleep(EMIT_THROTTLE_MS)
                 } catch (_: InterruptedException) {
@@ -237,12 +268,15 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
                 try {
                     val cols = collectionsFrom(rootName, snap)
                     if (cols.isNotEmpty()) {
-                        onUpdate(
-                            com.cyanix.pixfold.domain.source.ScanUpdate(
-                                collections = cols,
-                                remainingDirs = pending.get().coerceAtLeast(0),
-                            ),
-                        )
+                        synchronized(emitLock) {
+                            if (!scanning.get()) return@synchronized
+                            onUpdate(
+                                com.cyanix.pixfold.domain.source.ScanUpdate(
+                                    collections = cols,
+                                    remainingDirs = pending.get().coerceAtLeast(0),
+                                ),
+                            )
+                        }
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "partial sampler: 快照回调失败", e)
@@ -383,22 +417,29 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
         // 待查队列：元素 = (docId, relPath, depth)
         val queue = java.util.concurrent.LinkedBlockingQueue<Triple<String, String, Int>>()
         val outstanding = pending
+        val abort = AtomicBoolean(false)
         outstanding.set(1)
         queue.put(Triple(rootDocId, "", 0))
         val pool = java.util.concurrent.Executors.newFixedThreadPool(SCAN_PARALLELISM)
         try {
             val workers = (0 until SCAN_PARALLELISM).map {
                 pool.submit {
-                    while (true) {
-                        val task = queue.poll(120, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    while (!abort.get() && !Thread.currentThread().isInterrupted) {
+                        val task = try {
+                            queue.poll(120, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
                         if (task == null) {
-                            if (outstanding.get() == 0) break else continue
+                            if (outstanding.get() == 0 || abort.get()) break else continue
                         }
                         val (docId, relPath, depth) = task
                         try {
-                            if (depth <= MAX_DEPTH) {
+                            if (depth <= MAX_DEPTH && !abort.get()) {
                                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                                 queryChildren(childrenUri) { cDocId, name, mime, size, modified ->
+                                    if (abort.get()) return@queryChildren
                                     val cRel = if (relPath.isEmpty()) name else "$relPath/$name"
                                     val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
                                     out += SourceDoc(
@@ -415,6 +456,10 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
                                     }
                                 }
                             }
+                        } catch (t: Throwable) {
+                            // 任一工作线程遇到致命异常（如授权失效）立即广播中止，避免其余线程空转打满 Binder。
+                            abort.set(true)
+                            throw t
                         } finally {
                             outstanding.decrementAndGet()
                         }
@@ -427,11 +472,18 @@ class AndroidSafSource(context: Context) : WorkspaceSource, AndroidGrantReleaser
                 try {
                     f.get()
                 } catch (e: java.util.concurrent.ExecutionException) {
+                    abort.set(true)
                     throw e.cause ?: e
+                } catch (e: InterruptedException) {
+                    abort.set(true)
+                    Thread.currentThread().interrupt()
+                    throw e
                 }
             }
         } finally {
-            pool.shutdown()
+            abort.set(true)
+            // 正常退出时所有工作线程均已结束，shutdownNow() 等价无操作；异常/中断退出时立即打断残余工作线程。
+            pool.shutdownNow()
         }
         return out
     }

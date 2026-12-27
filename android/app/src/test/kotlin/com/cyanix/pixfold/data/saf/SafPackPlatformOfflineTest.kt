@@ -1,13 +1,17 @@
 package com.cyanix.pixfold.data.saf
 
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.domain.comic.ComicInfo
 import com.cyanix.pixfold.domain.comic.ComicInfoData
 import com.cyanix.pixfold.domain.comic.comicVolumeOf
 import com.cyanix.pixfold.domain.comic.pageByteSourceOf
+import com.cyanix.pixfold.domain.comic.setMetaValue
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.LangChoice
+import com.cyanix.pixfold.domain.model.MetaField
+import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.model.Suggestion
 import com.cyanix.pixfold.domain.pack.CbzWriter
@@ -15,6 +19,7 @@ import com.cyanix.pixfold.domain.pack.PackRunOutcome
 import com.cyanix.pixfold.domain.pack.runPackPlans
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
+import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.domain.task.CancellationToken
 import org.junit.Before
 import org.junit.Rule
@@ -399,6 +404,279 @@ class SafPackPlatformOfflineTest {
         assertEquals("", probed[1].title, "无 ComicInfo.xml 的包经 applyExistingComicInfo 应清空当前值")
         assertEquals("建议标题-4", probed[3].title, "XML 损坏的包应保留原建议值")
         assertEquals("建议标题-5", probed[4].title, "不存在的包应保留原建议值")
+    }
+
+    @Test
+    fun `output sink refuses silent overwrite when overwritesExisting is false`() {
+        val originalBytes = "keep-user-original".toByteArray(Charsets.UTF_8)
+        provider.writeFile("SeriesA/Vol01.cbz", originalBytes)
+        val p1 = jpegBytes("new-page")
+        provider.writeFile("SeriesA/Vol01/001.jpg", p1)
+        val p1Uri = provider.documentUriFor("SeriesA/Vol01/001.jpg").toString()
+        val volume = buildVolume(
+            id = "Vol01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol01.cbz",
+            pages = listOf(sourceItemOf(uri = p1Uri, baseName = "001", sizeBytes = p1.size.toLong())),
+            outputExists = false,
+        )
+        val plan = buildPackagePlans(listOf(volume), OutputConflictPolicy.Rename).single()
+        assertFalse(plan.overwritesExisting)
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { it.volume.outputDir }
+        assertNull(sink.openFor(plan), "overwritesExisting=false 时命中既有同名文件必须拒绝静默覆盖")
+        sink.discardFor(plan)
+
+        val untouched = provider.fileAt("SeriesA/Vol01.cbz")
+        assertTrue(untouched.exists(), "discardFor 绝不能误删用户既有文件")
+        assertContentEquals(originalBytes, untouched.readBytes())
+    }
+
+    @Test
+    fun `saf archive reader invalidates cache and self heals after archive offset shift`() {
+        val cbzFile = tempFolder.newFile("rewritten.cbz")
+        val v1Bytes = "page-version-1".toByteArray(Charsets.UTF_8)
+        val v2Bytes = "page-version-2-after-rewrite".toByteArray(Charsets.UTF_8)
+        writeRawStoredZip(
+            cbzFile,
+            listOf(
+                "ComicInfo.xml" to "<ComicInfo><Title>V1</Title></ComicInfo>".toByteArray(Charsets.UTF_8),
+                "001.jpg" to v1Bytes,
+            ),
+        )
+        val uri = Uri.fromFile(cbzFile)
+        val reader = SafArchiveReader(context)
+        assertContentEquals(v1Bytes, reader.readEntryBytes(uri, "001.jpg"))
+
+        // 重写归档改变 localHeaderOffset（前置更长条目）
+        writeRawStoredZip(
+            cbzFile,
+            listOf(
+                "ComicInfo.xml" to ("<ComicInfo><Title>" + "X".repeat(256) + "</Title></ComicInfo>").toByteArray(Charsets.UTF_8),
+                "001.jpg" to v2Bytes,
+            ),
+        )
+        assertContentEquals(v2Bytes, reader.readEntryBytes(uri, "001.jpg"), "偏移失效后应自动驱逐缓存并重试读取最新内容")
+
+        reader.invalidate(uri)
+        val freshIndex = assertNotNull(reader.indexOf(uri))
+        assertTrue(freshIndex.fileSize == cbzFile.length())
+    }
+
+    @Test
+    fun `failed createDocument on second volume never deletes previously succeeded first volume CBZ`() {
+        val p1 = jpegBytes("vol1-page-1")
+        val p2 = jpegBytes("vol2-page-1")
+        provider.writeFile("SeriesA/Vol01/001.jpg", p1)
+        provider.writeFile("SeriesA/Vol02/001.jpg", p2)
+
+        val p1Uri = provider.documentUriFor("SeriesA/Vol01/001.jpg").toString()
+        val p2Uri = provider.documentUriFor("SeriesA/Vol02/001.jpg").toString()
+        val vol1 = buildVolume(
+            id = "Vol01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol01.cbz",
+            pages = listOf(sourceItemOf(uri = p1Uri, baseName = "001", sizeBytes = p1.size.toLong())),
+        )
+        val vol2 = buildVolume(
+            id = "Vol02",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol02.cbz",
+            pages = listOf(sourceItemOf(uri = p2Uri, baseName = "001", sizeBytes = p2.size.toLong())),
+        )
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { plan -> plan.volume.outputDir }
+        val plans = buildPackagePlans(listOf(vol1, vol2), OutputConflictPolicy.Overwrite)
+
+        // 第一卷正常打开并写完
+        sink.openFor(plans[0])!!.use { out -> out.write("VALID_VOL1_DATA".toByteArray()) }
+        assertTrue(provider.fileAt("SeriesA/Vol01.cbz").exists())
+
+        // 第二卷 createDocument 抛异常：cleanupLastOpened 绝不能误删第一卷已成功的 Vol01.cbz
+        provider.injectFault(FakeDocumentsProvider.Operation.CREATE) {
+            IllegalStateException("simulated storage error on vol2")
+        }
+        assertNull(sink.openFor(plans[1]))
+        sink.discardFor(plans[1])
+
+        val vol1File = provider.fileAt("SeriesA/Vol01.cbz")
+        assertTrue(vol1File.exists(), "第二卷创建失败绝不能删除第一卷已成功产出的 CBZ")
+        assertContentEquals("VALID_VOL1_DATA".toByteArray(), vol1File.readBytes())
+    }
+
+    @Test
+    fun `readComicInfoFromSafUri skips macosx metadata entry and rejects oversized xml without OOM`() {
+        provider.mkdirs("SeriesA")
+        val realXml = "<ComicInfo><Title>真正的标题</Title><LanguageISO>zh</LanguageISO></ComicInfo>"
+        writeRawStoredZip(
+            target = provider.fileAt("SeriesA/MacOs.cbz"),
+            entries = listOf(
+                "__MACOSX/ComicInfo.xml" to byteArrayOf(0x00, 0x05, 0x16, 0x07, 0xFF.toByte()),
+                "ComicInfo.xml" to realXml.toByteArray(Charsets.UTF_8),
+                "001.jpg" to jpegBytes("page1"),
+            ),
+        )
+        val macVol = buildVolume(
+            id = "MacOs",
+            seriesDir = "SeriesA",
+            cbzFileName = "MacOs.cbz",
+            pages = emptyList(),
+        )
+        val probe = SafExistingComicInfoProbe(context, provider.treeUri) { it.outputDir }
+        val parsed = assertNotNull(probe.read(macVol))
+        assertEquals("真正的标题", parsed.title)
+        assertEquals(LangChoice.Zh, parsed.language)
+
+        // 超出 2 MiB 上限的畸形 ComicInfo.xml：必须安全返回 null（保留建议值），不得 OOM 或清空元数据
+        val oversizedXml = "<ComicInfo><Title>" + "A".repeat(2 * 1024 * 1024 + 64) + "</Title></ComicInfo>"
+        writeRawStoredZip(
+            target = provider.fileAt("SeriesA/HugeXml.cbz"),
+            entries = listOf("ComicInfo.xml" to oversizedXml.toByteArray(Charsets.UTF_8)),
+        )
+        val hugeVol = buildVolume(
+            id = "HugeXml",
+            seriesDir = "SeriesA",
+            cbzFileName = "HugeXml.cbz",
+            pages = emptyList(),
+        )
+        assertNull(probe.read(hugeVol), "超过 2 MiB 上限的 ComicInfo.xml 必须返回 null 保护建议值与内存")
+    }
+
+    @Test
+    fun `staged overwrite of existing archive succeeds while reading from same archive and preserves original on failure`() {
+        val originalPage1 = jpegBytes("orig-page-1")
+        val originalPage2 = jpegBytes("orig-page-2-kept")
+        provider.mkdirs("SeriesA")
+        val archiveFile = provider.fileAt("SeriesA/SelfOverwrite.cbz")
+        writeRawStoredZip(
+            target = archiveFile,
+            entries = listOf(
+                "001.jpg" to originalPage1,
+                "002.jpg" to originalPage2,
+            ),
+        )
+        val archiveDocUri = provider.documentUriFor("SeriesA/SelfOverwrite.cbz")
+        val entry2Uri = ArchiveEntryUri.encode(archiveDocUri.toString(), "002.jpg")
+        val keptPage = sourceItemOf(
+            uri = entry2Uri,
+            baseName = "002",
+            sizeBytes = originalPage2.size.toLong(),
+        )
+        val vol = buildVolume(
+            id = "SelfOverwrite",
+            seriesDir = "SeriesA",
+            cbzFileName = "SelfOverwrite.cbz",
+            pages = listOf(keptPage),
+            outputExists = true,
+        )
+        val plan = buildPackagePlans(listOf(vol), OutputConflictPolicy.Overwrite).single()
+        assertTrue(plan.overwritesExisting)
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { it.volume.outputDir }
+        val pageBytes = SafPageBytes(context)
+        val stageDir = File(context.cacheDir, "repack_stage")
+
+        // 1) 失败路径：写入一半后调用 discardFor，只删除暂存文件，绝不破坏或删除原 CBZ
+        val originalSnapshot = archiveFile.readBytes()
+        val failStream = assertNotNull(sink.openFor(plan))
+        failStream.write("partial-corrupt".toByteArray())
+        failStream.close()
+        assertTrue(stageDir.listFiles()?.isNotEmpty() == true, "暂存覆盖期间应在 cacheDir/repack_stage 生成临时文件")
+        sink.discardFor(plan)
+        assertTrue(stageDir.listFiles().isNullOrEmpty(), "discardFor 必须清理临时暂存文件")
+        assertTrue(archiveFile.exists(), "discardFor 绝不能删除原归档文件")
+        assertContentEquals(originalSnapshot, archiveFile.readBytes(), "失败路径不得改写原归档内容")
+
+        // 2) 成功路径：流式读取同一 CBZ 内 002.jpg 并在 commitFor 回写覆盖，写完清理临时文件
+        val report = runPackPlans(
+            plans = listOf(plan),
+            bytes = pageByteSourceOf(mapOf(keptPage.id to entry2Uri), pageBytes),
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = FIXED_TIME,
+        )
+        assertIs<PackRunOutcome.Written>(report.entries.single().outcome)
+        assertEquals(1, (report.entries.single().outcome as PackRunOutcome.Written).pageCount)
+        assertTrue(stageDir.listFiles().isNullOrEmpty(), "commitFor 完成后必须清理临时暂存文件")
+        ZipFile(archiveFile).use { zip ->
+            val names = zip.entries().toList().map { it.name }
+            assertTrue("ComicInfo.xml" in names)
+            assertTrue(names.any { it.endsWith("002.jpg") || it.endsWith("001.jpg") })
+            assertEquals(2, names.size, "删除一页后归档应仅剩 ComicInfo.xml 与 1 张图片")
+            val imageEntry = zip.entries().toList().first { !it.name.equals("ComicInfo.xml", ignoreCase = true) }
+            assertContentEquals(originalPage2, zip.getInputStream(imageEntry).readBytes())
+        }
+    }
+
+    @Test
+    fun `rename_policy_skips_occupied_numbered_slots_and_writes_next_available_cbz`() {
+        provider.mkdirs("SeriesA")
+        val origBytes = jpegBytes("orig-0")
+        val oneBytes = jpegBytes("orig-1")
+        provider.writeFile("SeriesA/Vol_01.cbz", origBytes)
+        provider.writeFile("SeriesA/Vol_01 (1).cbz", oneBytes)
+
+        val pageBytesData = jpegBytes("page-content")
+        provider.writeFile("SeriesA/src/001.jpg", pageBytesData)
+        val pageUri = provider.documentUriFor("SeriesA/src/001.jpg").toString()
+        val page = sourceItemOf(uri = pageUri, baseName = "001", sizeBytes = pageBytesData.size.toLong())
+        val vol = buildVolume(
+            id = "Vol_01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol_01.cbz",
+            pages = listOf(page),
+        )
+
+        val session = SafVolumeProbeSession(context, provider.treeUri) { it.outputDir }
+        val probed = session.probe(listOf(vol)).single()
+        assertTrue(probed.outputExists)
+
+        val plan = buildPackagePlans(listOf(probed), OutputConflictPolicy.Rename).single()
+        assertEquals("Vol_01 (2).cbz", plan.outputDisplay)
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { it.volume.outputDir }
+        val report = runPackPlans(
+            plans = listOf(plan),
+            bytes = pageByteSourceOf(mapOf(page.id to pageUri), SafPageBytes(context)),
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = FIXED_TIME,
+        )
+        assertIs<PackRunOutcome.Written>(report.entries.single().outcome)
+        assertTrue(provider.fileAt("SeriesA/Vol_01 (2).cbz").exists())
+        assertContentEquals(origBytes, provider.fileAt("SeriesA/Vol_01.cbz").readBytes())
+        assertContentEquals(oneBytes, provider.fileAt("SeriesA/Vol_01 (1).cbz").readBytes())
+    }
+
+    @Test
+    fun `editing_cbz_name_after_saf_probe_clears_output_exists_and_uses_exact_name`() {
+        provider.mkdirs("SeriesA")
+        provider.writeFile("SeriesA/Vol_01.cbz", jpegBytes("existing"))
+        val page = sourceItemOf(uri = "content://x/001.jpg", baseName = "001", sizeBytes = 10L)
+        val vol = buildVolume(
+            id = "Vol_01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol_01.cbz",
+            pages = listOf(page),
+        )
+
+        val probed = SafVolumeProbeSession(context, provider.treeUri) { it.outputDir }
+            .probe(listOf(vol))
+            .single()
+        assertTrue(probed.outputExists)
+
+        val renamed = setMetaValue(probed, MetaField.CbzName, MetaValue.Text("998877.cbz"))
+        assertFalse(renamed.outputExists, "改为唯一文件名后 outputExists 必须清零")
+        assertEquals(
+            "998877.cbz",
+            buildPackagePlans(listOf(renamed), OutputConflictPolicy.Rename).single().outputDisplay,
+        )
+
+        val backToExisting = setMetaValue(renamed, MetaField.CbzName, MetaValue.Text("vol_01.cbz"))
+        assertTrue(backToExisting.outputExists, "大小写不敏感匹配已有文件时 outputExists 必须恢复 true")
+
+        val changedDir = setMetaValue(backToExisting, MetaField.OutputDir, MetaValue.Text("other_dir"))
+        assertFalse(changedDir.outputExists, "切换输出目录后旧目录的 outputExists 必须清除")
     }
 
     private fun writeRawStoredZip(target: File, entries: List<Pair<String, ByteArray>>) {

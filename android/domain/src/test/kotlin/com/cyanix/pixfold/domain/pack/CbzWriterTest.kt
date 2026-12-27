@@ -304,6 +304,31 @@ class CbzWriterTest {
         assertEquals(entry("001.jpg", "A").hashCode(), entry("001.jpg", "A").hashCode())
         assertTrue(entry("001.jpg", "A") != entry("001.jpg", "B"), "内容不同必须不等")
         assertTrue(entry("001.jpg", "A") != entry("002.jpg", "A"), "条目名不同必须不等")
+        assertTrue(entry("001.jpg", "A").hashCode() != entry("001.jpg", "B").hashCode())
+        assertTrue(entry("001.jpg", "A").hashCode() != entry("002.jpg", "A").hashCode())
+        assertTrue(entry("001.jpg", "A").hashCode() != 0)
+    }
+
+    @Test
+    fun `central directory preserves size compressedSize and accepts exact 65535 byte entry name`() {
+        val exactMaxName = "a".repeat(65535)
+        val raw = write(pages = listOf(entry(exactMaxName, "XYZ")))
+        val tmp = java.nio.file.Files.createTempFile("cbz-writer-cd-", ".cbz").toFile()
+        try {
+            tmp.writeBytes(raw)
+            java.util.zip.ZipFile(tmp).use { zip ->
+                val ci = zip.getEntry(CbzWriter.COMIC_INFO_ENTRY)!!
+                assertEquals(xml.toByteArray(Charsets.UTF_8).size.toLong(), ci.size)
+                assertEquals(xml.toByteArray(Charsets.UTF_8).size.toLong(), ci.compressedSize)
+                assertEquals(time, ci.time)
+                val page = zip.getEntry(exactMaxName)!!
+                assertEquals(3L, page.size)
+                assertEquals(3L, page.compressedSize)
+                assertEquals(time, page.time)
+            }
+        } finally {
+            tmp.delete()
+        }
     }
 
     @Test

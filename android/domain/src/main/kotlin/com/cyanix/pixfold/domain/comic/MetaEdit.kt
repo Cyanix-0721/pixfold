@@ -146,6 +146,31 @@ fun comicVolumeOf(
  * 值类型与字段不匹配时**原样返回**(不抛异常):UI 的类型路由一旦写错,
  * 宁可"没改"也不要崩在真机上;类型正确性由第 1 层单测钉死。
  */
+/**
+ * 规范化用户或默认给出的 CBZ 输出文件名（#r10-2）：
+ * - 去首尾空白；为空则返回空串；
+ * - 已带 `.cbz`（忽略大小写）原样保留；
+ * - 否则自动补齐 `.cbz`。
+ */
+fun normalizeCbzFileName(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return if (trimmed.endsWith(".cbz", ignoreCase = true)) trimmed else "$trimmed.cbz"
+}
+
+private fun refreshOutputExistsForName(volume: ComicVolume): ComicVolume {
+    val names = volume.existingOutputNames ?: return volume
+    val normalized = normalizeCbzFileName(volume.cbzFileName)
+    return volume.copy(outputExists = names.any { it.equals(normalized, ignoreCase = true) })
+}
+
+private fun refreshOutputProbeOnDirChange(previousDir: String, next: ComicVolume): ComicVolume =
+    if (next.outputDir.trimEnd('/') == previousDir.trimEnd('/')) {
+        next
+    } else {
+        next.copy(outputExists = false, existingOutputNames = null)
+    }
+
 fun setMetaValue(volume: ComicVolume, field: MetaField, value: MetaValue): ComicVolume {
     val next = when (field) {
         MetaField.Title -> (value as? MetaValue.Text)?.let { volume.copy(title = it.value) }
@@ -155,8 +180,12 @@ fun setMetaValue(volume: ComicVolume, field: MetaField, value: MetaValue): Comic
         MetaField.Language -> (value as? MetaValue.Language)?.let {
             volume.copy(language = it.choice)
         }
-        MetaField.CbzName -> (value as? MetaValue.Text)?.let { volume.copy(cbzFileName = it.value) }
-        MetaField.OutputDir -> (value as? MetaValue.Text)?.let { volume.copy(outputDir = it.value) }
+        MetaField.CbzName -> (value as? MetaValue.Text)?.let {
+            refreshOutputExistsForName(volume.copy(cbzFileName = it.value))
+        }
+        MetaField.OutputDir -> (value as? MetaValue.Text)?.let {
+            refreshOutputProbeOnDirChange(volume.outputDir, volume.copy(outputDir = it.value))
+        }
     } ?: return volume
     return next.copy(overridden = next.overridden + field)
 }
@@ -176,8 +205,11 @@ fun useSuggestion(volume: ComicVolume, field: MetaField): ComicVolume {
         // 语言的建议值就是"未设置":回 Unset 并清空手输代码
         MetaField.Language -> volume.copy(language = LangChoice.Unset)
         // 与界面提示行调**同一个**入口 —— 两处各拼一次必然分叉（2026-10-19 真实缺陷）。
-        MetaField.CbzName -> volume.copy(cbzFileName = defaultCbzName(volume))
-        MetaField.OutputDir -> volume.copy(outputDir = volume.outputDirSug)
+        MetaField.CbzName -> refreshOutputExistsForName(volume.copy(cbzFileName = defaultCbzName(volume)))
+        MetaField.OutputDir -> refreshOutputProbeOnDirChange(
+            volume.outputDir,
+            volume.copy(outputDir = volume.outputDirSug),
+        )
     }
     return next.copy(overridden = next.overridden - field)
 }
@@ -237,8 +269,11 @@ fun applyDirMetaSuggestions(volume: ComicVolume): ComicVolume {
             MetaField.Writer -> next.copy(writer = next.dirWriterSug.value.orEmpty())
             MetaField.Volume -> next.copy(volume = next.volumeSug.value)
             MetaField.Language -> next.copy(language = LangChoice.Unset)
-            MetaField.CbzName -> next.copy(cbzFileName = defaultCbzName(next))
-            MetaField.OutputDir -> next.copy(outputDir = next.outputDirSug)
+            MetaField.CbzName -> refreshOutputExistsForName(next.copy(cbzFileName = defaultCbzName(next)))
+            MetaField.OutputDir -> refreshOutputProbeOnDirChange(
+                next.outputDir,
+                next.copy(outputDir = next.outputDirSug),
+            )
         }.let { it.copy(overridden = it.overridden + field) }
     }
     return next

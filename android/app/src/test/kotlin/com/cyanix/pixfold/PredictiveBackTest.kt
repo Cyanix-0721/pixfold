@@ -6,7 +6,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -111,7 +111,7 @@ class PredictiveBackTest {
 
     @Test
     fun `a completed predictive gesture walks workflow A down one step`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：从旧双卡片首页进入工作流
         openNamingStep()
 
         completeGesture()
@@ -126,7 +126,9 @@ class PredictiveBackTest {
         rule.setContent {
             PixFoldApp(
                 store = InMemorySettingsStore(PixFoldSettings(predictiveBackAnimation = false)),
-             workspaceSource = ReadyWorkspaceSource())
+                workspaceSource = ReadyWorkspaceSource(),
+                useLegacyHome = true, // 过渡期：从旧双卡片首页进入工作流 A
+            )
         }
         openNamingStep()
 
@@ -138,7 +140,7 @@ class PredictiveBackTest {
 
     @Test
     fun `a completed predictive gesture walks workflow B from the pack step to metadata`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：从旧双卡片首页进入工作流
         rule.onNodeWithText(TestText.of(R.string.home_workflow_b)).performClick()
         rule.onNodeWithTag(TAG_B_STEP_PACK).performClick()
         rule.onNodeWithTag(TAG_PACK_PAGE).assertIsDisplayed()
@@ -152,7 +154,7 @@ class PredictiveBackTest {
 
     @Test
     fun `a cancelled predictive gesture leaves the naming step in place`() {
-        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource()) }
+        rule.setContent { PixFoldApp(workspaceSource = ReadyWorkspaceSource(), useLegacyHome = true) } // 过渡期：从旧双卡片首页进入工作流
         openNamingStep()
 
         gestureTo(0.9f)

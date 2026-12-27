@@ -296,4 +296,5 @@ enum class TextKey {
     UpdateFailNotAZip,
     UpdateFailReadFailed,
     UpdateFailReplaceFailed,
+    UpdateCancelled,
 }

@@ -499,13 +499,14 @@ GALLERY_HTML = r"""<!doctype html>
     </div>
     <div class="row">
       <select id="renderTarget" aria-label="渲染目标">
+        <option value="bench">工作台 S1-S8 (bench · 26)</option>
         <option value="home">首页 (home · 4)</option>
-        <option value="settings">设置与工作区 (settings · 5)</option>
-        <option value="chips">芯片瀑布流 (chips · 4)</option>
-        <option value="workflows">工作流页面 (workflows · 5)</option>
+        <option value="settings">设置与工作区 (settings · 6)</option>
+        <option value="chips">芯片瀑布流 (chips · 8)</option>
+        <option value="workflows">工作流页面 (workflows · 8)</option>
         <option value="plan">计划与报告 (plan · 4)</option>
-        <option value="dialogs">弹窗与进度 (dialogs · 4)</option>
-        <option value="all">全部页面 (all · 25)</option>
+        <option value="dialogs">弹窗与进度 (dialogs · 5)</option>
+        <option value="all">全部页面 (all · 60)</option>
       </select>
       <button id="renderBtn" class="primary-btn" type="button">重新渲染</button>
     </div>
@@ -563,6 +564,7 @@ GALLERY_HTML = r"""<!doctype html>
 (() => {
   const GROUPS = [
     ["all", "全部"],
+    ["bench", "工作台 S1-S8"],
     ["home", "首页"],
     ["settings", "设置"],
     ["chips", "芯片"],

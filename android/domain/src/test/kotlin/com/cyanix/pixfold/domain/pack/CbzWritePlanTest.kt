@@ -357,4 +357,55 @@ class CbzWritePlanTest {
         }
         assertTrue("ComicInfo.xml" in ex.message.orEmpty(), "报错应点明是 XML 为空，实际 ${ex.message}")
     }
+
+    @Test
+    fun `PageByteSource default openFor and streamingPageByteSource bytesOf close streams properly`() {
+        val memSource = PageByteSource { id -> if (id == "p1") "hello".toByteArray() else null }
+        assertContentEquals("hello".toByteArray(), memSource.openFor("p1")?.use { it.readBytes() })
+        assertEquals(null, memSource.openFor("missing"))
+
+        var closed = 0
+        val streamSource = streamingPageByteSource { id ->
+            if (id != "p1") {
+                null
+            } else {
+                object : java.io.ByteArrayInputStream("stream-bytes".toByteArray()) {
+                    override fun close() {
+                        closed++
+                        super.close()
+                    }
+                }
+            }
+        }
+        assertContentEquals("stream-bytes".toByteArray(), streamSource.bytesOf("p1"))
+        assertEquals(1, closed, "streamingPageByteSource.bytesOf 必须关闭其打开的流")
+        assertEquals(null, streamSource.bytesOf("missing"))
+    }
+
+    @Test
+    fun `writeCbz closes every probed stream and reports monotonic onPageChecked counts`() {
+        val plan = buildCbzWritePlan(volumeWith(3))
+        var probeClosed = 0
+        var openIndex = 0
+        val source = streamingPageByteSource { id ->
+            val current = openIndex++
+            object : java.io.ByteArrayInputStream("data-$id".toByteArray()) {
+                override fun close() {
+                    if (current < 3) probeClosed++
+                    super.close()
+                }
+            }
+        }
+        val checked = mutableListOf<Pair<Int, Int>>()
+        val result = writeCbz(
+            plan = plan,
+            source = source,
+            out = ByteArrayOutputStream(),
+            timeMillis = time,
+            onPageChecked = { done, total -> checked += done to total },
+        )
+        assertTrue(result.ok)
+        assertEquals(3, probeClosed, "writeCbz 探测阶段打开的 3 个流必须全部关闭")
+        assertEquals(listOf(1 to 3, 2 to 3, 3 to 3), checked)
+    }
 }

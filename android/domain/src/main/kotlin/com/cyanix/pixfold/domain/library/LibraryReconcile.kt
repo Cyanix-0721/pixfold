@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.domain.library
 
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.MetaField
@@ -124,8 +125,20 @@ private fun mergeVolume(old: ComicVolume, fresh: ComicVolume): ComicVolume {
     merged = merged.copy(pageOrder = reconcileVolumePages(old.pageOrder, fresh.pages))
 
     // ---- outputExists ----
-    // 新扫描结果才是**当前**真相（用户可能刚删了那个 cbz，也可能刚打完包）。
-    merged = merged.copy(outputExists = fresh.outputExists)
+    // 若用户改过输出目录，不拿旧目录的探测结论覆盖；若同目录且有文件名快照，则按当前 cbzFileName 实时匹配。
+    merged = when {
+        merged.outputDir != fresh.outputDir ->
+            merged.copy(outputExists = old.outputExists, existingOutputNames = old.existingOutputNames)
+        fresh.existingOutputNames != null ->
+            merged.copy(
+                existingOutputNames = fresh.existingOutputNames,
+                outputExists = fresh.existingOutputNames.any {
+                    it.equals(normalizeCbzFileName(merged.cbzFileName), ignoreCase = true)
+                },
+            )
+        else ->
+            merged.copy(outputExists = fresh.outputExists, existingOutputNames = null)
+    }
 
     return merged
 }

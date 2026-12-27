@@ -145,7 +145,21 @@ data class ComicVolume(
      * `null` = 还没探到（此时 [pageCount] 回退页序）。
      */
     val packedPageCount: Int? = null,
+    /**
+     * 输出目录下已探测到的文件名快照（用于冲突重命名自动递增与编辑 `cbzFileName` 时实时刷新 `outputExists`）。
+     *
+     * `null` 表示尚未探测或目录列表不可读；空集表示已探测且目录内无文件。
+     */
+    val existingOutputNames: Set<String>? = null,
+    /**
+     * 磁盘上**已存在**的源 CBZ 文件名（仅对扫描自 `.cbz` 的卷非空，不随编辑输出名 [cbzFileName] 改变）。
+     * 供工作流 C 与已有包元信息探测定位磁盘原包，避免改输出名后找不到源文件（#r8-7）。
+     */
+    val sourceCbzFileName: String? = null,
 ) {
+    /** 定位磁盘已有 CBZ 包时使用的文件名：优先不可变源文件名 [sourceCbzFileName]，否则回退 [cbzFileName]。 */
+    val existingCbzFileName: String
+        get() = sourceCbzFileName?.takeIf { it.isNotBlank() } ?: cbzFileName
     /**
      * **扫描层**分组键 —— 与 [seriesDir] 同源。
      *

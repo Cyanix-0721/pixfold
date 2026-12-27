@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
@@ -34,16 +35,35 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
+import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
-import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
-import com.cyanix.pixfold.domain.comic.markOutputExists
+import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
+import com.cyanix.pixfold.data.RawShareRequest
+import com.cyanix.pixfold.data.SharedImportsCacheStats
+import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
+import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.data.applyDiskCachePolicy
+import com.cyanix.pixfold.data.clearDiskCache
+import com.cyanix.pixfold.data.measureDiskCache
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskService
+import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
+import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.ActivityRecord
+import com.cyanix.pixfold.domain.bench.NamingTemplateStore
+import com.cyanix.pixfold.domain.bench.ShareImportPlan
+import com.cyanix.pixfold.domain.bench.appendActivityRecord
+import com.cyanix.pixfold.domain.bench.createActivityRecord
+import com.cyanix.pixfold.domain.bench.markActivityUndone
+import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.source.WorkspaceSource
+import com.cyanix.pixfold.data.saf.AndroidSafSource
 import com.cyanix.pixfold.data.saf.FilesystemSpaceSource
-import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.SafMetaUpdater
 import com.cyanix.pixfold.data.saf.SafPackExecutor
 import com.cyanix.pixfold.data.saf.outputDirRelOf
@@ -52,9 +72,14 @@ import com.cyanix.pixfold.data.saf.SafUndoActions
 import com.cyanix.pixfold.data.task.TaskCompletionNotification
 import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
+import com.cyanix.pixfold.ui.bench.WorkbenchTabSaver
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
+import com.cyanix.pixfold.nav.ActivityRoute
+import com.cyanix.pixfold.nav.BatchPackRoute
+import com.cyanix.pixfold.nav.BatchRenameRoute
+import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
 import com.cyanix.pixfold.nav.DestinationSurface
 import com.cyanix.pixfold.nav.HomeRoute
 import com.cyanix.pixfold.nav.LicensesRoute
@@ -67,9 +92,12 @@ import com.cyanix.pixfold.nav.rootFadePop
 import com.cyanix.pixfold.nav.settingsSlidePop
 import com.cyanix.pixfold.nav.PreviewRoute
 import com.cyanix.pixfold.nav.SettingsRoute
+import com.cyanix.pixfold.nav.ShareImportRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
+import com.cyanix.pixfold.ui.bench.ShareImportProgressDialog
+import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
@@ -85,6 +113,10 @@ import com.cyanix.pixfold.ui.organize.OrganizeSteps
 import com.cyanix.pixfold.ui.library.LibrarySteps
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -166,6 +198,34 @@ fun PixFoldApp(
      * 为 `null` 时（所有既有 Compose UI 测试）在本地 `remember` 独立会话并于离场时释放资源。
      */
     session: PixFoldSession? = null,
+    /**
+     * 过渡开关：是否渲染旧版双卡片 [HomeScreen]。
+     *
+     * 默认 `false` = 新版 S1 [WorkspaceBenchScreen]；仅过渡期的既有 2 卡首页测试显式传 `true`。
+     */
+    useLegacyHome: Boolean = false,
+    /**
+     * S2 归档中央目录探针测试注入缝。默认 `null` = 走 [PixFoldSession.archiveIndexProbe]。
+     */
+    archiveIndexProbe: ArchiveIndexProbe? = null,
+    /**
+     * S5 命名模板持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsNamingTemplateStore]。
+     */
+    namingTemplateStore: NamingTemplateStore? = null,
+    /**
+     * S6 活动历史持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsActivityHistoryStore]。
+     */
+    activityHistoryStore: ActivityHistoryStore? = null,
+    /**
+     * S8 外部 `ACTION_SEND` / `ACTION_SEND_MULTIPLE` 分享请求（由 [MainActivity] 传入）。
+     */
+    incomingShare: RawShareRequest? = null,
+    onIncomingShareHandled: () -> Unit = {},
+    /**
+     * S8 测试注入缝：跳过缓存复制，直接注入已解析好的分享路由计划。
+     */
+    incomingSharePlan: ShareImportPlan? = null,
+    onIncomingSharePlanHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // remember 必须无条件执行，避免条件 remember 在注入参数变化时导致组合槽位错位。
@@ -173,6 +233,26 @@ fun PixFoldApp(
         if (store == null) SharedPrefsSettingsStore(context) else null
     }
     val settingsStore = store ?: requireNotNull(defaultStore)
+    val defaultTemplateStore = remember(context, namingTemplateStore) {
+        if (namingTemplateStore == null) SharedPrefsNamingTemplateStore(context) else null
+    }
+    val resolvedTemplateStore = namingTemplateStore ?: requireNotNull(defaultTemplateStore)
+    val defaultActivityStore = remember(context, activityHistoryStore) {
+        if (activityHistoryStore == null) SharedPrefsActivityHistoryStore(context) else null
+    }
+    val resolvedActivityStore = activityHistoryStore ?: requireNotNull(defaultActivityStore)
+    var activityRecords by remember(resolvedActivityStore) {
+        mutableStateOf(resolvedActivityStore.loadRecords())
+    }
+    var pendingActivityRecordId by remember { mutableStateOf<String?>(null) }
+    var activitySnackbarRecord by remember { mutableStateOf<ActivityRecord?>(null) }
+    val appScope = rememberCoroutineScope()
+    LaunchedEffect(activitySnackbarRecord?.id) {
+        if (activitySnackbarRecord != null) {
+            delay(6_000L)
+            activitySnackbarRecord = null
+        }
+    }
     // 设置在**应用根**持有:主题、语言、各页面都要读它,提上层是唯一合理位置。
     var settings by remember { mutableStateOf(settingsStore.load()) }
     // 包 remember:避免每次重组都产生新 lambda 身份,设置写入是稳定的引用。
@@ -212,6 +292,8 @@ fun PixFoldApp(
     val previewImageSource = activeSession.previewImageSource
     val workspaceController = activeSession.workspaceController
     val volumeLoader = activeSession.volumeLoader
+    val archiveProbeLoader = activeSession.archiveProbeLoader
+    val resolvedArchiveIndexProbe = archiveIndexProbe ?: activeSession.archiveIndexProbe
     // 工作区列表弹窗的开关（2026-10-25 规格 §7.1/§7.3）。
     //
     // **弹窗本体必须挂在 NavDisplay 之外**（见下方 `DialogBlurHost` 内的那一处）：
@@ -231,6 +313,35 @@ fun PixFoldApp(
     // 懒启动下等待「加载完成后再跳」的目标工作流。用户点首页大卡时先记下要去哪，
     // 等扫到非空内容才真正导航；失败/空目录就留在首页，用户能直接换目录。
     var pendingWorkflow by remember { mutableStateOf<NavKey?>(null) }
+    var pendingWorkbenchTab by rememberSaveable(stateSaver = WorkbenchTabSaver) {
+        mutableStateOf(WorkbenchTab.Pages)
+    }
+    // S8 分享入口状态（独立于常规工作区，支持未授权工作区时直接打开分享 CBZ/ZIP/多图）
+    var activeSharePlan by remember { mutableStateOf<ShareImportPlan?>(null) }
+    var shareVolumesById by remember {
+        mutableStateOf<Map<String, com.cyanix.pixfold.domain.model.ComicVolume>>(emptyMap())
+    }
+    var shareExportTreeUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var shareExportDisplayName by remember { mutableStateOf<String?>(null) }
+    val shareLooseName = stringResource(R.string.share_loose_collection_name)
+    val pickShareSaveDir = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            val treeStr = uri.toString()
+            val label = AndroidSafSource(context)
+                .displayNameOf(treeStr)
+                .ifBlank { uri.lastPathSegment?.substringAfterLast(':').orEmpty().ifBlank { treeStr } }
+            shareExportTreeUri = uri
+            shareExportDisplayName = label
+            shareVolumesById = shareVolumesById.mapValues { (_, vol) -> vol.copy(outputDir = label) }
+        }
+    }
     // 冷启动：生产走懒启动（只恢复句柄，扫描推迟到用户点进工作流）。
     // 经 `ensureWorkspaceStarted` 幂等守护：配置变更重建 Activity 复用同一会话时不再重跑，
     // 避免把已 Ready 的工作区打回 Idle/Loading。
@@ -247,6 +358,12 @@ fun PixFoldApp(
     // 仅在工作区句柄真正切换时清空缩略图与预览缓存（旋转屏幕与同工作区刷新保留 LRU）。
     LaunchedEffect(activeSession, workspaceHandle?.treeUri) {
         activeSession.onWorkspaceHandleObserved(workspaceHandle?.treeUri)
+    }
+    // 新版工作区处理台在未选工作区空态自动读取最近工作区列表。
+    LaunchedEffect(workspaceController, workspaceState, useLegacyHome) {
+        if (!useLegacyHome && workspaceState is WorkspaceState.None) {
+            workspaceController.openList()
+        }
     }
 
     // ---- 回前台自动刷新（D4「工作区实时刷新」2026-10-19 用户裁决）----
@@ -332,6 +449,24 @@ fun PixFoldApp(
         mutableStateOf<com.cyanix.pixfold.domain.task.PackTaskSnapshot?>(null)
     }
     LaunchedEffect(Unit) {
+        val protectedIds = resolveProtectedShareBatchIds(
+            staging = activeSession.shareImportController.staging,
+            activeBatchId = activeSession.shareImportController.activeBatchId,
+            activeSharePlan = activeSharePlan,
+            hasShareRouteOnBackStack = activeSharePlan != null,
+        )
+        withContext(Dispatchers.IO) {
+            applyDiskCachePolicy(
+                cacheDir = context.cacheDir,
+                cleanOnLaunch = settings.cleanCacheOnLaunch,
+                limitMb = settings.diskCacheLimitMb,
+                isAppLaunch = true,
+                protectedShareBatchIds = protectedIds,
+                skipRepackStage = PackTaskBus.isRunning(),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
         val taskStore = com.cyanix.pixfold.data.task.PackTaskStore(context)
         val snapshot = taskStore.load()
         val serviceAlive = com.cyanix.pixfold.data.task.PackTaskBus.isRunning()
@@ -400,15 +535,33 @@ fun PixFoldApp(
                 onPackRouteHandled()
             }
 
+            // S8 分享入口：直达单本 CBZ/ZIP、多图散图工作台，或多本落地页「收到 N 本」
+            ShareImportLaunchedEffect(
+                context = context,
+                incomingShare = incomingShare,
+                incomingSharePlan = incomingSharePlan,
+                shareLooseName = shareLooseName,
+                shareExportDisplayName = shareExportDisplayName,
+                resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                activeSession = activeSession,
+                archiveProbeLoader = archiveProbeLoader,
+                backStack = backStack,
+                onActiveSharePlanChange = { activeSharePlan = it },
+                onShareVolumesChange = { shareVolumesById = it },
+                onPendingWorkbenchTabChange = { pendingWorkbenchTab = it },
+                onIncomingShareHandled = onIncomingShareHandled,
+                onIncomingSharePlanHandled = onIncomingSharePlanHandled,
+            )
+
             // 工作流 A 的数据源（D2a）：只有真实扫描成功（Ready）才有集合，其余一律空表。
             // 规则写在 `collectionsOr` 里并单独单测过；2026-12-07 起运行时不再回退演示数据。
             val collections = remember(workspaceState) {
                 workspaceState.collectionsOr()
             }
-            // 已打包的 CBZ 卷（ImageCollection.packedCbz ≠ null）只进「打包 / 元数据」的卷列表，
-            // **不进「整理图片」** —— 它们没有可排序的散图（images 为空）。
+            // 归档（.cbz / .zip）只进「书架 / 只读页面预览 / 元数据与重打包」，
+            // **不进「整理图片」** —— 它们没有可就地排序改名的散图（images 为空）。
             val organizeCollections = remember(collections) {
-                collections.filterNot { it.isPackedCbz }
+                collections.filterNot { it.isArchive }
             }
 
             // 懒启动：用户已经在首页点了工作流，等这次加载真正成功后补上导航。
@@ -453,6 +606,10 @@ fun PixFoldApp(
             // 打包时会静默覆盖别人已有的文件;它为 false 而实际存在,撤销记录会把
             // 「覆盖」记成「新建」,撤销时**删掉用户原来的文件**(缺陷 R3)。
             val packTreeUri = workspaceHandle?.treeUri?.let { it.toUri() }
+            val refreshAfterMutation: () -> Unit = {
+                activeSession.safArchiveReader.clearCache()
+                workspaceController.refresh()
+            }
             // 工作流 C 的平台层（2026-10-26 规格 §8.7）。
             //
             // **必须 `remember`**，理由与 `packExecutor` 完全同源（2026-10-20 真实缺陷）：
@@ -475,6 +632,7 @@ fun PixFoldApp(
                         treeUri = uri,
                         spaceBytesOf = { space.availableBytesOf(it) },
                         dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
+                        onTargetReplaced = { activeSession.safArchiveReader.clearCache() },
                     )
                 }
             val resolvedMetaUpdater = metaUpdater ?: builtMetaUpdater
@@ -509,6 +667,11 @@ fun PixFoldApp(
             activeSession.syncOrganizeCollections(
                 workspaceKey = workspaceHandle?.treeUri,
                 collections = organizeCollections,
+            )
+            // ---- S1 工作区处理台状态（返回首页保留确认/忽略与展开态，仅切换工作区时重置）----
+            activeSession.syncBenchState(
+                workspaceState = workspaceState,
+                collections = collections,
             )
             // 刷新后原先选中的集合可能已被删掉：派生当前真正可用的集合 id，并在副作用回写。
             val currentCollectionId = organizeCollections.firstOrNull { it.id == activeSession.activeCollectionId }?.id
@@ -550,70 +713,391 @@ fun PixFoldApp(
                         // 缩放在「贴合卡片 / 不变形 / 流畅」三者间不可兼得(remeasure 掉帧、
                         // FillBounds 变形),故不再做缩放转场,统一走横滑,彻底避开该矛盾。
                         OrganizeRoute::class in involvedKeys ||
-                            LibraryRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
+                            LibraryRoute::class in involvedKeys ||
+                            CollectionWorkbenchRoute::class in involvedKeys ||
+                            BatchPackRoute::class in involvedKeys ||
+                            BatchRenameRoute::class in involvedKeys ||
+                            ActivityRoute::class in involvedKeys ||
+                            ShareImportRoute::class in involvedKeys -> settingsSlidePop(swipeEdge)
                         else -> rootFadePop()
                     }
                 },
             ) {
                 composable<HomeRoute> {
-                    // 首页两支入口的统一处理：懒启动的 Idle 态（只恢复了句柄、还没扫）
-                    // 先触发加载并记下去向，扫描成功后由上面的 LaunchedEffect 补导航；
-                    // 其余状态（Ready / 旧路径）照旧立刻进入。
-                    val openWorkflow: (NavKey) -> Unit = { target ->
-                        val idle = workspaceState as? WorkspaceState.Idle
-                        if (idle != null) {
-                            pendingWorkflow = target
-                            workspaceController.load(idle.handle)
-                        } else {
-                            backStack.add(target)
+                    if (useLegacyHome) {
+                        // 首页两支入口的统一处理：懒启动的 Idle 态（只恢复了句柄、还没扫）
+                        // 先触发加载并记下去向，扫描成功后由上面的 LaunchedEffect 补导航；
+                        // 其余状态（Ready / 旧路径）照旧立刻进入。
+                        val openWorkflow: (NavKey) -> Unit = { target ->
+                            val idle = workspaceState as? WorkspaceState.Idle
+                            if (idle != null) {
+                                pendingWorkflow = target
+                                workspaceController.load(idle.handle)
+                            } else {
+                                backStack.add(target)
+                            }
                         }
-                    }
 
-                    // 用户 2026-10-14 裁决:「默认返回到主页改为触发重置。**只有工作流内部切换不会自动重置**」。
-                    //
-                    // **为什么复位挂在「回到主页」这一侧,而不是 `OrganizeRoute` 的 `DisposableEffect`**:
-                    // 预览页是**根导航的兄弟目的地**(见上方 :100-113),`navigate(PreviewRoute)` 一样会让
-                    // `OrganizeRoute` 离开组合 —— 在离场时复位,预览读到的 `PageOrderState` 会当场变成
-                    // 自动序,点开的图与网格对不上(正是 2026-09-25 修过的那类缺陷)。
-                    // 挂在 `HomeRoute` 上则只在"真的回到主页"时触发;首次启动时复位到初值是幂等的。
-                    //
-                    // 复位三样:页序/排序规则(`organizeState`)、命名结构与覆盖(`namingState`)、
-                    // 当前集合(`activeCollectionId`)。工作流 B 的共享状态全在 `LibrarySteps`
-                    // 内部自持,离开组合即自然归零,无需在此处写第二遍。
-                    LaunchedEffect(Unit) {
-                        activeSession.resetWorkflowSessions(
-                            workspaceKey = readyWorkspaceHandle?.treeUri,
-                            rootPath = libraryRootPath,
-                            collections = organizeCollections,
-                            baseVolumes = baseVolumes,
-                        )
-                    }
-                    DestinationSurface {
-                        HomeScreen(
-                            onOpenOrganize = { openWorkflow(OrganizeRoute) },
-                            onOpenLibrary = { openWorkflow(LibraryRoute) },
-                            onOrganizeCardBounds = { organizeCardBounds = it },
-                            onLibraryCardBounds = { libraryCardBounds = it },
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            // 工作区条 + 入口准入（2026-10-24 用户裁决 乙/甲/乙）。
-                            //
-                            // **选完停首页，不自动跳**（裁决 2 = 甲）：两条工作流是平级任务，
-                            // 扫描完就替用户跳进某一条等于替他决定了要做什么。选完这条会变成
-                            // 「当前工作区：xxx [更换]」，用户自己点进去。
-                            workspaceState = workspaceState,
-                            onPickWorkspace = { pickWorkspaceFolder.launch(null) },
-                            onOpenWorkspaceList = openWorkspaceList,
-                        )
+                        // 用户 2026-10-14 裁决:「默认返回到主页改为触发重置。**只有工作流内部切换不会自动重置**」。
+                        //
+                        // **为什么复位挂在「回到主页」这一侧,而不是 `OrganizeRoute` 的 `DisposableEffect`**:
+                        // 预览页是**根导航的兄弟目的地**(见上方 :100-113),`navigate(PreviewRoute)` 一样会让
+                        // `OrganizeRoute` 离开组合 —— 在离场时复位,预览读到的 `PageOrderState` 会当场变成
+                        // 自动序,点开的图与网格对不上(正是 2026-09-25 修过的那类缺陷)。
+                        // 挂在 `HomeRoute` 上则只在"真的回到主页"时触发;首次启动时复位到初值是幂等的。
+                        //
+                        // 复位三样:页序/排序规则(`organizeState`)、命名结构与覆盖(`namingState`)、
+                        // 当前集合(`activeCollectionId`)。工作流 B 的共享状态全在 `LibrarySteps`
+                        // 内部自持,离开组合即自然归零,无需在此处写第二遍。
+                        LaunchedEffect(Unit) {
+                            activeSession.resetWorkflowSessions(
+                                workspaceKey = readyWorkspaceHandle?.treeUri,
+                                rootPath = libraryRootPath,
+                                collections = organizeCollections,
+                                baseVolumes = baseVolumes,
+                            )
+                        }
+                        DestinationSurface {
+                            HomeScreen(
+                                onOpenOrganize = { openWorkflow(OrganizeRoute) },
+                                onOpenLibrary = { openWorkflow(LibraryRoute) },
+                                onOrganizeCardBounds = { organizeCardBounds = it },
+                                onLibraryCardBounds = { libraryCardBounds = it },
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                // 工作区条 + 入口准入（2026-10-24 用户裁决 乙/甲/乙）。
+                                //
+                                // **选完停首页，不自动跳**（裁决 2 = 甲）：两条工作流是平级任务，
+                                // 扫描完就替用户跳进某一条等于替他决定了要做什么。选完这条会变成
+                                // 「当前工作区：xxx [更换]」，用户自己点进去。
+                                workspaceState = workspaceState,
+                                onPickWorkspace = { pickWorkspaceFolder.launch(null) },
+                                onOpenWorkspaceList = openWorkspaceList,
+                            )
+                        }
+                    } else {
+                        LaunchedEffect(readyWorkspaceHandle?.treeUri, collections, resolvedArchiveIndexProbe) {
+                            val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+                            archiveProbeLoader.syncWorkspace(handle.treeUri)
+                            archiveProbeLoader.probeArchives(collections, resolvedArchiveIndexProbe)
+                        }
+                        val volumeByCollectionId = remember(libraryVolumes) {
+                            libraryVolumes.associateBy { it.id }
+                        }
+                        DestinationSurface {
+                            WorkspaceBenchScreen(
+                                workspaceState = workspaceState,
+                                benchState = activeSession.benchState,
+                                onBenchStateChange = { activeSession.benchState = it },
+                                onPickWorkspace = { pickWorkspaceFolder.launch(null) },
+                                onOpenWorkspaceList = openWorkspaceList,
+                                onStartScan = { handle -> workspaceController.load(handle) },
+                                recentWorkspaces = workspaceController.listings,
+                                onOpenRecentWorkspace = { listing ->
+                                    if (listing.granted) {
+                                        workspaceController.load(listing.entry.handle)
+                                    } else {
+                                        pickWorkspaceFolder.launch(null)
+                                    }
+                                },
+                                volumeByCollectionId = volumeByCollectionId,
+                                probedByCollectionId = archiveProbeLoader.probedByCollectionId,
+                                scanningRemainingDirs = workspaceController.scanningRemainingDirs,
+                                onOpenCollection = { id ->
+                                    pendingWorkbenchTab = WorkbenchTab.Pages
+                                    backStack.add(CollectionWorkbenchRoute(id))
+                                },
+                                onOpenCollectionRename = { id ->
+                                    backStack.add(BatchRenameRoute(listOf(id)))
+                                },
+                                onOpenCollectionPack = { id ->
+                                    activeSession.setEndpoint(id, DeliveryEndpoint.PackToCbz)
+                                    pendingWorkbenchTab = WorkbenchTab.Delivery
+                                    backStack.add(CollectionWorkbenchRoute(id))
+                                },
+                                onBatchVolumesUpdated = { updatedList ->
+                                    val updatedById = updatedList.associateBy { it.id }
+                                    volumeLoader.applyUserEdit(
+                                        libraryVolumes.map { updatedById[it.id] ?: it },
+                                    )
+                                },
+                                onOpenBatchPack = { ids ->
+                                    backStack.add(BatchPackRoute(ids))
+                                },
+                                onOpenBatchRename = { ids ->
+                                    backStack.add(BatchRenameRoute(ids))
+                                },
+                                metaUpdater = resolvedMetaUpdater,
+                                batchCbzUpdateController = activeSession.batchCbzUpdateController,
+                                workspaceTreeUri = packTreeUri?.toString(),
+                                workspaceRootName = workspaceHandle?.displayName.orEmpty(),
+                                foregroundMetaEnqueuer = if (metaUpdater == null && packTreeUri != null) {
+                                    { req -> PackTaskService.enqueueMetaUpdate(context, req) }
+                                } else {
+                                    null
+                                },
+                                onWorkspaceMutated = refreshAfterMutation,
+                                onActivityRecorded = { kind, report ->
+                                    val rec = createActivityRecord(
+                                        id = "act:${UUID.randomUUID()}",
+                                        kind = kind,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                        workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                        report = report,
+                                        workspaceTreeUri = packTreeUri?.toString(),
+                                    )
+                                    val next = appendActivityRecord(activityRecords, rec)
+                                    activityRecords = next
+                                    resolvedActivityStore.saveRecords(next)
+                                    activitySnackbarRecord = rec
+                                },
+                                onOpenActivity = {
+                                    pendingActivityRecordId = null
+                                    backStack.add(ActivityRoute)
+                                },
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                            )
+                        }
                     }
                 }
 
+                composable<BatchPackRoute> { route ->
+                    BatchPackRouteContent(
+                        context = context,
+                        collectionIds = route.collectionIds,
+                        collections = collections,
+                        readyWorkspaceHandle = readyWorkspaceHandle,
+                        workspaceHandle = workspaceHandle,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        baseVolumes = baseVolumes,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                        outputExistsProbe = outputExistsProbe,
+                        existingComicInfoProbe = existingComicInfoProbe,
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                report = report,
+                                workspaceTreeUri = packTreeUri?.toString(),
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = { backStack.popOne() },
+                    )
+                }
+
+                composable<BatchRenameRoute> { route ->
+                    BatchRenameRouteContent(
+                        context = context,
+                        collectionIds = route.collectionIds,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        organizeCollections = organizeCollections,
+                        activeSession = activeSession,
+                        templateStore = resolvedTemplateStore,
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceHandle?.displayName.orEmpty(),
+                                report = report,
+                                workspaceTreeUri = packTreeUri?.toString(),
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = { backStack.popOne() },
+                    )
+                }
+
+                composable<ActivityRoute> {
+                    val currentTreeUri = packTreeUri
+                    val currentWorkspaceLabel = workspaceHandle?.displayName.orEmpty()
+                    ActivityRouteContent(
+                        context = context,
+                        records = activityRecords,
+                        initialRecordId = pendingActivityRecordId,
+                        currentTreeUri = currentTreeUri,
+                        currentWorkspaceLabel = currentWorkspaceLabel,
+                        organizeCollections = organizeCollections,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        resolvedMetaUpdater = resolvedMetaUpdater,
+                        outputExistsProbe = outputExistsProbe,
+                        probeDispatcher = probeDispatcher,
+                        onMarkUndone = { recordId, opCount ->
+                            val next = markActivityUndone(
+                                activityRecords,
+                                recordId,
+                                opCount,
+                                System.currentTimeMillis(),
+                            )
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                        },
+                        onAppendRetried = { target, finished ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = target.kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = currentWorkspaceLabel,
+                                report = finished,
+                                retriedFromId = target.id,
+                                workspaceTreeUri = currentTreeUri?.toString(),
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            rec
+                        },
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onBack = {
+                            pendingActivityRecordId = null
+                            backStack.popOne()
+                        },
+                    )
+                }
+
+                composable<ShareImportRoute> {
+                    ShareImportRouteContent(
+                        currentPlan = activeSharePlan,
+                        archiveProbeLoaderProbed = archiveProbeLoader.probedByCollectionId,
+                        saveDestinationName = shareExportDisplayName ?: workspaceHandle?.displayName,
+                        activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                        onPickSaveDestination = { pickShareSaveDir.launch(null) },
+                        onOpenCollection = { colId ->
+                            pendingWorkbenchTab = WorkbenchTab.Pages
+                            backStack.add(CollectionWorkbenchRoute(colId))
+                        },
+                        onBackToHome = {
+                            activeSharePlan = null
+                            shareVolumesById = emptyMap()
+                            backStack.popOne()
+                        },
+                        onPopEmpty = { backStack.popOne() },
+                    )
+                }
+
+                composable<CollectionWorkbenchRoute> { route ->
+                    CollectionWorkbenchRouteContent(
+                        context = context,
+                        collectionId = route.collectionId,
+                        collections = collections,
+                        activeSharePlan = activeSharePlan,
+                        shareVolumesById = shareVolumesById,
+                        onShareVolumesChange = { shareVolumesById = it },
+                        shareExportTreeUri = shareExportTreeUri,
+                        shareExportDisplayName = shareExportDisplayName,
+                        readyWorkspaceHandle = readyWorkspaceHandle,
+                        workspaceHandle = workspaceHandle,
+                        packTreeUri = packTreeUri,
+                        libraryRootPath = libraryRootPath,
+                        baseVolumes = baseVolumes,
+                        libraryVolumes = libraryVolumes,
+                        activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
+                        outputExistsProbe = outputExistsProbe,
+                        existingComicInfoProbe = existingComicInfoProbe,
+                        probeDispatcher = probeDispatcher,
+                        settings = settings,
+                        pendingWorkbenchTab = pendingWorkbenchTab,
+                        templateStore = resolvedTemplateStore,
+                        onPickShareSaveDir = { pickShareSaveDir.launch(null) },
+                        onRefreshAfterMutation = refreshAfterMutation,
+                        onRecordActivity = { kind, report, workspaceName, treeUri ->
+                            val rec = createActivityRecord(
+                                id = "act:${UUID.randomUUID()}",
+                                kind = kind,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                workspaceName = workspaceName,
+                                report = report,
+                                workspaceTreeUri = treeUri,
+                            )
+                            val next = appendActivityRecord(activityRecords, rec)
+                            activityRecords = next
+                            resolvedActivityStore.saveRecords(next)
+                            activitySnackbarRecord = rec
+                        },
+                        onBack = {
+                            if (activeSharePlan != null && backStack.none { it is ShareImportRoute }) {
+                                activeSharePlan = null
+                                shareVolumesById = emptyMap()
+                            }
+                            backStack.popOne()
+                        },
+                    )
+                }
+
                 composable<SettingsRoute> {
+                    var shareCacheStats by remember { mutableStateOf(SharedImportsCacheStats(0, 0L)) }
+                    val activeProtectedIds = {
+                        resolveProtectedShareBatchIds(
+                            staging = activeSession.shareImportController.staging,
+                            activeBatchId = activeSession.shareImportController.activeBatchId,
+                            activeSharePlan = activeSharePlan,
+                            hasShareRouteOnBackStack = backStack.any {
+                                it is ShareImportRoute || it is CollectionWorkbenchRoute
+                            },
+                        )
+                    }
+                    LaunchedEffect(Unit) {
+                        shareCacheStats = withContext(Dispatchers.IO) {
+                            measureDiskCache(context.cacheDir)
+                        }
+                    }
                     DestinationSurface {
                         SettingsScreen(
                             settings = displayedSettings,
-                            onChange = updateSettings,
+                            onChange = { next ->
+                                val prev = settings
+                                val policyChanged = next.diskCacheLimitMb != prev.diskCacheLimitMb
+                                updateSettings(next)
+                                if (policyChanged) {
+                                    val protectedIds = activeProtectedIds()
+                                    appScope.launch {
+                                        shareCacheStats = withContext(Dispatchers.IO) {
+                                            applyDiskCachePolicy(
+                                                cacheDir = context.cacheDir,
+                                                cleanOnLaunch = next.cleanCacheOnLaunch,
+                                                limitMb = next.diskCacheLimitMb,
+                                                isAppLaunch = false,
+                                                protectedShareBatchIds = protectedIds,
+                                                skipRepackStage = PackTaskBus.isRunning(),
+                                            )
+                                            measureDiskCache(context.cacheDir)
+                                        }
+                                    }
+                                }
+                            },
                             onBack = { backStack.popOne() },
                             onOpenLicenses = { backStack.add(LicensesRoute) },
+                            shareCacheStats = shareCacheStats,
+                            onClearShareCache = {
+                                val protectedIds = activeProtectedIds()
+                                val (freed, updatedStats) = withContext(Dispatchers.IO) {
+                                    val cleared = clearDiskCache(
+                                        cacheDir = context.cacheDir,
+                                        protectedShareBatchIds = protectedIds,
+                                        skipRepackStage = PackTaskBus.isRunning(),
+                                    )
+                                    cleared to measureDiskCache(context.cacheDir)
+                                }
+                                shareCacheStats = updatedStats
+                                freed
+                            },
                         )
                     }
                 }
@@ -721,25 +1205,14 @@ fun PixFoldApp(
                             rootPath = libraryRootPath,
                             baseVolumes = baseVolumes,
                         ) { vols ->
-                            // 生产路径：单次批量会话共享目录列举缓存（每唯一目录仅 1 次 SAF query）。
-                            // 测试注入路径：按需懒构造 session，两个探针都注入时完全不碰 SAF。
-                            val session by lazy {
-                                SafVolumeProbeSession(
-                                    context = context,
-                                    treeUri = uri,
-                                    dirOfVolume = { vol -> outputDirRelOf(vol.outputDir, rootName) },
-                                )
-                            }
-                            if (outputExistsProbe == null && existingComicInfoProbe == null) {
-                                session.probe(vols)
-                            } else {
-                                val exists = outputExistsProbe ?: session
-                                val info = existingComicInfoProbe ?: session
-                                applyExistingComicInfo(
-                                    volumes = markOutputExists(vols, exists),
-                                    probe = info,
-                                )
-                            }
+                            probeVolumesWithSaf(
+                                context = context,
+                                treeUri = uri,
+                                rootDisplayName = rootName,
+                                volumes = vols,
+                                outputExistsProbe = outputExistsProbe,
+                                existingComicInfoProbe = existingComicInfoProbe,
+                            )
                         }
                     }
                     DisposableEffect(volumeLoader) {
@@ -849,6 +1322,42 @@ fun PixFoldApp(
                     isAdding = workspaceController.isAddingWorkspace,
                 )
             }
+            val shareImportController = activeSession.shareImportController
+            val shareProgress = shareImportController.progress
+            if (shareImportController.showDialog && shareProgress != null) {
+                ShareImportProgressDialog(
+                    progress = shareProgress,
+                    cancelling = shareImportController.cancelling,
+                    onCancel = { shareImportController.cancel() },
+                )
+            }
+            val snackRec = activitySnackbarRecord
+            if (snackRec != null) {
+                ActivityCompletionSnackbar(
+                    snackRec = snackRec,
+                    context = context,
+                    packTreeUri = packTreeUri,
+                    appScope = appScope,
+                    onDismiss = { activitySnackbarRecord = null },
+                    onOpenActivityDetail = { id ->
+                        pendingActivityRecordId = id
+                        if (backStack.lastOrNull() != ActivityRoute) {
+                            backStack.add(ActivityRoute)
+                        }
+                    },
+                    onMarkUndone = { recordId, opCount ->
+                        val next = markActivityUndone(
+                            activityRecords,
+                            recordId,
+                            opCount,
+                            System.currentTimeMillis(),
+                        )
+                        activityRecords = next
+                        resolvedActivityStore.saveRecords(next)
+                    },
+                    onRefreshAfterMutation = refreshAfterMutation,
+                )
+            }
             }
             }
         }
@@ -907,5 +1416,37 @@ private fun ApplyAppLanguage(language: AppLanguage) {
         if (manager.applicationLocales != want) {
             manager.setApplicationLocales(want)
         }
+    }
+}
+
+private fun extractShareBatchId(plan: ShareImportPlan?): String? {
+    val colId = when (plan) {
+        is ShareImportPlan.DirectArchiveWorkbench -> plan.collection.id
+        is ShareImportPlan.MultiArchivePicker -> plan.collections.firstOrNull()?.id
+        is ShareImportPlan.LooseImagesWorkbench -> plan.collection.id
+        is ShareImportPlan.UnsupportedPayload, null -> null
+    } ?: return null
+    val parts = colId.split(':')
+    return if (parts.size >= 3 && parts[0] == "share" && parts[1].isNotBlank()) parts[1] else null
+}
+
+/**
+ * 解析当前需要保护、禁止自动/手动清理的分享暂存批次 ID 集合（#r10-1）。
+ *
+ * - 仅在正在拷贝暂存（`staging == true`）时保护 `activeBatchId`；
+ * - 仅在导航栈仍停留在分享页或工作台时保护 `activeSharePlan` 对应的批次；
+ * - 退出分享回首页/设置后返回空集，确保用户手动「清理临时缓存」能真实释放空间。
+ */
+internal fun resolveProtectedShareBatchIds(
+    staging: Boolean,
+    activeBatchId: String?,
+    activeSharePlan: ShareImportPlan?,
+    hasShareRouteOnBackStack: Boolean,
+): Set<String> = buildSet {
+    if (staging) {
+        activeBatchId?.takeIf { it.isNotBlank() }?.let(::add)
+    }
+    if (hasShareRouteOnBackStack) {
+        extractShareBatchId(activeSharePlan)?.let(::add)
     }
 }
