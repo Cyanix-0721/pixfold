@@ -2,7 +2,9 @@ package com.cyanix.pixfold
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
@@ -14,11 +16,15 @@ import com.cyanix.pixfold.data.coil.ImageLoaderCoilImageFetcher
 import com.cyanix.pixfold.data.saf.AndroidSafSource
 import com.cyanix.pixfold.data.saf.SafArchiveIndexProbe
 import com.cyanix.pixfold.data.saf.SafArchiveReader
+import com.cyanix.pixfold.domain.bench.ActivityKind
+import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
+import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
 import com.cyanix.pixfold.domain.bench.buildInitialBenchState
 import com.cyanix.pixfold.domain.bench.defaultDeliveryEndpointFor
 import com.cyanix.pixfold.domain.bench.reconcileBenchState
+import com.cyanix.pixfold.domain.comic.withComicInfoValues
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.NamingState
@@ -27,20 +33,180 @@ import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.organize.organizeStateOf
 import com.cyanix.pixfold.domain.organize.reconcileNamingState
 import com.cyanix.pixfold.domain.organize.reconcileOrganizeState
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdater
+import com.cyanix.pixfold.domain.pack.UpdateFailure
+import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.WorkspaceSource
+import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.ui.bench.ArchiveProbeLoader
 import com.cyanix.pixfold.ui.library.LibraryVolumeLoader
 import com.cyanix.pixfold.ui.organize.ViewMode
+import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.workspace.CachingThumbnailSource
 import com.cyanix.pixfold.ui.workspace.PreviewImageCacheSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceController
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 书架多选批量更新 CBZ 元数据的会话级控制器。
+ *
+ * 托管在 [PixFoldSession] 上，确保 Activity 因旋转/分屏/动态取色重建时：
+ * - 在途更新协程不被 Compose `rememberCoroutineScope()` 取消；
+ * - 进度、取消态、单卷结果与完成标记原样保留。
+ */
+@Stable
+class BatchCbzUpdateSessionController(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    var running: Boolean by mutableStateOf(false)
+        private set
+    var cancelling: Boolean by mutableStateOf(false)
+        private set
+    var currentIndex: Int by mutableIntStateOf(0)
+        private set
+    var currentTotal: Int by mutableIntStateOf(0)
+        private set
+    var currentName: String by mutableStateOf("")
+        private set
+    var outcomes: Map<String, CbzMetaUpdateOutcome> by mutableStateOf(emptyMap())
+        private set
+    var finishedOnce: Boolean by mutableStateOf(false)
+        private set
+
+    private var activeToken: CancellationToken? = null
+    private var activeJob: Job? = null
+    private var latestOnVolumeUpdated: (ComicVolume) -> Unit = {}
+    private var latestOnWorkspaceMutated: () -> Unit = {}
+    private var latestOnActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> }
+
+    /** 更新回调引用（Activity 重建后指向最新宿主，避免回调打到旧实例）。 */
+    fun updateCallbacks(
+        onVolumeUpdated: (ComicVolume) -> Unit,
+        onWorkspaceMutated: () -> Unit,
+        onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+    ) {
+        latestOnVolumeUpdated = onVolumeUpdated
+        latestOnWorkspaceMutated = onWorkspaceMutated
+        latestOnActivityRecorded = onActivityRecorded
+    }
+
+    /** 启动批量更新；若已有任务在途或目标列表为空则忽略。 */
+    fun start(
+        targets: List<BatchCbzVolumeDiff>,
+        metaUpdater: CbzMetaUpdater,
+        onVolumeUpdated: (ComicVolume) -> Unit,
+        onWorkspaceMutated: () -> Unit,
+        onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+    ) {
+        if (running || targets.isEmpty()) return
+        updateCallbacks(onVolumeUpdated, onWorkspaceMutated, onActivityRecorded)
+        val token = CancellationToken()
+        activeToken = token
+        cancelling = false
+        running = true
+        currentIndex = 0
+        currentTotal = targets.size
+        currentName = targets.first().displayName
+        val nextOutcomes = outcomes.toMutableMap()
+        targets.forEach { nextOutcomes.remove(it.volume.id) }
+        outcomes = nextOutcomes
+
+        activeJob = scope.launch {
+            var anyUpdated = false
+            try {
+                for ((idx, entry) in targets.withIndex()) {
+                    if (token.isCancelled) break
+                    currentIndex = idx + 1
+                    currentName = entry.displayName
+                    val result = withCancellationToken(token) {
+                        withContext(ioDispatcher) {
+                            runCatching {
+                                metaUpdater.update(
+                                    plan = entry.plan,
+                                    volume = entry.volume,
+                                    shouldStop = { token.isCancelled },
+                                    onProgress = { _, _ -> },
+                                )
+                            }.getOrElse { err ->
+                                if (err is CancellationException) throw err
+                                CbzMetaUpdateOutcome.Failed(
+                                    reason = UpdateFailure.ReadFailed,
+                                    detail = err.message ?: err::class.simpleName,
+                                )
+                            }
+                        }
+                    }
+                    val updatedMap = outcomes.toMutableMap()
+                    updatedMap[entry.volume.id] = result
+                    outcomes = updatedMap
+                    if (result is CbzMetaUpdateOutcome.Updated) {
+                        anyUpdated = true
+                        latestOnVolumeUpdated(withComicInfoValues(entry.volume, entry.plan.comicInfoXml))
+                    }
+                }
+            } finally {
+                running = false
+                cancelling = false
+                activeToken = null
+                activeJob = null
+                if (outcomes.isNotEmpty()) {
+                    finishedOnce = true
+                    val reportEntries = targets.mapNotNull { e ->
+                        val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                        Triple(e.volume.id, e.displayName, outcome)
+                    }
+                    if (reportEntries.isNotEmpty()) {
+                        latestOnActivityRecorded(ActivityKind.UpdateMetadata, buildCbzUpdateReport(reportEntries))
+                    }
+                }
+                if (anyUpdated) latestOnWorkspaceMutated()
+            }
+        }
+    }
+
+    /** 请求取消当前在途更新。 */
+    fun cancel() {
+        if (!running) return
+        cancelling = true
+        activeToken?.cancel()
+    }
+
+    /** 在非运行态清空本轮进度与结果（供关闭面板时复位）。 */
+    fun reset() {
+        if (running) return
+        cancelling = false
+        currentIndex = 0
+        currentTotal = 0
+        currentName = ""
+        outcomes = emptyMap()
+        finishedOnce = false
+    }
+
+    /** 会话销毁时取消在途任务并释放回调引用。 */
+    fun close() {
+        activeToken?.cancel()
+        activeJob?.cancel()
+        activeToken = null
+        activeJob = null
+        running = false
+        cancelling = false
+        latestOnVolumeUpdated = {}
+        latestOnWorkspaceMutated = {}
+        latestOnActivityRecorded = { _, _ -> }
+    }
+}
 
 /**
  * 跨配置变更存活的应用级会话容器（P1 #7）。
@@ -66,6 +232,7 @@ class PixFoldSession(
     val safArchiveReader: SafArchiveReader,
     val archiveIndexProbe: ArchiveIndexProbe,
     val archiveProbeLoader: ArchiveProbeLoader,
+    val batchCbzUpdateController: BatchCbzUpdateSessionController,
     private val ownedScope: CoroutineScope? = null,
     private val onShutdownImageLoader: () -> Unit = { coilImageLoader.shutdown() },
 ) {
@@ -257,6 +424,7 @@ class PixFoldSession(
         workspaceController.close()
         volumeLoader.cancelProbe()
         archiveProbeLoader.cancelAll()
+        batchCbzUpdateController.close()
         safArchiveReader.clearCache()
         thumbnailSource.clearCache()
         previewImageSource.clearCache()
@@ -337,6 +505,10 @@ internal fun createDefaultPixFoldSession(
         scope = activeScope,
         ioDispatcher = probeDispatcher,
     )
+    val batchCbzUpdateController = BatchCbzUpdateSessionController(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
     return PixFoldSession(
         workspaceSource = source,
         coilImageLoader = loader,
@@ -347,6 +519,7 @@ internal fun createDefaultPixFoldSession(
         safArchiveReader = safArchiveReader,
         archiveIndexProbe = archiveIndexProbe,
         archiveProbeLoader = archiveProbeLoader,
+        batchCbzUpdateController = batchCbzUpdateController,
         ownedScope = ownedScope,
         onShutdownImageLoader = onShutdownImageLoader ?: { loader.shutdown() },
     )

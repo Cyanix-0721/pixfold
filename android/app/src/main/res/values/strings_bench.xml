@@ -346,6 +346,7 @@
     <string name="book_edit_badge_replaced">Replaced</string>
     <string name="book_edit_go_delivery">Go to delivery</string>
     <string name="book_edit_summary_line" tools:ignore="PluralsCandidate">%1$d pages\n+%2$d add · %3$d rep · -%4$d del</string>
+    <string name="book_edit_summary_line_compact" tools:ignore="PluralsCandidate">%1$d pages · +%2$d add · %3$d rep · -%4$d del</string>
     <string name="book_edit_selected_count" tools:ignore="PluralsCandidate">%1$d selected</string>
     <string name="book_edit_replace_title">Replace selected pages</string>
     <string name="book_edit_replace_mode_order">By page order</string>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -87,10 +88,12 @@ fun BottomUpSheet(
 ) {
     DialogBlurRegistration()
     val density = LocalDensity.current
-    // 用窗口真实高度（containerSize）而非 Configuration.screenHeightDp：后者在不同
-    // targetSdk 下 inset 口径不同且会被取整（lint ConfigurationScreenWidthHeight）。
-    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    // 用窗口真实高度/宽度（containerSize）而非 Configuration.screenHeightDp/WidthDp
+    val containerSize = LocalWindowInfo.current.containerSize
+    val windowHeightPx = containerSize.height
+    val windowWidthDp = with(density) { containerSize.width.toDp() }
     val maxHeight = with(density) { (windowHeightPx * maxHeightFraction).toDp() }
+    val wideWindow = windowWidthDp >= TWO_PANE_MIN_WIDTH
     val thresholdPx = with(density) { SHEET_DRAG_DISMISS.toPx() }
     val handleCd = stringResource(R.string.bottom_sheet_drag_cd)
 
@@ -121,6 +124,7 @@ fun BottomUpSheet(
             ) {
                 Surface(
                     modifier = modifier
+                        .then(if (wideWindow) Modifier.widthIn(max = 560.dp) else Modifier)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight)
                         .graphicsLayer { translationY = dragOffset }

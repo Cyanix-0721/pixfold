@@ -47,7 +47,8 @@ JUNIT_XML = (
 WATCH_DIR = APP_DIR / "src" / "main"
 TEST_CLASS = "com.cyanix.pixfold.ui.VisualRegressionSnapshotTest"
 BENCH_TEST_CLASS = "com.cyanix.pixfold.ui.BenchVisualRegressionSnapshotTest"
-TEST_CLASSES: tuple[str, ...] = (TEST_CLASS, BENCH_TEST_CLASS)
+LANDSCAPE_TEST_CLASS = "com.cyanix.pixfold.ui.LandscapeVisualRegressionSnapshotTest"
+TEST_CLASSES: tuple[str, ...] = (TEST_CLASS, BENCH_TEST_CLASS, LANDSCAPE_TEST_CLASS)
 
 PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
     "home": (
@@ -120,15 +121,60 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
         "s8_shareLanding_pureBlack",
         "s8_shareLanding_light",
     ),
+    "landscape": (
+        "phone_triage_pureBlack",
+        "phone_triage_light",
+        "phone_shelf_pureBlack",
+        "phone_shelf_light",
+        "phone_shelfMultiSelect_pureBlack",
+        "phone_shelfMultiSelect_light",
+        "phone_workbenchPages_pureBlack",
+        "phone_workbenchPages_light",
+        "phone_workbenchInfo_pureBlack",
+        "phone_workbenchInfo_light",
+        "phone_workbenchDeliveryFolder_pureBlack",
+        "phone_workbenchDeliveryFolder_light",
+        "phone_workbenchDeliveryCbz_pureBlack",
+        "phone_workbenchDeliveryCbz_light",
+        "phone_bookEditPages_pureBlack",
+        "phone_bookEditPages_light",
+        "phone_batchRename_pureBlack",
+        "phone_batchRename_light",
+        "phone_batchMetaLive_pureBlack",
+        "phone_batchMetaLive_light",
+        "phone_batchPack_pureBlack",
+        "phone_batchPack_light",
+        "phone_activityCenter_pureBlack",
+        "phone_activityCenter_light",
+        "phone_settings_pureBlack",
+        "phone_settings_light",
+        "phone_licenses_pureBlack",
+        "phone_licenses_light",
+        "phone_shareLanding_pureBlack",
+        "phone_shareLanding_light",
+        "tablet_shelf_pureBlack",
+        "tablet_shelf_light",
+        "tablet_workbenchPages_pureBlack",
+        "tablet_workbenchPages_light",
+        "tablet_workbenchDeliveryCbz_pureBlack",
+        "tablet_workbenchDeliveryCbz_light",
+        "tablet_batchMetaLive_pureBlack",
+        "tablet_batchMetaLive_light",
+        "tablet_activityCenter_pureBlack",
+        "tablet_activityCenter_light",
+        "tablet_settings_pureBlack",
+        "tablet_settings_light",
+    ),
 }
 
 BENCH_METHODS: frozenset[str] = frozenset(PREVIEW_GROUPS["bench"])
+LANDSCAPE_METHODS: frozenset[str] = frozenset(PREVIEW_GROUPS["landscape"])
 
 
 def _dedupe_all_methods() -> tuple[str, ...]:
     ordered: list[str] = []
     seen: set[str] = set()
-    for group_name in ("home", "chips", "plan", "settings", "dialogs", "workflows", "bench"):
+    for group_name in ("home", "chips", "plan", "settings", "dialogs", "workflows", "bench", "landscape"):
         for method in PREVIEW_GROUPS[group_name]:
             if method not in seen:
                 seen.add(method)
@@ -200,6 +246,48 @@ SNAPSHOT_ENTRIES: tuple[dict[str, object], ...] = (
     {"id": "bench_s7_book_edit_pages_light", "file": "bench_s7_book_edit_pages_light.png", "title": "S7 改书工作区 · 浅色", "group": "bench", "groups": ["bench"], "method": "s7_bookEditPages_light"},
     {"id": "bench_s8_share_landing_pure_black", "file": "bench_s8_share_landing_pure_black.png", "title": "S8 分享落地页 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s8_shareLanding_pureBlack"},
     {"id": "bench_s8_share_landing_light", "file": "bench_s8_share_landing_light.png", "title": "S8 分享落地页 · 浅色", "group": "bench", "groups": ["bench"], "method": "s8_shareLanding_light"},
+    {"id": "landscape_phone_triage_pure_black", "file": "landscape_phone_triage_pure_black.png", "title": "横屏 · 待整理 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_triage_pureBlack"},
+    {"id": "landscape_phone_triage_light", "file": "landscape_phone_triage_light.png", "title": "横屏 · 待整理 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_triage_light"},
+    {"id": "landscape_phone_shelf_pure_black", "file": "landscape_phone_shelf_pure_black.png", "title": "横屏 · 书架 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_shelf_pureBlack"},
+    {"id": "landscape_phone_shelf_light", "file": "landscape_phone_shelf_light.png", "title": "横屏 · 书架 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_shelf_light"},
+    {"id": "landscape_phone_shelf_multi_select_pure_black", "file": "landscape_phone_shelf_multi_select_pure_black.png", "title": "横屏 · 书架多选 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_shelfMultiSelect_pureBlack"},
+    {"id": "landscape_phone_shelf_multi_select_light", "file": "landscape_phone_shelf_multi_select_light.png", "title": "横屏 · 书架多选 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_shelfMultiSelect_light"},
+    {"id": "landscape_phone_workbench_pages_pure_black", "file": "landscape_phone_workbench_pages_pure_black.png", "title": "横屏 · 工作台页面 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchPages_pureBlack"},
+    {"id": "landscape_phone_workbench_pages_light", "file": "landscape_phone_workbench_pages_light.png", "title": "横屏 · 工作台页面 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchPages_light"},
+    {"id": "landscape_phone_workbench_info_pure_black", "file": "landscape_phone_workbench_info_pure_black.png", "title": "横屏 · 工作台信息 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchInfo_pureBlack"},
+    {"id": "landscape_phone_workbench_info_light", "file": "landscape_phone_workbench_info_light.png", "title": "横屏 · 工作台信息 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchInfo_light"},
+    {"id": "landscape_phone_workbench_delivery_folder_pure_black", "file": "landscape_phone_workbench_delivery_folder_pure_black.png", "title": "横屏 · 交付文件夹 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchDeliveryFolder_pureBlack"},
+    {"id": "landscape_phone_workbench_delivery_folder_light", "file": "landscape_phone_workbench_delivery_folder_light.png", "title": "横屏 · 交付文件夹 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchDeliveryFolder_light"},
+    {"id": "landscape_phone_workbench_delivery_cbz_pure_black", "file": "landscape_phone_workbench_delivery_cbz_pure_black.png", "title": "横屏 · 交付 CBZ · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchDeliveryCbz_pureBlack"},
+    {"id": "landscape_phone_workbench_delivery_cbz_light", "file": "landscape_phone_workbench_delivery_cbz_light.png", "title": "横屏 · 交付 CBZ · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_workbenchDeliveryCbz_light"},
+    {"id": "landscape_phone_book_edit_pages_pure_black", "file": "landscape_phone_book_edit_pages_pure_black.png", "title": "横屏 · 改书 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_bookEditPages_pureBlack"},
+    {"id": "landscape_phone_book_edit_pages_light", "file": "landscape_phone_book_edit_pages_light.png", "title": "横屏 · 改书 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_bookEditPages_light"},
+    {"id": "landscape_phone_batch_rename_pure_black", "file": "landscape_phone_batch_rename_pure_black.png", "title": "横屏 · 批量重命名 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_batchRename_pureBlack"},
+    {"id": "landscape_phone_batch_rename_light", "file": "landscape_phone_batch_rename_light.png", "title": "横屏 · 批量重命名 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_batchRename_light"},
+    {"id": "landscape_phone_batch_meta_live_pure_black", "file": "landscape_phone_batch_meta_live_pure_black.png", "title": "横屏 · 批量设置实时预览 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_batchMetaLive_pureBlack"},
+    {"id": "landscape_phone_batch_meta_live_light", "file": "landscape_phone_batch_meta_live_light.png", "title": "横屏 · 批量设置实时预览 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_batchMetaLive_light"},
+    {"id": "landscape_phone_batch_pack_pure_black", "file": "landscape_phone_batch_pack_pure_black.png", "title": "横屏 · 批量打包 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_batchPack_pureBlack"},
+    {"id": "landscape_phone_batch_pack_light", "file": "landscape_phone_batch_pack_light.png", "title": "横屏 · 批量打包 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_batchPack_light"},
+    {"id": "landscape_phone_activity_center_pure_black", "file": "landscape_phone_activity_center_pure_black.png", "title": "横屏 · 活动中心 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_activityCenter_pureBlack"},
+    {"id": "landscape_phone_activity_center_light", "file": "landscape_phone_activity_center_light.png", "title": "横屏 · 活动中心 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_activityCenter_light"},
+    {"id": "landscape_phone_settings_pure_black", "file": "landscape_phone_settings_pure_black.png", "title": "横屏 · 设置 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_settings_pureBlack"},
+    {"id": "landscape_phone_settings_light", "file": "landscape_phone_settings_light.png", "title": "横屏 · 设置 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_settings_light"},
+    {"id": "landscape_phone_licenses_pure_black", "file": "landscape_phone_licenses_pure_black.png", "title": "横屏 · 开源许可 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_licenses_pureBlack"},
+    {"id": "landscape_phone_licenses_light", "file": "landscape_phone_licenses_light.png", "title": "横屏 · 开源许可 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_licenses_light"},
+    {"id": "landscape_phone_share_landing_pure_black", "file": "landscape_phone_share_landing_pure_black.png", "title": "横屏 · 分享落地页 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "phone_shareLanding_pureBlack"},
+    {"id": "landscape_phone_share_landing_light", "file": "landscape_phone_share_landing_light.png", "title": "横屏 · 分享落地页 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "phone_shareLanding_light"},
+    {"id": "landscape_tablet_shelf_pure_black", "file": "landscape_tablet_shelf_pure_black.png", "title": "平板 · 书架 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_shelf_pureBlack"},
+    {"id": "landscape_tablet_shelf_light", "file": "landscape_tablet_shelf_light.png", "title": "平板 · 书架 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_shelf_light"},
+    {"id": "landscape_tablet_workbench_pages_pure_black", "file": "landscape_tablet_workbench_pages_pure_black.png", "title": "平板 · 工作台页面 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_workbenchPages_pureBlack"},
+    {"id": "landscape_tablet_workbench_pages_light", "file": "landscape_tablet_workbench_pages_light.png", "title": "平板 · 工作台页面 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_workbenchPages_light"},
+    {"id": "landscape_tablet_workbench_delivery_cbz_pure_black", "file": "landscape_tablet_workbench_delivery_cbz_pure_black.png", "title": "平板 · 交付 CBZ · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_workbenchDeliveryCbz_pureBlack"},
+    {"id": "landscape_tablet_workbench_delivery_cbz_light", "file": "landscape_tablet_workbench_delivery_cbz_light.png", "title": "平板 · 交付 CBZ · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_workbenchDeliveryCbz_light"},
+    {"id": "landscape_tablet_batch_meta_live_pure_black", "file": "landscape_tablet_batch_meta_live_pure_black.png", "title": "平板 · 批量设置实时预览 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_batchMetaLive_pureBlack"},
+    {"id": "landscape_tablet_batch_meta_live_light", "file": "landscape_tablet_batch_meta_live_light.png", "title": "平板 · 批量设置实时预览 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_batchMetaLive_light"},
+    {"id": "landscape_tablet_activity_center_pure_black", "file": "landscape_tablet_activity_center_pure_black.png", "title": "平板 · 活动中心 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_activityCenter_pureBlack"},
+    {"id": "landscape_tablet_activity_center_light", "file": "landscape_tablet_activity_center_light.png", "title": "平板 · 活动中心 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_activityCenter_light"},
+    {"id": "landscape_tablet_settings_pure_black", "file": "landscape_tablet_settings_pure_black.png", "title": "平板 · 设置 · 纯黑", "group": "landscape", "groups": ["landscape"], "method": "tablet_settings_pureBlack"},
+    {"id": "landscape_tablet_settings_light", "file": "landscape_tablet_settings_light.png", "title": "平板 · 设置 · 浅色", "group": "landscape", "groups": ["landscape"], "method": "tablet_settings_light"},
 )
 
 TARGET_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
@@ -345,10 +433,12 @@ def _tail_lines(path: Path, count: int = 60) -> str:
 
 def select_test_classes(methods: list[str]) -> list[str]:
     classes: list[str] = []
-    if any(m not in BENCH_METHODS for m in methods):
+    if any(m not in BENCH_METHODS and m not in LANDSCAPE_METHODS for m in methods):
         classes.append(TEST_CLASS)
     if any(m in BENCH_METHODS for m in methods):
         classes.append(BENCH_TEST_CLASS)
+    if any(m in LANDSCAPE_METHODS for m in methods):
+        classes.append(LANDSCAPE_TEST_CLASS)
     return classes or list(TEST_CLASSES)
 
 
@@ -692,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--open", action="store_true", help="自动在默认浏览器打开")
 
     p_render = sub.add_parser("render", help="增量渲染指定页面组或方法")
-    p_render.add_argument("target", nargs="?", default="all", help="分组 (all/home/settings/chips/workflows/plan/dialogs/bench) 或方法名子串")
+    p_render.add_argument("target", nargs="?", default="all", help="分组 (all/home/settings/chips/workflows/plan/dialogs/bench/landscape) 或方法名子串")
 
     p_watch = sub.add_parser("watch", help="启动画廊并监听 Kotlin/XML 修改自动重渲")
     p_watch.add_argument("target", nargs="?", default="all")

@@ -16,6 +16,32 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+internal const val MAX_STORED_ENTRIES_PER_RECORD = 300
+internal const val MIN_STORED_ENTRIES_PER_RECORD = 10
+internal const val MAX_TOTAL_STORED_ENTRIES = 3_000
+
+/**
+ * 按优先级裁剪单条记录明细（Failed > Skipped > Succeeded），保留原计划相对顺序。
+ */
+internal fun trimEntriesForStorage(entries: List<ExecEntry>, maxEntries: Int): List<ExecEntry> {
+    if (maxEntries <= 0) return emptyList()
+    if (entries.size <= maxEntries) return entries
+
+    val selectedIndices = ArrayList<Int>(maxEntries)
+    val priorities = listOf(ExecOutcome.Failed, ExecOutcome.Skipped, ExecOutcome.Succeeded)
+    for (outcome in priorities) {
+        for (i in entries.indices) {
+            if (selectedIndices.size >= maxEntries) break
+            if (entries[i].outcome == outcome) {
+                selectedIndices += i
+            }
+        }
+        if (selectedIndices.size >= maxEntries) break
+    }
+    selectedIndices.sort()
+    return selectedIndices.map { entries[it] }
+}
+
 /**
  * 活动历史持久化（SharedPreferences + JSON）。
  *
@@ -23,9 +49,14 @@ import kotlinx.serialization.json.Json
  * - `ignoreUnknownKeys = true`，保证版本升级或回滚安全；
  * - 损坏 JSON 静默回退为空列表；
  * - 每条 [ExecEntry] 反序列化时校验不变式，单行损坏不连累整批历史；
- * - 写入时裁剪到 [MAX_ACTIVITY_RECORDS]。
+ * - 写入与读取均裁剪至 [MAX_ACTIVITY_RECORDS] 且限制单条与累计明细数量，避免单 key 膨胀引发 OOM/ANR。
  */
-class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
+class SharedPrefsActivityHistoryStore(
+    context: Context,
+    private val maxEntriesPerRecord: Int = MAX_STORED_ENTRIES_PER_RECORD,
+    private val minEntriesPerRecord: Int = MIN_STORED_ENTRIES_PER_RECORD,
+    private val maxTotalEntries: Int = MAX_TOTAL_STORED_ENTRIES,
+) : ActivityHistoryStore {
 
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -36,18 +67,39 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
         val decoded = runCatching {
             json.decodeFromString<List<StoredRecord>>(raw)
         }.getOrNull() ?: return emptyList()
-        return decoded.mapNotNull { it.toDomain() }
+        val sorted = decoded.mapNotNull { it.toDomain() }
             .sortedByDescending { it.timestampEpochMs }
             .take(MAX_ACTIVITY_RECORDS)
+        return capRecordsEntries(sorted)
     }
 
     override fun saveRecords(records: List<ActivityRecord>) {
-        val clean = records
+        val sorted = records
             .sortedByDescending { it.timestampEpochMs }
             .take(MAX_ACTIVITY_RECORDS)
+        val clean = capRecordsEntries(sorted)
             .map { StoredRecord.of(it) }
         val encoded = json.encodeToString(clean)
         prefs.edit { putString(KEY_RECORDS, encoded) }
+    }
+
+    private fun capRecordsEntries(records: List<ActivityRecord>): List<ActivityRecord> {
+        if (records.isEmpty()) return records
+        val reservedTotal = records.sumOf { minOf(it.report.entries.size, minEntriesPerRecord) }
+        var extraBudget = (maxTotalEntries - reservedTotal).coerceAtLeast(0)
+        return records.map { rec ->
+            val entries = rec.report.entries
+            val base = minOf(entries.size, minEntriesPerRecord)
+            val extraWanted = (minOf(entries.size, maxEntriesPerRecord) - base).coerceAtLeast(0)
+            val extraGranted = minOf(extraWanted, extraBudget)
+            extraBudget -= extraGranted
+            val limit = base + extraGranted
+            if (entries.size > limit) {
+                rec.copy(report = rec.report.copy(entries = trimEntriesForStorage(entries, limit)))
+            } else {
+                rec
+            }
+        }
     }
 
     @Serializable
@@ -147,7 +199,7 @@ class SharedPrefsActivityHistoryStore(context: Context) : ActivityHistoryStore {
                 workspaceName = workspaceName,
                 workspaceTreeUri = workspaceTreeUri,
                 report = ExecutionReport(entries = resolvedEntries, kind = resolvedReportKind),
-                undoneCount = undoneCount,
+                undoneCount = undoneCount.coerceAtLeast(0),
                 undoneAtEpochMs = undoneAtEpochMs,
                 retriedFromId = retriedFromId,
             )

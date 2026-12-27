@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.CollectionSourceKind
@@ -84,137 +87,157 @@ internal fun ShelfSectionContent(
     onOpenCollectionRename: (String) -> Unit,
     onOpenCollectionPack: (String) -> Unit,
     modifier: Modifier = Modifier,
+    columns: Int = SHELF_GRID_COLUMNS,
+    showContinueLastInList: Boolean = true,
 ) {
+    val safeColumns = columns.coerceAtLeast(1)
     val selectionActive = selectedShelfIds.isNotEmpty()
     val recentCollection = remember(benchState.recentCollectionId, collections) {
         benchState.recentCollectionId?.let { id -> collections.firstOrNull { it.id == id } }
     }
     val listState = rememberLazyListState()
     LaunchedEffect(recentCollection?.id, batchNoticeCount) {
-        if (recentCollection != null || batchNoticeCount != null) {
+        if ((showContinueLastInList && recentCollection != null) || batchNoticeCount != null) {
             listState.scrollToItem(0)
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        if (batchNoticeCount != null) {
-            item(key = "batch-notice") {
-                QuietSection(
-                    contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val chunkedGroups = remember(shelfGroups, safeColumns) {
+        shelfGroups.map { group -> group to group.cards.chunked(safeColumns) }
+    }
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val (cardBaseWidthPx, cardWidthRemainder) = with(density) {
+            val hPadPx = 16.dp.roundToPx() * 2
+            val gapPx = 10.dp.roundToPx() * (safeColumns - 1)
+            val remainingPx = (constraints.maxWidth - hPadPx - gapPx).coerceAtLeast(0)
+            (remainingPx / safeColumns) to (remainingPx % safeColumns)
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            if (batchNoticeCount != null) {
+                item(key = "batch-notice") {
+                    QuietSection(
+                        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     ) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.batch_meta_applied_notice,
-                                batchNoticeCount,
-                                batchNoticeCount,
-                            ),
-                            style = MaterialTheme.typography.bodySmall.withTnum(),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = onDismissBatchNotice,
-                            modifier = Modifier.size(48.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.shelf_selection_clear_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        if (recentCollection != null && !selectionActive) {
-            item(key = "shelf-continue-last") {
-                ContinueLastRow(
-                    collection = recentCollection,
-                    volume = volumeByCollectionId[recentCollection.id],
-                    probedSource = probedByCollectionId[recentCollection.id],
-                    onClick = { onOpenCollection(recentCollection.id) },
-                )
-                Spacer(Modifier.height(18.dp))
-            }
-        }
-
-        if (shelfGroups.isEmpty()) {
-            item(key = "shelf-empty") {
-                QuietSection {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.shelf_empty_title),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.shelf_empty_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            shelfGroups.forEach { group ->
-                item(key = "group-header:${group.key}") {
-                    ShelfGroupHeader(
-                        group = group,
-                        allSelected = isSeriesFullySelected(selectedShelfIds, group),
-                        onToggleSelectSeries = { onToggleSeries(group) },
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
-                val rows = group.cards.chunked(SHELF_GRID_COLUMNS)
-                items(
-                    items = rows,
-                    key = { row -> "group:${group.key}:row:${row.first().collectionId}" },
-                ) { rowCards ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowCards.forEach { card ->
-                            ShelfGridCard(
-                                card = card,
-                                selectionActive = selectionActive,
-                                selected = card.collectionId in selectedShelfIds,
-                                onToggleSelect = { onToggleSelect(card.collectionId) },
-                                onClick = { onOpenCollection(card.collectionId) },
-                                onRename = { onOpenCollectionRename(card.collectionId) },
-                                onPackOrRepack = { onOpenCollectionPack(card.collectionId) },
-                                onMoveBackToTriage = {
-                                    val candidate = benchState.candidates.firstOrNull {
-                                        card.collectionId in it.collectionIds
-                                    }
-                                    if (candidate != null) {
-                                        onBenchStateChange(restoreCandidate(benchState, candidate.id))
-                                    }
-                                },
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.batch_meta_applied_notice,
+                                    batchNoticeCount,
+                                    batchNoticeCount,
+                                ),
+                                style = MaterialTheme.typography.bodySmall.withTnum(),
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f),
                             )
+                            IconButton(
+                                onClick = onDismissBatchNotice,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.shelf_selection_clear_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
-                        repeat(SHELF_GRID_COLUMNS - rowCards.size) {
-                            Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+
+            if (showContinueLastInList && recentCollection != null && !selectionActive) {
+                item(key = "shelf-continue-last") {
+                    ContinueLastRow(
+                        collection = recentCollection,
+                        volume = volumeByCollectionId[recentCollection.id],
+                        probedSource = probedByCollectionId[recentCollection.id],
+                        onClick = { onOpenCollection(recentCollection.id) },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+
+            if (shelfGroups.isEmpty()) {
+                item(key = "shelf-empty") {
+                    QuietSection {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.shelf_empty_title),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.shelf_empty_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
-                item(key = "group-spacer:${group.key}") {
-                    Spacer(Modifier.height(8.dp))
+            } else {
+                chunkedGroups.forEach { (group, rows) ->
+                    item(key = "group-header:${group.key}") {
+                        ShelfGroupHeader(
+                            group = group,
+                            allSelected = isSeriesFullySelected(selectedShelfIds, group),
+                            onToggleSelectSeries = { onToggleSeries(group) },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    items(
+                        items = rows,
+                        key = { row -> "group:${group.key}:row:${row.first().collectionId}" },
+                    ) { rowCards ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowCards.forEachIndexed { colIndex, card ->
+                                val cardWidth = with(density) {
+                                    (cardBaseWidthPx + if (colIndex < cardWidthRemainder) 1 else 0)
+                                        .coerceAtLeast(1)
+                                        .toDp()
+                                }
+                                ShelfGridCard(
+                                    card = card,
+                                    coverWidth = cardWidth,
+                                    selectionActive = selectionActive,
+                                    selected = card.collectionId in selectedShelfIds,
+                                    onToggleSelect = { onToggleSelect(card.collectionId) },
+                                    onClick = { onOpenCollection(card.collectionId) },
+                                    onRename = { onOpenCollectionRename(card.collectionId) },
+                                    onPackOrRepack = { onOpenCollectionPack(card.collectionId) },
+                                    onMoveBackToTriage = {
+                                        val candidate = benchState.candidates.firstOrNull {
+                                            card.collectionId in it.collectionIds
+                                        }
+                                        if (candidate != null) {
+                                            onBenchStateChange(restoreCandidate(benchState, candidate.id))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(safeColumns - rowCards.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    item(key = "group-spacer:${group.key}") {
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
         }
@@ -223,12 +246,13 @@ internal fun ShelfSectionContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ContinueLastRow(
+internal fun ContinueLastRow(
     collection: ImageCollection,
     volume: ComicVolume?,
     probedSource: ProbedSource?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compactLayout: Boolean = false,
 ) {
     val probedPageCount = probedSource?.pageCount
     val pageCount = when {
@@ -265,32 +289,62 @@ private fun ContinueLastRow(
                 coverItem = probedSource?.coverItem ?: collection.images.firstOrNull(),
                 volumeMark = volume?.volume?.toString()?.padStart(2, '0'),
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.shelf_continue_last),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (compactLayout) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
+                    Text(
+                        text = stringResource(R.string.shelf_continue_last),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                     Text(
                         text = collection.name,
                         style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = " · $meta",
-                        style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall.withTnum(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.shelf_continue_last),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = collection.name,
+                            style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            text = " · $meta",
+                            style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
             Icon(
@@ -511,6 +565,212 @@ internal fun ShelfBatchActionBar(
     }
 }
 
+/** 双栏左栏内的书架多选纵向动作组（替代右栏底部横条，保留右栏 100% 纵高）。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ShelfBatchActionsColumn(
+    capabilities: ShelfBatchCapabilities,
+    canBatchRename: Boolean,
+    onBatchEdit: () -> Unit,
+    onBatchPack: () -> Unit,
+    onBatchRename: () -> Unit,
+    onBatchUpdateMeta: () -> Unit,
+    onMoveToTriage: () -> Unit,
+    modifier: Modifier = Modifier,
+    compactGrid: Boolean = false,
+) {
+    val cbzPart = if (capabilities.updatableCbzVolumeIds.isNotEmpty()) {
+        pluralStringResource(
+            R.plurals.shelf_selected_cbz_count,
+            capabilities.updatableCbzVolumeIds.size,
+            capabilities.updatableCbzVolumeIds.size,
+        )
+    } else {
+        null
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(TAG_SHELF_BATCH_BAR),
+        verticalArrangement = Arrangement.spacedBy(if (compactGrid) 6.dp else 8.dp),
+    ) {
+        if (cbzPart != null) {
+            Text(
+                text = cbzPart,
+                style = MaterialTheme.typography.bodySmall.withTnum(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (compactGrid) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onBatchEdit,
+                    enabled = capabilities.canBatchEdit,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(TAG_SHELF_BATCH_EDIT),
+                ) {
+                    Text(
+                        text = stringResource(R.string.shelf_batch_edit),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onBatchPack,
+                    enabled = capabilities.canBatchPack,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(TAG_SHELF_BATCH_PACK),
+                ) {
+                    Text(
+                        text = stringResource(R.string.shelf_batch_pack),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onBatchUpdateMeta,
+                    enabled = capabilities.canBatchUpdateMeta,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(TAG_SHELF_BATCH_UPDATE_META),
+                ) {
+                    Text(
+                        text = stringResource(R.string.shelf_batch_update_meta),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canBatchRename) {
+                    FilledTonalButton(
+                        onClick = onBatchRename,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_SHELF_BATCH_RENAME),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.shelf_batch_rename),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            TextButton(
+                onClick = onMoveToTriage,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_SHELF_BATCH_MOVE_TO_TRIAGE),
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_batch_move_to_triage),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onBatchEdit,
+                enabled = capabilities.canBatchEdit,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_SHELF_BATCH_EDIT),
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_batch_edit),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalButton(
+                onClick = onBatchPack,
+                enabled = capabilities.canBatchPack,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_SHELF_BATCH_PACK),
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_batch_pack),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalButton(
+                onClick = onBatchUpdateMeta,
+                enabled = capabilities.canBatchUpdateMeta,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_SHELF_BATCH_UPDATE_META),
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_batch_update_meta),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (canBatchRename) {
+                FilledTonalButton(
+                    onClick = onBatchRename,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag(TAG_SHELF_BATCH_RENAME),
+                ) {
+                    Text(
+                        text = stringResource(R.string.shelf_batch_rename),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            TextButton(
+                onClick = onMoveToTriage,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_SHELF_BATCH_MOVE_TO_TRIAGE),
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_batch_move_to_triage),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ShelfGroupHeader(
@@ -578,6 +838,7 @@ private fun ShelfGroupHeader(
 @Composable
 private fun ShelfGridCard(
     card: ShelfCollectionCard,
+    coverWidth: Dp,
     selectionActive: Boolean,
     selected: Boolean,
     onToggleSelect: () -> Unit,
@@ -614,11 +875,11 @@ private fun ShelfGridCard(
                 .semantics { contentDescription = openCd },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 val coverShape = MaterialTheme.shapes.small
                 BookplateCover(
                     title = card.title,
-                    coverWidth = maxWidth,
+                    coverWidth = coverWidth,
                     coverItem = card.coverItem,
                     sourceBadge = sourceBadge,
                     volumeMark = card.volumeMark,

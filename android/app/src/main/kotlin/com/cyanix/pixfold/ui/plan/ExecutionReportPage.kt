@@ -138,6 +138,10 @@ fun ExecutionReportPage(
     undoEnabled: Boolean = report.canUndo,
     /** 允许调用方覆盖报告主标题（如「更新元数据报告」）。 */
     titleOverride: String? = null,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 是否显示「完成」按钮；双栏详情常驻右侧（如活动中心）时传 false，避免无意义的空退出按钮。 */
+    showDoneButton: Boolean = true,
     /** 可选的随列表滚动收起的顶部内容；非 null 时汇总卡与筛选条并入滚动流（筛选条吸顶）。 */
     topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
@@ -237,61 +241,65 @@ fun ExecutionReportPage(
 
         // 终局动作常驻底栏(A 侧整库报告有 56 行,原先要滚到底才够得到撤销入口)。
         // 左 = 退回(撤销本次执行),右 = 推进(完成)—— 与全站底栏一致(用户 2026-09-25)。
-        PageActionBar(
-            leading = {
-                // ⚠️ 无障碍文案必须在 `semantics {}` **外面**解析(那个 lambda 不是 `@Composable`)。
-                val undoLabel = stringResource(R.string.report_undo)
-                // 撤销是**破坏性 / 回退类**动作,用「危险动作」配色着底
-                // (用户 2026-09-25:「步骤3的撤销按钮背景改红色」;
-                //  2026-09-25 收紧为「表示这是个危险性质的按钮」)。
-                // 深浅两种模式要取 error 族的**不同档位**:浅色 `error`(#B3261E 深红)、
-                // 深色 `errorContainer`(#8C1D18 深红)—— 深色的 `error` 是 #F2B8B5 淡粉,
-                // 当底色不像危险动作。完整理由见 `dangerActionButtonColors()` 的 KDoc。
-                Button(
-                    onClick = {
-                        // 有覆盖项 ⇒ 先问范围,不直接执行(用户 m04079 第③项)。
-                        if (report.needsUndoWarning) scopeDialogOpen = true else onUndoScope(UndoScope.ThisRun)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    enabled = undoEnabled && !undoing,
-                    colors = dangerActionButtonColors(),
-                    modifier = Modifier
-                        .testTag(TAG_REPORT_UNDO)
-                        .semantics { contentDescription = undoLabel },
-                ) {
-                    Text(
-                        if (undoing) stringResource(R.string.report_undoing) else undoLabel,
-                    )
-                }
-            },
-            trailing = {
-                val done = stringResource(R.string.report_done)
-                Button(
-                    onClick = onDone,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .testTag(TAG_REPORT_DONE)
-                        .semantics { contentDescription = done },
-                ) { Text(done) }
-            },
-            extraContent = {
-                if (!undoEnabled && !report.canUndo) {
-                    Text(
-                        text = stringResource(R.string.report_nothing_to_undo),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                textOfOrNull(undoMessage)?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
-                    )
-                }
-            },
-        )
+        if (showActionBar) {
+            PageActionBar(
+                leading = {
+                    // ⚠️ 无障碍文案必须在 `semantics {}` **外面**解析(那个 lambda 不是 `@Composable`)。
+                    val undoLabel = stringResource(R.string.report_undo)
+                    // 撤销是**破坏性 / 回退类**动作,用「危险动作」配色着底
+                    // (用户 2026-09-25:「步骤3的撤销按钮背景改红色」;
+                    //  2026-09-25 收紧为「表示这是个危险性质的按钮」)。
+                    // 深浅两种模式要取 error 族的**不同档位**:浅色 `error`(#B3261E 深红)、
+                    // 深色 `errorContainer`(#8C1D18 深红)—— 深色的 `error` 是 #F2B8B5 淡粉,
+                    // 当底色不像危险动作。完整理由见 `dangerActionButtonColors()` 的 KDoc。
+                    Button(
+                        onClick = {
+                            // 有覆盖项 ⇒ 先问范围,不直接执行(用户 m04079 第③项)。
+                            if (report.needsUndoWarning) scopeDialogOpen = true else onUndoScope(UndoScope.ThisRun)
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = undoEnabled && !undoing,
+                        colors = dangerActionButtonColors(),
+                        modifier = Modifier
+                            .testTag(TAG_REPORT_UNDO)
+                            .semantics { contentDescription = undoLabel },
+                    ) {
+                        Text(
+                            if (undoing) stringResource(R.string.report_undoing) else undoLabel,
+                        )
+                    }
+                },
+                trailing = {
+                    if (showDoneButton) {
+                        val done = stringResource(R.string.report_done)
+                        Button(
+                            onClick = onDone,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .testTag(TAG_REPORT_DONE)
+                                .semantics { contentDescription = done },
+                        ) { Text(done) }
+                    }
+                },
+                extraContent = {
+                    if (!undoEnabled && !report.canUndo) {
+                        Text(
+                            text = stringResource(R.string.report_nothing_to_undo),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    textOfOrNull(undoMessage)?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     if (scopeDialogOpen) {

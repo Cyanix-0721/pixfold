@@ -38,6 +38,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.ActivityKind
@@ -54,6 +55,9 @@ import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.NamingState
 import com.cyanix.pixfold.domain.model.defaultRule
+import com.cyanix.pixfold.domain.model.effectiveScheme
+import com.cyanix.pixfold.domain.naming.buildProposals
+import com.cyanix.pixfold.domain.naming.namingSummaryLine
 import com.cyanix.pixfold.domain.organize.OrganizeState
 import com.cyanix.pixfold.domain.organize.applyRuleToCollection
 import com.cyanix.pixfold.domain.pack.PackBlocker
@@ -63,6 +67,7 @@ import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.RenameActions
 import com.cyanix.pixfold.domain.plan.SourcePolicy
 import com.cyanix.pixfold.domain.plan.UndoActions
+import com.cyanix.pixfold.domain.plan.UndoScope
 import com.cyanix.pixfold.domain.plan.buildConfirmSequence
 import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
@@ -84,19 +89,40 @@ import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.text.Msg
+import com.cyanix.pixfold.ui.components.TaskProgressBar
 import com.cyanix.pixfold.ui.library.PackExecutorPort
+import com.cyanix.pixfold.ui.library.PackPreflightPanel
 import com.cyanix.pixfold.ui.library.PackPreviewPage
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
 import com.cyanix.pixfold.ui.library.TAG_PACK_EXCLUDED
+import com.cyanix.pixfold.ui.library.TAG_PACK_EXECUTION_ERROR
 import com.cyanix.pixfold.ui.library.TAG_PACK_PENDING
+import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.organize.NamingPage
+import com.cyanix.pixfold.ui.organize.ProposalSummary
 import com.cyanix.pixfold.ui.organize.RenamePlanPage
+import com.cyanix.pixfold.ui.organize.SchemeSummaryBar
+import com.cyanix.pixfold.ui.organize.TAG_A_PLAN_CONFIRM
+import com.cyanix.pixfold.ui.organize.TAG_STEP_BACK
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_DONE
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO_MESSAGE
+import com.cyanix.pixfold.ui.plan.UndoScopeDialog
 import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.text.textOf
+import com.cyanix.pixfold.ui.text.textOfOrNull
 import com.cyanix.pixfold.ui.text.warnIcon
+import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,7 +169,7 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
     onRenameExecutingChange: (Boolean) -> Unit,
     renameUndoing: Boolean,
     onRenameUndoingChange: (Boolean) -> Unit,
-    renameProgress: TaskProgress?,
+    renameProgressProvider: () -> TaskProgress?,
     onRenameProgressChange: (TaskProgress?) -> Unit,
     renameCancelToken: CancellationToken?,
     onRenameCancelTokenChange: (CancellationToken?) -> Unit,
@@ -163,7 +189,7 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
     onPackExecutingChange: (Boolean) -> Unit,
     packCancelling: Boolean,
     onPackCancellingChange: (Boolean) -> Unit,
-    packProgress: TaskProgress?,
+    packProgressProvider: () -> TaskProgress?,
     onPackProgressChange: (TaskProgress?) -> Unit,
     packError: String?,
     onPackErrorChange: (String?) -> Unit,
@@ -442,7 +468,7 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
                             backLabel = stringResource(R.string.workbench_folder_back_to_rules),
                             topHeaderContent = folderTopHeader,
                             executing = renameExecuting,
-                            progress = renameProgress,
+                            progressProvider = renameProgressProvider,
                             onCancelExecution = { renameCancelToken?.cancel() },
                             modifier = Modifier
                                 .weight(1f)
@@ -559,7 +585,7 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
                         showPlanSection = true,
                         onBack = null,
                         executing = packExecuting,
-                        progress = packProgress,
+                        progressProvider = packProgressProvider,
                         onCancelExecution = {
                             onPackCancellingChange(true)
                             packCancelToken?.cancel()
@@ -624,6 +650,7 @@ private fun FolderDeliverySummaryCard(
     summary: FolderDeliverySummary,
     expanded: Boolean,
     onToggle: () -> Unit,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val statsText = if (summary.renameCount == 0 && summary.conflictOrSkipCount == 0) {
         stringResource(R.string.workbench_folder_summary_no_changes)
@@ -636,7 +663,7 @@ private fun FolderDeliverySummaryCard(
     }
     QuietSection(
         modifier = Modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
             .testTag(TAG_WORKBENCH_FOLDER_SUMMARY),
         contentPadding = PaddingValues(0.dp),
     ) {
@@ -700,10 +727,11 @@ internal fun FolderResultBanner(
     openFileManagerFailed: Boolean,
     onOpenInFileManager: () -> Unit,
     onBackToPages: () -> Unit,
+    horizontalPadding: Dp = 12.dp,
 ) {
     QuietSection(
         modifier = Modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
             .testTag(TAG_WORKBENCH_FOLDER_RESULT_BANNER),
         contentPadding = PaddingValues(14.dp),
     ) {
@@ -775,6 +803,7 @@ private fun CbzDeliverySummaryCard(
     summary: CbzDeliverySummary,
     onGoToInfo: () -> Unit,
     bookEditDraft: BookEditDraft? = null,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val pagePart = pluralStringResource(
         R.plurals.shelf_image_count,
@@ -800,7 +829,7 @@ private fun CbzDeliverySummaryCard(
 
     QuietSection(
         modifier = Modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
             .testTag(TAG_WORKBENCH_CBZ_SUMMARY),
         contentPadding = PaddingValues(14.dp),
     ) {
@@ -995,4 +1024,739 @@ private fun formatBytesCompact(bytes: Long): String {
     if (mb < 1024.0) return String.format(Locale.ROOT, "%.1f MB", mb)
     val gb = mb / 1024.0
     return String.format(Locale.ROOT, "%.2f GB", gb)
+}
+
+/** 双栏模式「交付」Tab 的左栏控制区（选项 A 最小侵入拆分）。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun WorkbenchDeliveryTwoPaneLeftControls(
+    collection: ImageCollection,
+    rootPath: String,
+    endpoint: DeliveryEndpoint,
+    onEndpointChange: (DeliveryEndpoint) -> Unit,
+    organizeState: OrganizeState,
+    onOrganizeStateChange: (OrganizeState) -> Unit,
+    namingState: NamingState,
+    onNamingStateChange: (NamingState) -> Unit,
+    pageOrderState: PageOrderState,
+    effectiveVolume: ComicVolume?,
+    folderSummary: FolderDeliverySummary,
+    cbzSummary: CbzDeliverySummary?,
+    bookEditDraft: BookEditDraft,
+    onIncrementResetEpoch: () -> Unit,
+    folderPlanMode: Boolean,
+    folderSummaryExpanded: Boolean,
+    onFolderSummaryExpandedChange: (Boolean) -> Unit,
+    folderConflictOnly: Boolean,
+    onFolderConflictOnlyChange: (Boolean) -> Unit,
+    onOpenFolderSortSheet: () -> Unit,
+    onOpenFolderTemplateSheet: () -> Unit,
+    onOpenFolderSchemeSheet: () -> Unit,
+    renameReport: ExecutionReport?,
+    renameUndoMessage: Msg?,
+    renameUndone: Boolean,
+    openFileManagerFailed: Boolean,
+    onOpenFileManagerFailedChange: (Boolean) -> Unit,
+    packReport: ExecutionReport?,
+    packUndoMessage: Msg?,
+    packError: String?,
+    packPreflight: PackUiPreflight?,
+    packExecutor: PackExecutorPort?,
+    shareSource: ShareSourceInfo?,
+    onPickSaveDestination: (() -> Unit)?,
+    onOpenInFileManager: (() -> Boolean)?,
+    onBackToPages: () -> Unit,
+    onGoToInfo: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BookplateSegmentedSwitch(
+            options = listOf(
+                stringResource(R.string.workbench_endpoint_folder),
+                stringResource(R.string.workbench_endpoint_cbz),
+            ),
+            selectedIndex = if (endpoint == DeliveryEndpoint.OrganizeToFolder) 0 else 1,
+            onSelect = { index ->
+                onEndpointChange(
+                    if (index == 0) DeliveryEndpoint.OrganizeToFolder else DeliveryEndpoint.PackToCbz,
+                )
+            },
+            optionTags = listOf(TAG_WORKBENCH_ENDPOINT_FOLDER, TAG_WORKBENCH_ENDPOINT_CBZ),
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+
+        when (endpoint) {
+            DeliveryEndpoint.OrganizeToFolder -> {
+                if (collection.isArchive) {
+                    Text(
+                        text = stringResource(R.string.workbench_archive_no_inplace_title),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (renameReport != null) {
+                    FolderResultBanner(
+                        succeededCount = renameReport.succeededCount,
+                        rootPath = rootPath,
+                        openFileManagerFailed = openFileManagerFailed,
+                        onOpenInFileManager = {
+                            val opened = onOpenInFileManager?.invoke() ?: false
+                            onOpenFileManagerFailedChange(!opened)
+                        },
+                        onBackToPages = onBackToPages,
+                        horizontalPadding = 0.dp,
+                    )
+                    if (!renameReport.canUndo || renameUndone) {
+                        Text(
+                            text = stringResource(R.string.report_nothing_to_undo),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    textOfOrNull(renameUndoMessage)?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
+                        )
+                    }
+                } else {
+                    val folderSortRule = organizeState.effectiveRule(collection.id)
+                    val folderRuleModified = isRenameRuleModified(namingState, folderSortRule)
+                    FolderDeliverySummaryCard(
+                        summary = folderSummary,
+                        expanded = folderSummaryExpanded,
+                        onToggle = { onFolderSummaryExpandedChange(!folderSummaryExpanded) },
+                        horizontalPadding = 0.dp,
+                    )
+                    if (!folderPlanMode) {
+                        CompactRenameRuleToolbar(
+                            sortRule = folderSortRule,
+                            resetEnabled = folderRuleModified,
+                            compactStacked = true,
+                            onOpenSort = onOpenFolderSortSheet,
+                            onOpenTemplates = onOpenFolderTemplateSheet,
+                            onReset = {
+                                onNamingStateChange(resetNamingRule(namingState, listOf(collection)))
+                                onOrganizeStateChange(
+                                    applyRuleToCollection(organizeState, collection.id, defaultRule()),
+                                )
+                                onIncrementResetEpoch()
+                            },
+                        )
+                        val effective = remember(namingState, collection) {
+                            effectiveScheme(namingState, collection)
+                        }
+                        val proposals = remember(pageOrderState, effective, namingState.overrides) {
+                            buildProposals(pageOrderState.order, effective, overrides = namingState.overrides)
+                        }
+                        val conflictCount = remember(proposals) { proposals.count { it.hasConflict } }
+                        val warningOnlyCount = remember(proposals) {
+                            proposals.count { !it.hasConflict && it.hasWarningOnly }
+                        }
+                        val schemeSummary = namingSummaryLine(
+                            effective,
+                            proposals.firstOrNull()?.finalName,
+                            pageOrderState.manualCount,
+                        ).map { textOf(it) }.joinToString("")
+                        SchemeSummaryBar(
+                            summary = schemeSummary,
+                            onClick = onOpenFolderSchemeSheet,
+                        )
+                        ProposalSummary(
+                            total = proposals.size,
+                            conflictCount = conflictCount,
+                            warningOnlyCount = warningOnlyCount,
+                            conflictOnly = folderConflictOnly,
+                            onConflictOnlyChange = onFolderConflictOnlyChange,
+                        )
+                    }
+                }
+            }
+
+            DeliveryEndpoint.PackToCbz -> {
+                if (packReport != null) {
+                    if (!packReport.canUndo) {
+                        Text(
+                            text = stringResource(R.string.report_nothing_to_undo),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    textOfOrNull(packUndoMessage)?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
+                        )
+                    }
+                } else {
+                    if (shareSource != null && packExecutor == null && onPickSaveDestination != null) {
+                        QuietSection(contentPadding = PaddingValues(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.share_delivery_pick_dir_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FilledTonalButton(
+                                    onClick = onPickSaveDestination,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.share_pick_save_dir))
+                                }
+                            }
+                        }
+                    }
+                    if (effectiveVolume != null && cbzSummary != null) {
+                        CbzDeliverySummaryCard(
+                            collectionName = collection.name,
+                            volume = effectiveVolume,
+                            summary = cbzSummary,
+                            bookEditDraft = bookEditDraft.takeIf { it.hasChanges },
+                            onGoToInfo = onGoToInfo,
+                            horizontalPadding = 0.dp,
+                        )
+                    }
+                    if (packPreflight != null) {
+                        PackPreflightPanel(
+                            preflight = packPreflight,
+                            horizontalPadding = 0.dp,
+                        )
+                    }
+                    if (packError != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = pixFoldSurfaceBorder(),
+                        ) {
+                            WarnLine(
+                                icon = warnIcon(R.string.pack_error_space) ?: R.drawable.ic_warning_triangle,
+                                text = packError,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag(TAG_PACK_EXECUTION_ERROR),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 双栏模式「交付」Tab 的左栏固定主动作区。 */
+@Composable
+private fun WorkbenchRenameProgressBar(
+    progressProvider: () -> TaskProgress?,
+    onCancel: () -> Unit,
+) {
+    TaskProgressBar(
+        progress = progressProvider() ?: TaskProgress(total = 0),
+        onCancel = onCancel,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun WorkbenchDeliveryTwoPaneFooter(
+    collection: ImageCollection,
+    endpoint: DeliveryEndpoint,
+    folderPlanMode: Boolean,
+    onEnterFolderPlan: () -> Unit,
+    onBackFromFolderPlan: () -> Unit,
+    renameExecuting: Boolean,
+    renameProgressProvider: () -> TaskProgress?,
+    onCancelRenameExecution: () -> Unit,
+    onStartRenameConfirm: () -> Unit,
+    renameReport: ExecutionReport?,
+    renameUndoing: Boolean,
+    renameUndone: Boolean,
+    onRequestRenameUndo: () -> Unit,
+    onDoneRenameReport: () -> Unit,
+    packReport: ExecutionReport?,
+    onRequestPackUndo: () -> Unit,
+    onDonePackReport: () -> Unit,
+    packExecuting: Boolean,
+    onStartPackConfirm: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when (endpoint) {
+            DeliveryEndpoint.OrganizeToFolder -> {
+                if (collection.isArchive) return@Column
+                if (renameReport != null) {
+                    val undoLabel = stringResource(R.string.report_undo)
+                    val doneLabel = stringResource(R.string.report_done)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onRequestRenameUndo,
+                            shapes = ButtonDefaults.shapes(),
+                            enabled = renameReport.canUndo && !renameUndone && !renameUndoing,
+                            colors = dangerActionButtonColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(TAG_REPORT_UNDO)
+                                .semantics { contentDescription = undoLabel },
+                        ) {
+                            Text(
+                                text = if (renameUndoing) stringResource(R.string.report_undoing) else undoLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = onDoneRenameReport,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(TAG_REPORT_DONE)
+                                .semantics { contentDescription = doneLabel },
+                        ) {
+                            Text(doneLabel, maxLines = 1)
+                        }
+                    }
+                } else if (folderPlanMode) {
+                    if (renameExecuting) {
+                        WorkbenchRenameProgressBar(
+                            progressProvider = renameProgressProvider,
+                            onCancel = onCancelRenameExecution,
+                        )
+                    } else {
+                        val backLabel = stringResource(R.string.workbench_folder_back_to_rules)
+                        val confirmCd = stringResource(R.string.a_plan_confirm_cd)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = onBackFromFolderPlan,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag(TAG_STEP_BACK)
+                                    .semantics { contentDescription = backLabel },
+                            ) {
+                                Text(backLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Button(
+                                onClick = onStartRenameConfirm,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag(TAG_A_PLAN_CONFIRM)
+                                    .semantics { contentDescription = confirmCd },
+                            ) {
+                                Text(stringResource(R.string.a_plan_confirm), maxLines = 1)
+                            }
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onEnterFolderPlan,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_WORKBENCH_FOLDER_PLAN),
+                    ) {
+                        Text(stringResource(R.string.workbench_folder_generate_preview), maxLines = 1)
+                    }
+                }
+            }
+
+            DeliveryEndpoint.PackToCbz -> {
+                if (packReport != null) {
+                    val undoLabel = stringResource(R.string.report_undo)
+                    val doneLabel = stringResource(R.string.report_done)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onRequestPackUndo,
+                            shapes = ButtonDefaults.shapes(),
+                            enabled = packReport.canUndo,
+                            colors = dangerActionButtonColors(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(TAG_REPORT_UNDO)
+                                .semantics { contentDescription = undoLabel },
+                        ) {
+                            Text(undoLabel, maxLines = 1)
+                        }
+                        Button(
+                            onClick = onDonePackReport,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(TAG_REPORT_DONE)
+                                .semantics { contentDescription = doneLabel },
+                        ) {
+                            Text(doneLabel, maxLines = 1)
+                        }
+                    }
+                } else {
+                    val confirmCd = stringResource(R.string.pack_confirm_cd)
+                    Button(
+                        onClick = onStartPackConfirm,
+                        enabled = !packExecuting,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_PLAN_CONFIRM)
+                            .semantics { contentDescription = confirmCd },
+                    ) {
+                        Text(stringResource(R.string.pack_confirm), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 双栏模式「交付」Tab 的右栏滚动主体（隐藏内嵌 `PageActionBar` 与已左移的预检/报错）。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun WorkbenchDeliveryTwoPaneRightContent(
+    collection: ImageCollection,
+    endpoint: DeliveryEndpoint,
+    onEndpointChange: (DeliveryEndpoint) -> Unit,
+    organizeState: OrganizeState,
+    namingState: NamingState,
+    onNamingStateChange: (NamingState) -> Unit,
+    pageOrderState: PageOrderState,
+    scopedLibraryState: LibraryState,
+    effectiveVolume: ComicVolume?,
+    onEmitVolumeEdit: (ComicVolume) -> Unit,
+    resetEpoch: Int,
+    folderPlanMode: Boolean,
+    onFolderPlanModeChange: (Boolean) -> Unit,
+    folderConflictOnly: Boolean,
+    onFolderConflictOnlyChange: (Boolean) -> Unit,
+    folderSchemeSheetOpen: Boolean,
+    onFolderSchemeSheetOpenChange: (Boolean) -> Unit,
+    renameCleanEmptyDirs: Boolean,
+    onRenameCleanEmptyDirsChange: (Boolean) -> Unit,
+    renameConfirmFlow: ConfirmFlowState,
+    onRenameConfirmFlowChange: (ConfirmFlowState) -> Unit,
+    renameReport: ExecutionReport?,
+    onRenameReportChange: (ExecutionReport?) -> Unit,
+    renameUndoMessage: Msg?,
+    renameUndoing: Boolean,
+    renameExecuting: Boolean,
+    onRenameExecutingChange: (Boolean) -> Unit,
+    renameProgressProvider: () -> TaskProgress?,
+    onRenameProgressChange: (TaskProgress?) -> Unit,
+    renameCancelToken: CancellationToken?,
+    onRenameCancelTokenChange: (CancellationToken?) -> Unit,
+    packConflictPolicy: OutputConflictPolicy,
+    onPackConflictPolicyChange: (OutputConflictPolicy) -> Unit,
+    packSourcePolicy: SourcePolicy,
+    onPackSourcePolicyChange: (SourcePolicy) -> Unit,
+    packCleanEmptyDirs: Boolean,
+    onPackCleanEmptyDirsChange: (Boolean) -> Unit,
+    packConfirmFlow: ConfirmFlowState,
+    onPackConfirmFlowChange: (ConfirmFlowState) -> Unit,
+    packReport: ExecutionReport?,
+    onPackReportChange: (ExecutionReport?) -> Unit,
+    packUndoMessage: Msg?,
+    onPackUndoMessageChange: (Msg?) -> Unit,
+    packExecuting: Boolean,
+    onPackExecutingChange: (Boolean) -> Unit,
+    packCancelling: Boolean,
+    onPackCancellingChange: (Boolean) -> Unit,
+    packProgressProvider: () -> TaskProgress?,
+    onPackProgressChange: (TaskProgress?) -> Unit,
+    packError: String?,
+    onPackErrorChange: (String?) -> Unit,
+    packCancelToken: CancellationToken?,
+    onPackCancelTokenChange: (CancellationToken?) -> Unit,
+    packPreflight: PackUiPreflight?,
+    renameActions: RenameActions?,
+    packExecutor: PackExecutorPort?,
+    onWorkspaceMutated: () -> Unit,
+    onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+    onRequestRenameUndoScope: (UndoScope) -> Unit,
+    scope: CoroutineScope,
+    resources: android.content.res.Resources,
+) {
+    when (endpoint) {
+        DeliveryEndpoint.OrganizeToFolder -> {
+            if (collection.isArchive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    QuietSection(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .testTag(TAG_WORKBENCH_ARCHIVE_NO_INPLACE),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.workbench_archive_no_inplace_title),
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.workbench_archive_no_inplace_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = { onEndpointChange(DeliveryEndpoint.PackToCbz) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag(TAG_WORKBENCH_ARCHIVE_SWITCH_TO_CBZ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.workbench_switch_to_cbz),
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (renameReport != null) {
+                ExecutionReportPage(
+                    report = renameReport,
+                    undoMessage = renameUndoMessage,
+                    undoing = renameUndoing,
+                    undoEnabled = renameReport.canUndo,
+                    showActionBar = false,
+                    contentInsets = WindowInsets(0),
+                    onUndoScope = onRequestRenameUndoScope,
+                    onDone = {
+                        onRenameReportChange(null)
+                        onFolderPlanModeChange(false)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (!folderPlanMode) {
+                key(resetEpoch) {
+                    NamingPage(
+                        collection = collection,
+                        order = pageOrderState,
+                        contentInsets = WindowInsets(0),
+                        initialState = namingState,
+                        onStateChange = onNamingStateChange,
+                        onNext = { onFolderPlanModeChange(true) },
+                        showTitle = false,
+                        compactRows = true,
+                        showActionBar = false,
+                        showInlineSummaryHeader = false,
+                        externalConflictOnly = folderConflictOnly,
+                        onConflictOnlyChange = onFolderConflictOnlyChange,
+                        externalSchemeSheetOpen = folderSchemeSheetOpen,
+                        onSchemeSheetOpenChange = onFolderSchemeSheetOpenChange,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                val scopedOrders = remember(organizeState.orders, collection.id, pageOrderState) {
+                    mapOf(collection.id to (organizeState.orders[collection.id] ?: pageOrderState))
+                }
+                RenamePlanPage(
+                    collections = listOf(collection),
+                    orders = scopedOrders,
+                    namingState = namingState,
+                    cleanEmptyDirs = renameCleanEmptyDirs,
+                    onCleanEmptyDirsChange = onRenameCleanEmptyDirsChange,
+                    flow = renameConfirmFlow,
+                    onStartConfirm = {
+                        val plan = buildLibraryRenamePlan(listOf(collection), scopedOrders, namingState)
+                        val dangers = organizeDangerActions(renameCleanEmptyDirs)
+                        onRenameConfirmFlowChange(
+                            startConfirmFlow(buildConfirmSequence(dangers, renameSummaryLines(plan, dangers))),
+                        )
+                    },
+                    onConfirmStep = {
+                        val (next, done) = renameConfirmFlow.confirmCurrent()
+                        onRenameConfirmFlowChange(next)
+                        if (done) {
+                            val plan = buildLibraryRenamePlan(listOf(collection), scopedOrders, namingState)
+                            val platformActions = renameActions
+                            if (platformActions != null) {
+                                val token = CancellationToken()
+                                onRenameCancelTokenChange(token)
+                                onRenameExecutingChange(true)
+                                onRenameProgressChange(TaskProgress(total = plan.ops.size))
+                                scope.launch {
+                                    val finished = try {
+                                        withCancellationToken(token) {
+                                            withContext(Dispatchers.IO) {
+                                                executeRenamePlanReal(
+                                                    plan.ops,
+                                                    platformActions,
+                                                    token = token,
+                                                    onProgress = onRenameProgressChange,
+                                                )
+                                            }
+                                        }
+                                    } finally {
+                                        onRenameExecutingChange(false)
+                                        onRenameCancelTokenChange(null)
+                                    }
+                                    onRenameReportChange(finished)
+                                    onRenameProgressChange(null)
+                                    onActivityRecorded(ActivityKind.Rename, finished)
+                                    onWorkspaceMutated()
+                                }
+                            } else {
+                                val finished = executeRenamePlan(plan.ops)
+                                onRenameReportChange(finished)
+                                onActivityRecorded(ActivityKind.Rename, finished)
+                            }
+                        }
+                    },
+                    onCancelConfirm = { onRenameConfirmFlowChange(renameConfirmFlow.cancel()) },
+                    onExecute = {},
+                    showActionBar = false,
+                    contentInsets = WindowInsets(0),
+                    onBack = { onFolderPlanModeChange(false) },
+                    backLabel = stringResource(R.string.workbench_folder_back_to_rules),
+                    executing = renameExecuting,
+                    progressProvider = renameProgressProvider,
+                    onCancelExecution = { renameCancelToken?.cancel() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        DeliveryEndpoint.PackToCbz -> {
+            if (packReport != null) {
+                ExecutionReportPage(
+                    report = packReport,
+                    undoMessage = packUndoMessage,
+                    showActionBar = false,
+                    contentInsets = WindowInsets(0),
+                    onUndoScope = { undoScope ->
+                        onPackUndoMessageChange(performUndo(undoRecordOf(packReport, undoScope)).message)
+                    },
+                    onDone = {
+                        onPackReportChange(null)
+                        onPackUndoMessageChange(null)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                PackPreviewPage(
+                    libraryState = scopedLibraryState,
+                    onLibraryChange = { next -> next.volumes.firstOrNull()?.let(onEmitVolumeEdit) },
+                    contentInsets = WindowInsets(0),
+                    conflictPolicy = packConflictPolicy,
+                    sourcePolicy = packSourcePolicy,
+                    cleanEmptyDirs = packCleanEmptyDirs,
+                    onConflictPolicyChange = onPackConflictPolicyChange,
+                    onSourcePolicyChange = onPackSourcePolicyChange,
+                    onCleanEmptyDirsChange = onPackCleanEmptyDirsChange,
+                    confirmFlow = packConfirmFlow,
+                    onStartConfirm = {
+                        val targetVol = effectiveVolume ?: return@PackPreviewPage
+                        val plans = buildPackagePlans(listOf(targetVol), packConflictPolicy, packSourcePolicy)
+                        val dangers = effectiveDangerActions(plans, packCleanEmptyDirs)
+                        onPackConfirmFlowChange(
+                            startConfirmFlow(buildConfirmSequence(dangers, generalSummaryLines(plans, dangers))),
+                        )
+                    },
+                    onConfirmStep = {
+                        val (next, done) = packConfirmFlow.confirmCurrent()
+                        onPackConfirmFlowChange(next)
+                        if (done) {
+                            val targetVol = effectiveVolume ?: return@PackPreviewPage
+                            val plans = buildPackagePlans(listOf(targetVol), packConflictPolicy, packSourcePolicy)
+                            val executor = packExecutor
+                            if (executor == null) {
+                                val finished = executePackagePlans(plans)
+                                onPackReportChange(finished)
+                                onActivityRecorded(ActivityKind.Package, finished)
+                            } else {
+                                val token = CancellationToken()
+                                onPackCancelTokenChange(token)
+                                onPackExecutingChange(true)
+                                onPackCancellingChange(false)
+                                onPackProgressChange(null)
+                                onPackErrorChange(null)
+                                scope.launch {
+                                    val outcome = try {
+                                        withCancellationToken(token) {
+                                            executor.execute(
+                                                plans = plans,
+                                                token = token,
+                                                onProgress = onPackProgressChange,
+                                            )
+                                        }
+                                    } finally {
+                                        onPackExecutingChange(false)
+                                        onPackCancellingChange(false)
+                                        onPackCancelTokenChange(null)
+                                    }
+                                    when (outcome) {
+                                        is PackUiOutcome.Done -> {
+                                            onPackReportChange(outcome.report)
+                                            onActivityRecorded(ActivityKind.Package, outcome.report)
+                                            onWorkspaceMutated()
+                                        }
+                                        is PackUiOutcome.Rejected -> {
+                                            onPackErrorChange(workbenchRejectionText(resources, outcome))
+                                        }
+                                        is PackUiOutcome.Error -> onPackErrorChange(outcome.message)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onCancelConfirm = { onPackConfirmFlowChange(packConfirmFlow.cancel()) },
+                    onExecute = {},
+                    showPlanSection = true,
+                    onBack = null,
+                    executing = packExecuting,
+                    progressProvider = packProgressProvider,
+                    onCancelExecution = {
+                        onPackCancellingChange(true)
+                        packCancelToken?.cancel()
+                    },
+                    cancelling = packCancelling,
+                    executionError = packError,
+                    pagePreflight = packPreflight,
+                    showVolumeSelector = false,
+                    showHeader = false,
+                    showActionBar = false,
+                    showPreflightAndError = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
 }

@@ -319,6 +319,7 @@
     <string name="book_edit_badge_replaced">替换</string>
     <string name="book_edit_go_delivery">去交付重打包</string>
     <string name="book_edit_summary_line">共 %1$d 张\n+%2$d 增 · %3$d 替 · -%4$d 删</string>
+    <string name="book_edit_summary_line_compact">共 %1$d 张 · +%2$d 增 · %3$d 替 · -%4$d 删</string>
     <string name="book_edit_selected_count">已选 %1$d 页</string>
     <string name="book_edit_replace_title">替换所选页面</string>
     <string name="book_edit_replace_mode_order">按页序</string>

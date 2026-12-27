@@ -64,6 +64,196 @@ import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 
+/**
+ * 待整理分区共享 UI 状态（单栏与双栏共用同一状态机，零复制）。
+ */
+internal class TriagePaneState {
+    var mergeMode by mutableStateOf(false)
+    var mergeSelection by mutableStateOf(emptySet<String>())
+    var ignoredExpanded by mutableStateOf(false)
+    var kindDialogTarget by mutableStateOf<TriageCandidate?>(null)
+}
+
+@Composable
+internal fun rememberTriagePaneState(workspaceKey: String?): TriagePaneState =
+    remember(workspaceKey) { TriagePaneState() }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun TriageControlsSection(
+    collections: List<ImageCollection>,
+    benchState: WorkspaceBenchState,
+    triageState: TriagePaneState,
+    totalDirCount: Int,
+    totalImageCount: Int,
+    nestedWarningCount: Int,
+    onBenchStateChange: (WorkspaceBenchState) -> Unit,
+    modifier: Modifier = Modifier,
+    compactHeight: Boolean = false,
+) {
+    val emptyDirCount = remember(collections) {
+        collections.count { !it.isArchive && it.images.isEmpty() }
+    }
+    val dirsPart = pluralStringResource(R.plurals.triage_summary_dirs, totalDirCount, totalDirCount)
+    val imagesPart = pluralStringResource(R.plurals.triage_summary_images, totalImageCount, totalImageCount)
+    val summaryLine = if (emptyDirCount > 0) {
+        val emptyPart = pluralStringResource(
+            R.plurals.triage_summary_empty_dirs,
+            emptyDirCount,
+            emptyDirCount,
+        )
+        "$dirsPart · $imagesPart · $emptyPart"
+    } else {
+        "$dirsPart · $imagesPart"
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 8.dp),
+    ) {
+        Text(
+            text = summaryLine,
+            style = if (compactHeight) {
+                MaterialTheme.typography.labelLargeEmphasized.withTnum()
+            } else {
+                MaterialTheme.typography.bodyMediumEmphasized.withTnum()
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!triageState.mergeMode) {
+            BookplateSegmentedSwitch(
+                options = listOf(
+                    stringResource(R.string.triage_group_by_dir),
+                    stringResource(R.string.triage_group_by_prefix),
+                ),
+                selectedIndex = if (benchState.groupingMode == TriageGroupingMode.ByDirectory) 0 else 1,
+                onSelect = { index ->
+                    val target = if (index == 0) {
+                        TriageGroupingMode.ByDirectory
+                    } else {
+                        TriageGroupingMode.ByFilenamePrefix
+                    }
+                    onBenchStateChange(switchGroupingMode(benchState, collections, target))
+                },
+                optionTags = listOf(TAG_TRIAGE_GROUP_DIR, TAG_TRIAGE_GROUP_PREFIX),
+                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        if (nestedWarningCount > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_warning_triangle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.triage_nested_warning,
+                        nestedWarningCount,
+                        nestedWarningCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall.withTnum(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun TriageFooterActions(
+    benchState: WorkspaceBenchState,
+    triageState: TriagePaneState,
+    onBenchStateChange: (WorkspaceBenchState) -> Unit,
+    modifier: Modifier = Modifier,
+    compactHeight: Boolean = false,
+) {
+    val activeCandidateIds = remember(benchState.candidates) {
+        filterActiveCandidates(benchState.candidates).mapTo(HashSet()) { it.id }
+    }
+    val effectiveMergeSelection = remember(triageState.mergeSelection, activeCandidateIds) {
+        triageState.mergeSelection.intersect(activeCandidateIds)
+    }
+    val highConfidenceCount = remember(benchState.candidates) {
+        benchState.candidates.count {
+            it.disposition == CandidateDisposition.Unconfirmed && it.isHighConfidence
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (compactHeight) 12.dp else 16.dp,
+                vertical = if (compactHeight) 6.dp else 10.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 6.dp),
+    ) {
+        if (triageState.mergeMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = {
+                        triageState.mergeMode = false
+                        triageState.mergeSelection = emptySet()
+                    },
+                    modifier = Modifier.testTag(TAG_TRIAGE_MERGE_CANCEL),
+                ) {
+                    Text(
+                        text = stringResource(R.string.triage_merge_cancel),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            Button(
+                onClick = {
+                    onBenchStateChange(mergeCandidates(benchState, effectiveMergeSelection))
+                    triageState.mergeMode = false
+                    triageState.mergeSelection = emptySet()
+                },
+                enabled = effectiveMergeSelection.size >= 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_TRIAGE_CONFIRM_ALL),
+            ) {
+                Text(
+                    text = stringResource(R.string.triage_merge_confirm, effectiveMergeSelection.size),
+                    style = MaterialTheme.typography.labelLargeEmphasized.withTnum(),
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Button(
+                onClick = { onBenchStateChange(confirmAllHighConfidence(benchState)) },
+                enabled = highConfidenceCount > 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_TRIAGE_CONFIRM_ALL),
+            ) {
+                Text(
+                    text = stringResource(R.string.triage_action_confirm_all_high, highConfidenceCount),
+                    style = MaterialTheme.typography.labelLargeEmphasized.withTnum(),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TriageSectionContent(
@@ -75,11 +265,14 @@ internal fun TriageSectionContent(
     nestedWarningCount: Int,
     onBenchStateChange: (WorkspaceBenchState) -> Unit,
     modifier: Modifier = Modifier,
+    triageState: TriagePaneState = rememberTriagePaneState(benchState.workspaceKey),
+    showInlineControls: Boolean = true,
+    showFooter: Boolean = true,
 ) {
-    var mergeMode by remember(benchState.workspaceKey) { mutableStateOf(false) }
-    var mergeSelection by remember(benchState.workspaceKey) { mutableStateOf(emptySet<String>()) }
-    var ignoredExpanded by remember(benchState.workspaceKey) { mutableStateOf(false) }
-    var kindDialogTarget by remember { mutableStateOf<TriageCandidate?>(null) }
+    var mergeMode by triageState::mergeMode
+    var mergeSelection by triageState::mergeSelection
+    var ignoredExpanded by triageState::ignoredExpanded
+    var kindDialogTarget by triageState::kindDialogTarget
 
     val activeCandidates = remember(benchState.candidates) {
         filterActiveCandidates(benchState.candidates)
@@ -146,75 +339,77 @@ internal fun TriageSectionContent(
                 .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            item(key = "triage-header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = summaryLine,
-                        style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (!mergeMode) {
-                item(key = "triage-grouping") {
-                    BookplateSegmentedSwitch(
-                        options = listOf(
-                            stringResource(R.string.triage_group_by_dir),
-                            stringResource(R.string.triage_group_by_prefix),
-                        ),
-                        selectedIndex = if (benchState.groupingMode == TriageGroupingMode.ByDirectory) 0 else 1,
-                        onSelect = { index ->
-                            val target = if (index == 0) {
-                                TriageGroupingMode.ByDirectory
-                            } else {
-                                TriageGroupingMode.ByFilenamePrefix
-                            }
-                            onBenchStateChange(switchGroupingMode(benchState, collections, target))
-                        },
-                        optionTags = listOf(TAG_TRIAGE_GROUP_DIR, TAG_TRIAGE_GROUP_PREFIX),
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
-            }
-
-            if (nestedWarningCount > 0) {
-                item(key = "triage-nested-warning") {
+            if (showInlineControls) {
+                item(key = "triage-header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_warning_triangle),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
                         Text(
-                            text = pluralStringResource(
-                                R.plurals.triage_nested_warning,
-                                nestedWarningCount,
-                                nestedWarningCount,
-                            ),
-                            style = MaterialTheme.typography.bodySmall.withTnum(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = summaryLine,
+                            style = MaterialTheme.typography.bodyMediumEmphasized.withTnum(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+
+                if (!mergeMode) {
+                    item(key = "triage-grouping") {
+                        BookplateSegmentedSwitch(
+                            options = listOf(
+                                stringResource(R.string.triage_group_by_dir),
+                                stringResource(R.string.triage_group_by_prefix),
+                            ),
+                            selectedIndex = if (benchState.groupingMode == TriageGroupingMode.ByDirectory) 0 else 1,
+                            onSelect = { index ->
+                                val target = if (index == 0) {
+                                    TriageGroupingMode.ByDirectory
+                                } else {
+                                    TriageGroupingMode.ByFilenamePrefix
+                                }
+                                onBenchStateChange(switchGroupingMode(benchState, collections, target))
+                            },
+                            optionTags = listOf(TAG_TRIAGE_GROUP_DIR, TAG_TRIAGE_GROUP_PREFIX),
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                }
+
+                if (nestedWarningCount > 0) {
+                    item(key = "triage-nested-warning") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_warning_triangle),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.triage_nested_warning,
+                                    nestedWarningCount,
+                                    nestedWarningCount,
+                                ),
+                                style = MaterialTheme.typography.bodySmall.withTnum(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -376,66 +571,13 @@ internal fun TriageSectionContent(
             }
         }
 
-        HairlineDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (mergeMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(
-                        onClick = {
-                            mergeMode = false
-                            mergeSelection = emptySet()
-                        },
-                        modifier = Modifier.testTag(TAG_TRIAGE_MERGE_CANCEL),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.triage_merge_cancel),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
-                        onBenchStateChange(mergeCandidates(benchState, effectiveMergeSelection))
-                        mergeMode = false
-                        mergeSelection = emptySet()
-                    },
-                    enabled = effectiveMergeSelection.size >= 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_TRIAGE_CONFIRM_ALL),
-                ) {
-                    Text(
-                        text = stringResource(R.string.triage_merge_confirm, effectiveMergeSelection.size),
-                        style = MaterialTheme.typography.labelLargeEmphasized.withTnum(),
-                        maxLines = 1,
-                    )
-                }
-            } else {
-                Button(
-                    onClick = { onBenchStateChange(confirmAllHighConfidence(benchState)) },
-                    enabled = highConfidenceCount > 0,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_TRIAGE_CONFIRM_ALL),
-                ) {
-                    Text(
-                        text = stringResource(R.string.triage_action_confirm_all_high, highConfidenceCount),
-                        style = MaterialTheme.typography.labelLargeEmphasized.withTnum(),
-                        maxLines = 1,
-                    )
-                }
-            }
+        if (showFooter) {
+            HairlineDivider()
+            TriageFooterActions(
+                benchState = benchState,
+                triageState = triageState,
+                onBenchStateChange = onBenchStateChange,
+            )
         }
     }
 

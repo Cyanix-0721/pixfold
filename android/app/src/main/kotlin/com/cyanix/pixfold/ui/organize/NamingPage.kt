@@ -141,6 +141,16 @@ fun NamingPage(
     nextLabel: String? = null,
     /** 底栏主按钮 testTag 覆盖；默认为 [TAG_TO_PLAN]。 */
     nextTag: String = TAG_TO_PLAN,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 是否显示顶部摘要栏与冲突筛选；双栏左栏承载时传 false。 */
+    showInlineSummaryHeader: Boolean = true,
+    /** 可选外部受控「仅问题」筛选状态。 */
+    externalConflictOnly: Boolean? = null,
+    onConflictOnlyChange: ((Boolean) -> Unit)? = null,
+    /** 可选外部受控命名规则面板开关。 */
+    externalSchemeSheetOpen: Boolean? = null,
+    onSchemeSheetOpenChange: ((Boolean) -> Unit)? = null,
 ) {
     // 状态模式:**本地状态权威,初值取自 initialState,每次变更上报上层**。
     // 不用 `initialState ?: local` —— 那样一旦上层传值,就地编辑就永不显示(实测踩过)。
@@ -172,7 +182,12 @@ fun NamingPage(
         proposals.count { !it.hasConflict && it.hasWarningOnly }
     }
 
-    var conflictOnly by remember { mutableStateOf(false) }
+    var localConflictOnly by remember { mutableStateOf(false) }
+    val conflictOnly = externalConflictOnly ?: localConflictOnly
+    val setConflictOnly: (Boolean) -> Unit = { next ->
+        localConflictOnly = next
+        onConflictOnlyChange?.invoke(next)
+    }
     var editingItemId by remember(collection.id) { mutableStateOf<String?>(null) }
     val shown = remember(conflictOnly, proposals) {
         if (conflictOnly) proposals.filter { it.warnings.isNotEmpty() } else proposals
@@ -180,7 +195,12 @@ fun NamingPage(
 
     // 命名结构编辑面板的开关(2026-12-07 用户裁决:改为底部上滑面板)。
     // 状态 hoist 在本页而不是面板内部,`rememberSaveable` 扛住进程重建。
-    var schemeSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var localSchemeSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val schemeSheetOpen = externalSchemeSheetOpen ?: localSchemeSheetOpen
+    val setSchemeSheetOpen: (Boolean) -> Unit = { next ->
+        localSchemeSheetOpen = next
+        onSchemeSheetOpenChange?.invoke(next)
+    }
 
     val listState = rememberLazyListState()
 
@@ -211,7 +231,7 @@ fun NamingPage(
             val summaryText = namingSummaryLine(effective, proposals.firstOrNull()?.finalName, order.manualCount)
                 .map { textOf(it) }
                 .joinToString("")
-            if (scrollableTopHeader == null) {
+            if (showInlineSummaryHeader && scrollableTopHeader == null) {
                 if (showTitle) {
                     Text(
                         // 标题用**清洗后**的名字(`derived.title`),与最终产出的 CBZ 名同源;
@@ -236,7 +256,7 @@ fun NamingPage(
                     // 手工调整段**自带段首分隔符**,故连接符用空串(见 `domain_naming_summary_manual`)。
                     // `map` 必须内联:`joinToString` 的 transform 是普通 lambda,里面调不了 @Composable。
                     summary = summaryText,
-                    onClick = { schemeSheetOpen = true },
+                    onClick = { setSchemeSheetOpen(true) },
                 )
 
                 if (skipped > 0) {
@@ -256,7 +276,7 @@ fun NamingPage(
                     conflictCount = conflictCount,
                     warningOnlyCount = warningOnlyCount,
                     conflictOnly = conflictOnly,
-                    onConflictOnlyChange = { conflictOnly = it },
+                    onConflictOnlyChange = setConflictOnly,
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -296,7 +316,7 @@ fun NamingPage(
                     item(key = "scheme-bar") {
                         SchemeSummaryBar(
                             summary = summaryText,
-                            onClick = { schemeSheetOpen = true },
+                            onClick = { setSchemeSheetOpen(true) },
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }
@@ -322,7 +342,7 @@ fun NamingPage(
                                     conflictCount = conflictCount,
                                     warningOnlyCount = warningOnlyCount,
                                     conflictOnly = conflictOnly,
-                                    onConflictOnlyChange = { conflictOnly = it },
+                                    onConflictOnlyChange = setConflictOnly,
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
@@ -379,7 +399,7 @@ fun NamingPage(
 
         // 底栏:左 = 返回排序,右 = 下一步:执行计划(用户 2026-09-25 指定)。
         // 任一回调为 null 时不渲染底栏 —— 测试直接组合本页,底栏凭空出现会改变可视区域。
-        if (onBack != null || onNext != null) {
+        if (showActionBar && (onBack != null || onNext != null)) {
             val back = onBack
             val next = onNext
             // 要进 semantics{},故先在组合上下文里解析
@@ -424,7 +444,7 @@ fun NamingPage(
 
     // 命名结构编辑面板(底部上滑;改动即时生效,下拉/点外部收回)。
     if (schemeSheetOpen) {
-        BottomUpSheet(onDismissRequest = { schemeSheetOpen = false }) {
+        BottomUpSheet(onDismissRequest = { setSchemeSheetOpen(false) }) {
             SchemeEditor(
                 state = state,
                 effective = effective,

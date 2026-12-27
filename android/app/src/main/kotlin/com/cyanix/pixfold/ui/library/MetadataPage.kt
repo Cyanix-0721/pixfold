@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.IDENTITY_META_FIELDS
@@ -225,6 +227,10 @@ fun MetadataPage(
     showBatchSection: Boolean = true,
     /** 是否启用 S3 三分组信息页布局（隐藏多卷 VolumeHeader 复选框卡片，增设顶部动作条与折叠扩展字段）。 */
     groupedLayout: Boolean = false,
+    /** 是否在分组信息页内联渲染快捷动作条；双栏下移至左栏时传 false。 */
+    showQuickActionBar: Boolean = true,
+    /** 可选的表单区最大宽度（双栏宽屏下居中限宽如 `640.dp`）。 */
+    maxContentWidth: Dp = Dp.Unspecified,
 ) {
     // **必须带 key**(2026-10-22 修)。
     //
@@ -321,25 +327,33 @@ fun MetadataPage(
             )
         }
 
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .testTag(TAG_METADATA_LIST),
-            contentPadding = PaddingValues(vertical = 4.dp),
+                .weight(1f),
+            contentAlignment = if (maxContentWidth != Dp.Unspecified) Alignment.TopCenter else Alignment.TopStart,
         ) {
-            if (groupedLayout) {
-                item(key = "grouped-header") {
-                    GroupedMetadataActionBar(
-                        volume = volume,
-                        onAcceptAll = {
-                            update(updateVolume(state, acceptAllSuggestions(volume)))
-                        },
-                        onApplyDirSuggestions = {
-                            update(updateVolume(state, applyDirMetaSuggestions(volume)))
-                        },
-                    )
-                }
+            LazyColumn(
+                modifier = Modifier
+                    .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
+                    .fillMaxWidth()
+                    .testTag(TAG_METADATA_LIST),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                if (groupedLayout) {
+                    if (showQuickActionBar) {
+                        item(key = "grouped-header") {
+                            GroupedMetadataActionBar(
+                                volume = volume,
+                                onAcceptAll = {
+                                    update(updateVolume(state, acceptAllSuggestions(volume)))
+                                },
+                                onApplyDirSuggestions = {
+                                    update(updateVolume(state, applyDirMetaSuggestions(volume)))
+                                },
+                            )
+                        }
+                    }
 
                 item(key = "group-identity") {
                     MetadataFieldGroupCard(
@@ -484,6 +498,7 @@ fun MetadataPage(
                     )
                 }
             }
+        }
         }
 
         // 底栏:左 = 返回上一步,右 = 下一步 打包计划(用户 2026-09-25 指定)。
@@ -1088,17 +1103,18 @@ private fun BatchSection(
  * S3 分组信息页顶部轻量动作条：待确认摘要 +「全部接受建议」+ 按需出现的「按目录结构获取」。
  */
 @Composable
-private fun GroupedMetadataActionBar(
+internal fun GroupedMetadataActionBar(
     volume: ComicVolume,
     onAcceptAll: () -> Unit,
     onApplyDirSuggestions: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val hasDeviations = hasAnyDeviatedSuggestion(volume)
     val hasDirHints = hasAnyDirSuggestion(volume)
     val issuesText = volume.pendingIssues.map { textOf(it) }.joinToString(" / ")
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

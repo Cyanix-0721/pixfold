@@ -23,11 +23,12 @@ import live_preview  # noqa: E402
 
 class LivePreviewCoreTest(unittest.TestCase):
     def test_resolve_target_groups_and_method_substring_and_rejection(self) -> None:
-        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 55)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["all"]), 97)
         self.assertEqual(len(live_preview.PREVIEW_GROUPS["bench"]), 26)
-        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 60)
+        self.assertEqual(len(live_preview.PREVIEW_GROUPS["landscape"]), 42)
+        self.assertEqual(len(live_preview.SNAPSHOT_ENTRIES), 102)
 
-        for group in ("all", "home", "settings", "chips", "workflows", "plan", "dialogs", "bench"):
+        for group in ("all", "home", "settings", "chips", "workflows", "plan", "dialogs", "bench", "landscape"):
             resolved_name, methods = live_preview.resolve_target(group)
             self.assertEqual(resolved_name, group)
             self.assertEqual(methods, list(live_preview.PREVIEW_GROUPS[group]))
@@ -63,8 +64,12 @@ class LivePreviewCoreTest(unittest.TestCase):
             [live_preview.BENCH_TEST_CLASS],
         )
         self.assertEqual(
+            live_preview.select_test_classes(["phone_triage_pureBlack"]),
+            [live_preview.LANDSCAPE_TEST_CLASS],
+        )
+        self.assertEqual(
             live_preview.select_test_classes(list(live_preview.PREVIEW_GROUPS["all"])),
-            [live_preview.TEST_CLASS, live_preview.BENCH_TEST_CLASS],
+            [live_preview.TEST_CLASS, live_preview.BENCH_TEST_CLASS, live_preview.LANDSCAPE_TEST_CLASS],
         )
 
         all_methods = set(live_preview.ALL_METHODS)
@@ -179,7 +184,7 @@ class LivePreviewCoreTest(unittest.TestCase):
 
             payload = live_preview.build_state_payload(baseline, live, status_file)
             self.assertEqual(payload["status"]["state"], "ok")
-            self.assertEqual(len(payload["snapshots"]), 60)
+            self.assertEqual(len(payload["snapshots"]), 102)
 
             by_id = {item["id"]: item for item in payload["snapshots"]}
             dark = by_id["home_dark"]
@@ -256,7 +261,7 @@ class LivePreviewCoreTest(unittest.TestCase):
                 resp = conn.getresponse()
                 state_json = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(len(state_json["snapshots"]), 60)
+                self.assertEqual(len(state_json["snapshots"]), 102)
 
                 conn.request("GET", "/img/baseline/home_dark.png")
                 resp = conn.getresponse()

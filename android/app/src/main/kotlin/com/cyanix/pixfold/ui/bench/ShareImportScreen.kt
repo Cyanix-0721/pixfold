@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.ui.bench
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,8 +41,10 @@ import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.ShareSourceInfo
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.source.ProbedSource
+import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldSectionCard
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
+import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 
 const val TAG_SHARE_BANNER = "share-banner"
 const val TAG_SHARE_PICK_SAVE_DIR = "share-pick-save-dir"
@@ -172,92 +176,80 @@ fun ShareLandingScreen(
         is ShareImportPlan.LooseImagesWorkbench -> plan.collection.name
     }
 
-    Surface(
+    PixFoldResponsiveContainer(
         modifier = modifier
             .fillMaxSize()
             .testTag(TAG_SHARE_LANDING_ROOT),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(contentInsets),
-        ) {
-            BookplateTopBar(
-                title = topTitle,
-                onBack = onBackToHome,
-            )
-
-            when (plan) {
-                is ShareImportPlan.MultiArchivePicker -> {
+        contentInsets = contentInsets,
+    ) { layout ->
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                header = {
+                    BookplateTopBar(
+                        title = topTitle,
+                        onBack = onBackToHome,
+                    )
+                },
+                leftBody = {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ShareSourceBanner(
-                            source = plan.source,
-                            saveDestinationName = saveDestinationName,
-                            onPickSaveDestination = onPickSaveDestination,
-                        )
-                        Text(
-                            text = stringResource(R.string.share_landing_multi_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag(TAG_SHARE_MULTI_LIST),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        itemsIndexed(
-                            items = plan.collections,
-                            key = { _, col -> col.id },
-                        ) { index, collection ->
-                            SharedArchiveRow(
-                                collection = collection,
-                                probed = probedByCollectionId[collection.id],
-                                index = index,
-                                count = plan.collections.size,
-                                onClick = { onOpenCollection(collection.id) },
-                            )
-                            if (index < plan.collections.lastIndex) {
-                                Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
-                            }
-                        }
-                    }
-                }
-
-                is ShareImportPlan.UnsupportedPayload -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        PixFoldSectionCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag(TAG_SHARE_UNSUPPORTED),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.share_landing_unsupported_title),
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                        when (plan) {
+                            is ShareImportPlan.MultiArchivePicker -> {
+                                ShareSourceBanner(
+                                    source = plan.source,
+                                    saveDestinationName = saveDestinationName,
+                                    onPickSaveDestination = onPickSaveDestination,
                                 )
+                                Text(
+                                    text = stringResource(R.string.share_landing_multi_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            is ShareImportPlan.UnsupportedPayload -> {
                                 Text(
                                     text = stringResource(
                                         R.string.share_landing_unsupported_body,
                                         plan.rejectedCount,
                                     ),
-                                    style = MaterialTheme.typography.bodyMedium.withTnum(),
+                                    style = MaterialTheme.typography.bodySmall.withTnum(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            is ShareImportPlan.DirectArchiveWorkbench -> {
+                                Text(
+                                    text = plan.collection.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.MiddleEllipsis,
+                                )
+                            }
+                            is ShareImportPlan.LooseImagesWorkbench -> {
+                                Text(
+                                    text = plan.collection.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.MiddleEllipsis,
+                                )
+                            }
+                        }
+                    }
+                },
+                leftFooter = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        when (plan) {
+                            is ShareImportPlan.UnsupportedPayload -> {
                                 Button(
                                     onClick = onBackToHome,
                                     shapes = ButtonDefaults.shapes(),
@@ -269,50 +261,293 @@ fun ShareLandingScreen(
                                     Text(stringResource(R.string.share_landing_open_home))
                                 }
                             }
+                            is ShareImportPlan.MultiArchivePicker -> {
+                                FilledTonalButton(
+                                    onClick = onBackToHome,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_SHARE_OPEN_HOME),
+                                ) {
+                                    Text(stringResource(R.string.share_landing_open_home))
+                                }
+                            }
+                            is ShareImportPlan.DirectArchiveWorkbench -> {
+                                Button(
+                                    onClick = { onOpenCollection(plan.collection.id) },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
+                            is ShareImportPlan.LooseImagesWorkbench -> {
+                                Button(
+                                    onClick = { onOpenCollection(plan.collection.id) },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-
-                is ShareImportPlan.DirectArchiveWorkbench -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        FilledTonalButton(
-                            onClick = { onOpenCollection(plan.collection.id) },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = plan.collection.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                            )
+                },
+                rightContent = { _, _ ->
+                    when (plan) {
+                        is ShareImportPlan.MultiArchivePicker -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag(TAG_SHARE_MULTI_LIST),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = plan.collections,
+                                    key = { _, col -> col.id },
+                                ) { index, collection ->
+                                    SharedArchiveRow(
+                                        collection = collection,
+                                        probed = probedByCollectionId[collection.id],
+                                        index = index,
+                                        count = plan.collections.size,
+                                        onClick = { onOpenCollection(collection.id) },
+                                    )
+                                    if (index < plan.collections.lastIndex) {
+                                        Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
+                                    }
+                                }
+                            }
+                        }
+                        is ShareImportPlan.UnsupportedPayload -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PixFoldSectionCard(
+                                    modifier = Modifier
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth()
+                                        .testTag(TAG_SHARE_UNSUPPORTED),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.share_landing_unsupported_title),
+                                            style = MaterialTheme.typography.titleMediumEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.share_landing_unsupported_body,
+                                                plan.rejectedCount,
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium.withTnum(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is ShareImportPlan.DirectArchiveWorkbench -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PixFoldSectionCard(
+                                    modifier = Modifier
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        is ShareImportPlan.LooseImagesWorkbench -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PixFoldSectionCard(
+                                    modifier = Modifier
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                },
+            )
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(contentInsets),
+                ) {
+                    BookplateTopBar(
+                        title = topTitle,
+                        onBack = onBackToHome,
+                    )
 
-                is ShareImportPlan.LooseImagesWorkbench -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        FilledTonalButton(
-                            onClick = { onOpenCollection(plan.collection.id) },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = plan.collection.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                            )
+                    when (plan) {
+                        is ShareImportPlan.MultiArchivePicker -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ShareSourceBanner(
+                                    source = plan.source,
+                                    saveDestinationName = saveDestinationName,
+                                    onPickSaveDestination = onPickSaveDestination,
+                                )
+                                Text(
+                                    text = stringResource(R.string.share_landing_multi_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .testTag(TAG_SHARE_MULTI_LIST),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = plan.collections,
+                                    key = { _, col -> col.id },
+                                ) { index, collection ->
+                                    SharedArchiveRow(
+                                        collection = collection,
+                                        probed = probedByCollectionId[collection.id],
+                                        index = index,
+                                        count = plan.collections.size,
+                                        onClick = { onOpenCollection(collection.id) },
+                                    )
+                                    if (index < plan.collections.lastIndex) {
+                                        Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
+                                    }
+                                }
+                            }
+                        }
+
+                        is ShareImportPlan.UnsupportedPayload -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                PixFoldSectionCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag(TAG_SHARE_UNSUPPORTED),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.share_landing_unsupported_title),
+                                            style = MaterialTheme.typography.titleMediumEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.share_landing_unsupported_body,
+                                                plan.rejectedCount,
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium.withTnum(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Button(
+                                            onClick = onBackToHome,
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag(TAG_SHARE_OPEN_HOME),
+                                        ) {
+                                            Text(stringResource(R.string.share_landing_open_home))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        is ShareImportPlan.DirectArchiveWorkbench -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onOpenCollection(plan.collection.id) },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        is ShareImportPlan.LooseImagesWorkbench -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onOpenCollection(plan.collection.id) },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = plan.collection.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

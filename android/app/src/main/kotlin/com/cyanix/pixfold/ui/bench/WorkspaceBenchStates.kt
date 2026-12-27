@@ -217,11 +217,12 @@ internal fun WorkspaceStrip(
     displayName: String,
     onOpenWorkspaceList: () -> Unit,
     modifier: Modifier = Modifier,
+    compactLabel: Boolean = false,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp),
+            .padding(start = if (compactLabel) 8.dp else 16.dp, end = if (compactLabel) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -230,18 +231,18 @@ internal fun WorkspaceStrip(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(if (compactLabel) 6.dp else 8.dp))
         Text(
-            text = stringResource(R.string.bench_current_workspace, displayName),
+            text = if (compactLabel) displayName else stringResource(R.string.bench_current_workspace, displayName),
             style = MaterialTheme.typography.bodyMedium.withTnum(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.MiddleEllipsis,
         )
         TextButton(
             onClick = onOpenWorkspaceList,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = if (compactLabel) 8.dp else 12.dp, vertical = 8.dp),
             modifier = Modifier.testTag(TAG_BENCH_SWITCH_WORKSPACE),
         ) {
             Text(

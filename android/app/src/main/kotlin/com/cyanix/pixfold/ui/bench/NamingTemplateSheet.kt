@@ -202,32 +202,67 @@ fun CompactRenameRuleToolbar(
     onOpenTemplates: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    compactStacked: Boolean = false,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SortRuleChipBox(
-            sortRule = sortRule,
-            onClick = onOpenSort,
-            modifier = Modifier.weight(1f),
-        )
-        S5TooltipIconButton(
-            iconRes = R.drawable.ic_bookmarks,
-            tooltipText = stringResource(R.string.rename_desk_template_tooltip),
-            onClick = onOpenTemplates,
-            tag = TAG_RENAME_DESK_TEMPLATES,
-        )
-        S5TooltipIconButton(
-            iconRes = R.drawable.ic_restart_alt,
-            tooltipText = stringResource(R.string.rename_desk_reset_tooltip),
-            onClick = onReset,
-            tag = TAG_RENAME_DESK_RESET,
-            enabled = resetEnabled,
-        )
+    if (compactStacked) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SortRuleChipBox(
+                sortRule = sortRule,
+                onClick = onOpenSort,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                S5TooltipIconButton(
+                    iconRes = R.drawable.ic_bookmarks,
+                    tooltipText = stringResource(R.string.rename_desk_template_tooltip),
+                    onClick = onOpenTemplates,
+                    tag = TAG_RENAME_DESK_TEMPLATES,
+                )
+                S5TooltipIconButton(
+                    iconRes = R.drawable.ic_restart_alt,
+                    tooltipText = stringResource(R.string.rename_desk_reset_tooltip),
+                    onClick = onReset,
+                    tag = TAG_RENAME_DESK_RESET,
+                    enabled = resetEnabled,
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SortRuleChipBox(
+                sortRule = sortRule,
+                onClick = onOpenSort,
+                modifier = Modifier.weight(1f),
+            )
+            S5TooltipIconButton(
+                iconRes = R.drawable.ic_bookmarks,
+                tooltipText = stringResource(R.string.rename_desk_template_tooltip),
+                onClick = onOpenTemplates,
+                tag = TAG_RENAME_DESK_TEMPLATES,
+            )
+            S5TooltipIconButton(
+                iconRes = R.drawable.ic_restart_alt,
+                tooltipText = stringResource(R.string.rename_desk_reset_tooltip),
+                onClick = onReset,
+                tag = TAG_RENAME_DESK_RESET,
+                enabled = resetEnabled,
+            )
+        }
     }
 }
 

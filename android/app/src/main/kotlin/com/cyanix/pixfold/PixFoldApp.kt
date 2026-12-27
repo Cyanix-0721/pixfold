@@ -811,6 +811,7 @@ fun PixFoldApp(
                                     backStack.add(BatchRenameRoute(ids))
                                 },
                                 metaUpdater = resolvedMetaUpdater,
+                                batchCbzUpdateController = activeSession.batchCbzUpdateController,
                                 onWorkspaceMutated = refreshAfterMutation,
                                 onActivityRecorded = { kind, report ->
                                     val rec = createActivityRecord(

@@ -38,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,8 +56,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cyanix.pixfold.BatchCbzUpdateSessionController
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
@@ -79,6 +84,7 @@ import com.cyanix.pixfold.domain.plan.ExecOutcome
 import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.SourcePolicy
+import com.cyanix.pixfold.domain.plan.UndoScope
 import com.cyanix.pixfold.domain.plan.buildConfirmSequence
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.plan.cancel
@@ -94,13 +100,24 @@ import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.ui.components.PageActionBar
+import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
+import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 import com.cyanix.pixfold.ui.library.PackExecutorPort
+import com.cyanix.pixfold.ui.library.PackPreflightPanel
 import com.cyanix.pixfold.ui.library.PackPreviewPage
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
+import com.cyanix.pixfold.ui.library.TAG_PACK_EXECUTION_ERROR
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
+import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_DONE
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO
+import com.cyanix.pixfold.ui.plan.TAG_REPORT_UNDO_MESSAGE
+import com.cyanix.pixfold.ui.plan.UndoScopeDialog
 import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.textOf
+import com.cyanix.pixfold.ui.text.textOfOrNull
+import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,325 +157,453 @@ fun BatchMetaEditPanel(
     initialDraft: BatchMetaDraft = BatchMetaDraft(),
     initialShowRevision: Boolean = false,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    imeVisibleOverride: Boolean? = null,
 ) {
     var draft by remember { mutableStateOf(initialDraft) }
     var showRevision by remember { mutableStateOf(initialShowRevision) }
-    var expandedVolumeIds by remember(initialShowRevision, selectedVolumes) {
-        mutableStateOf<Set<String>>(selectedVolumes.map { it.id }.toSet())
+    val selectedVolumeIds = remember(selectedVolumes) { selectedVolumes.map { it.id } }
+    var expandedVolumeIds by remember(initialShowRevision, selectedVolumeIds) {
+        mutableStateOf<Set<String>>(selectedVolumeIds.toSet())
     }
-    var languageMenuExpanded by remember { mutableStateOf(false) }
-
-    val revisionSheet = remember(selectedVolumes, draft) {
-        buildBatchMetaRevisionSheet(selectedVolumes, draft)
+    val revisionSheetState = remember(selectedVolumes) {
+        derivedStateOf { buildBatchMetaRevisionSheet(selectedVolumes, draft) }
+    }
+    val onToggleVolume: (String) -> Unit = remember {
+        { volumeId ->
+            expandedVolumeIds = if (volumeId in expandedVolumeIds) {
+                expandedVolumeIds - volumeId
+            } else {
+                expandedVolumeIds + volumeId
+            }
+        }
     }
 
-    BackHandler(enabled = true) {
-        if (showRevision) showRevision = false else onDismiss()
-    }
+    val revisionSheet = revisionSheetState.value
 
-    Surface(
+    PixFoldResponsiveContainer(
         modifier = modifier
             .fillMaxSize()
             .testTag(TAG_BATCH_META_PANEL),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(contentInsets),
-        ) {
-            BookplateTopBar(
-                title = stringResource(
-                    if (showRevision) R.string.batch_meta_revision_title else R.string.batch_meta_title,
-                ),
-                onBack = {
-                    if (showRevision) showRevision = false else onDismiss()
+        contentInsets = contentInsets,
+    ) { layout ->
+        BackHandler(enabled = true) {
+            if (!layout.isTwoPane && showRevision) showRevision = false else onDismiss()
+        }
+
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                imeVisibleOverride = imeVisibleOverride,
+                header = {
+                    BookplateTopBar(
+                        title = stringResource(R.string.batch_meta_title),
+                        onBack = onDismiss,
+                    )
+                },
+                leftBody = {
+                    BatchMetaFormColumn(
+                        draft = draft,
+                        onDraftChange = { draft = it },
+                        revisionSheet = revisionSheet,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        spacing = 10.dp,
+                    )
+                },
+                leftFooter = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onDismiss,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.common_cancel),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = { onApply(draft, revisionSheet) },
+                            enabled = draft.hasAnyActiveField && revisionSheet.changedRowCount > 0,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(TAG_BATCH_META_APPLY),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.batch_meta_revision_apply),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                rightContent = { _, _ ->
+                    BatchMetaRevisionListPane(
+                        revisionSheet = revisionSheet,
+                        hasAnyActiveField = draft.hasAnyActiveField,
+                        expandedVolumeIds = expandedVolumeIds,
+                        onToggleVolume = onToggleVolume,
+                        showEmptyHint = true,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 },
             )
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(contentInsets),
+                ) {
+                    BookplateTopBar(
+                        title = stringResource(
+                            if (showRevision) R.string.batch_meta_revision_title else R.string.batch_meta_title,
+                        ),
+                        onBack = {
+                            if (showRevision) showRevision = false else onDismiss()
+                        },
+                    )
 
-            if (!showRevision) {
-                val summaryText = when {
-                    !draft.hasAnyActiveField -> stringResource(R.string.batch_meta_scope_empty)
-                    revisionSheet.skippedExceptionVolumeCount > 0 -> stringResource(
-                        R.string.batch_meta_scope_summary,
-                        revisionSheet.affectedVolumeCount,
-                        revisionSheet.skippedExceptionVolumeCount,
-                    )
-                    else -> pluralStringResource(
-                        R.plurals.batch_meta_scope_all,
-                        revisionSheet.affectedVolumeCount,
-                        revisionSheet.affectedVolumeCount,
-                    )
+                    if (!showRevision) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item(key = "form-sections") {
+                                BatchMetaFormColumn(
+                                    draft = draft,
+                                    onDraftChange = { draft = it },
+                                    revisionSheet = revisionSheet,
+                                    spacing = 12.dp,
+                                )
+                            }
+                        }
+
+                        PageActionBar(
+                            leading = {
+                                FilledTonalButton(
+                                    onClick = onDismiss,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.common_cancel))
+                                }
+                            },
+                            trailing = {
+                                Button(
+                                    onClick = { showRevision = true },
+                                    enabled = draft.hasAnyActiveField,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_BATCH_META_REVIEW),
+                                ) {
+                                    Text(
+                                        pluralStringResource(
+                                            R.plurals.batch_meta_review_action,
+                                            revisionSheet.changedRowCount,
+                                            revisionSheet.changedRowCount,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        BatchMetaRevisionListPane(
+                            revisionSheet = revisionSheet,
+                            hasAnyActiveField = draft.hasAnyActiveField,
+                            expandedVolumeIds = expandedVolumeIds,
+                            onToggleVolume = onToggleVolume,
+                            showEmptyHint = false,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+
+                        PageActionBar(
+                            leading = {
+                                FilledTonalButton(
+                                    onClick = { showRevision = false },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_BATCH_META_BACK),
+                                ) {
+                                    Text(stringResource(R.string.batch_meta_revision_back))
+                                }
+                            },
+                            trailing = {
+                                Button(
+                                    onClick = { onApply(draft, revisionSheet) },
+                                    enabled = revisionSheet.changedRowCount > 0,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_BATCH_META_APPLY),
+                                ) {
+                                    Text(stringResource(R.string.batch_meta_revision_apply))
+                                }
+                            },
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
 
-                LazyColumn(
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BatchMetaFormColumn(
+    draft: BatchMetaDraft,
+    onDraftChange: (BatchMetaDraft) -> Unit,
+    revisionSheet: BatchMetaRevisionSheet,
+    spacing: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+    val summaryText = when {
+        !draft.hasAnyActiveField -> stringResource(R.string.batch_meta_scope_empty)
+        revisionSheet.skippedExceptionVolumeCount > 0 -> stringResource(
+            R.string.batch_meta_scope_summary,
+            revisionSheet.affectedVolumeCount,
+            revisionSheet.skippedExceptionVolumeCount,
+        )
+        else -> pluralStringResource(
+            R.plurals.batch_meta_scope_all,
+            revisionSheet.affectedVolumeCount,
+            revisionSheet.affectedVolumeCount,
+        )
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        QuietSection(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.bodyMedium.withTnum(),
+                color = if (draft.hasAnyActiveField) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+
+        QuietSection(contentPadding = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.workbench_meta_group_identity),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                HairlineDivider()
+                OutlinedTextField(
+                    value = draft.series.orEmpty(),
+                    onValueChange = { next ->
+                        onDraftChange(draft.copy(series = next.replace("\n", "").replace("\r", "")))
+                    },
+                    label = { Text(textOf(MetaField.Series.textKey)) },
+                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
+                    singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .testTag(TAG_BATCH_META_SERIES),
+                )
+                OutlinedTextField(
+                    value = draft.writer.orEmpty(),
+                    onValueChange = { next ->
+                        onDraftChange(draft.copy(writer = next.replace("\n", "").replace("\r", "")))
+                    },
+                    label = { Text(textOf(MetaField.Writer.textKey)) },
+                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(TAG_BATCH_META_WRITER),
+                )
+            }
+        }
+
+        QuietSection(contentPadding = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.workbench_meta_group_numbering),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                HairlineDivider()
+                val selectedLang = draft.language
+                val langDisplay = if (selectedLang == null) {
+                    stringResource(R.string.batch_meta_keep_unchanged)
+                } else {
+                    textOf(selectedLang.textKey)
+                }
+                ExposedDropdownMenuBox(
+                    expanded = languageMenuExpanded,
+                    onExpandedChange = { languageMenuExpanded = it },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    item(key = "scope-summary") {
-                        QuietSection(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(
-                                text = summaryText,
-                                style = MaterialTheme.typography.bodyMedium.withTnum(),
-                                color = if (draft.hasAnyActiveField) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                    OutlinedTextField(
+                        value = langDisplay,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(textOf(MetaField.Language.textKey)) },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageMenuExpanded)
+                        },
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag(TAG_BATCH_META_LANGUAGE),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = languageMenuExpanded,
+                        onDismissRequest = { languageMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
+                            onClick = {
+                                onDraftChange(draft.copy(language = null))
+                                languageMenuExpanded = false
+                            },
+                        )
+                        LangChoice.entries.forEach { choice ->
+                            DropdownMenuItem(
+                                text = { Text(textOf(choice.textKey)) },
+                                onClick = {
+                                    onDraftChange(draft.copy(language = choice))
+                                    languageMenuExpanded = false
                                 },
                             )
                         }
                     }
-
-                    item(key = "group-work-info") {
-                        QuietSection(contentPadding = PaddingValues(14.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    text = stringResource(R.string.workbench_meta_group_identity),
-                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                HairlineDivider()
-                                OutlinedTextField(
-                                    value = draft.series.orEmpty(),
-                                    onValueChange = { next ->
-                                        draft = draft.copy(series = next.replace("\n", "").replace("\r", ""))
-                                    },
-                                    label = { Text(textOf(MetaField.Series.textKey)) },
-                                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag(TAG_BATCH_META_SERIES),
-                                )
-                                OutlinedTextField(
-                                    value = draft.writer.orEmpty(),
-                                    onValueChange = { next ->
-                                        draft = draft.copy(writer = next.replace("\n", "").replace("\r", ""))
-                                    },
-                                    label = { Text(textOf(MetaField.Writer.textKey)) },
-                                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag(TAG_BATCH_META_WRITER),
-                                )
-                            }
-                        }
-                    }
-
-                    item(key = "group-volume-language") {
-                        QuietSection(contentPadding = PaddingValues(14.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    text = stringResource(R.string.workbench_meta_group_numbering),
-                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                HairlineDivider()
-                                val selectedLang = draft.language
-                                val langDisplay = if (selectedLang == null) {
-                                    stringResource(R.string.batch_meta_keep_unchanged)
-                                } else {
-                                    textOf(selectedLang.textKey)
-                                }
-                                ExposedDropdownMenuBox(
-                                    expanded = languageMenuExpanded,
-                                    onExpandedChange = { languageMenuExpanded = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    OutlinedTextField(
-                                        value = langDisplay,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text(textOf(MetaField.Language.textKey)) },
-                                        trailingIcon = {
-                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageMenuExpanded)
-                                        },
-                                        modifier = Modifier
-                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                            .fillMaxWidth()
-                                            .testTag(TAG_BATCH_META_LANGUAGE),
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = languageMenuExpanded,
-                                        onDismissRequest = { languageMenuExpanded = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
-                                            onClick = {
-                                                draft = draft.copy(language = null)
-                                                languageMenuExpanded = false
-                                            },
-                                        )
-                                        LangChoice.entries.forEach { choice ->
-                                            DropdownMenuItem(
-                                                text = { Text(textOf(choice.textKey)) },
-                                                onClick = {
-                                                    draft = draft.copy(language = choice)
-                                                    languageMenuExpanded = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "group-output") {
-                        QuietSection(contentPadding = PaddingValues(14.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    text = stringResource(R.string.workbench_meta_group_output),
-                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                HairlineDivider()
-                                OutlinedTextField(
-                                    value = draft.outputDir.orEmpty(),
-                                    onValueChange = { next ->
-                                        draft = draft.copy(outputDir = next.replace("\n", "").replace("\r", ""))
-                                    },
-                                    label = { Text(textOf(MetaField.OutputDir.textKey)) },
-                                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag(TAG_BATCH_META_OUTPUT_DIR),
-                                )
-                            }
-                        }
-                    }
-
-                    item(key = "force-chip") {
-                        FilterChip(
-                            selected = draft.forceOverrideExceptions,
-                            onClick = {
-                                draft = draft.copy(forceOverrideExceptions = !draft.forceOverrideExceptions)
-                            },
-                            label = { Text(stringResource(R.string.batch_meta_force_override)) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_META_FORCE),
-                        )
-                    }
                 }
+            }
+        }
 
-                PageActionBar(
-                    leading = {
-                        FilledTonalButton(
-                            onClick = onDismiss,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.common_cancel))
-                        }
-                    },
-                    trailing = {
-                        Button(
-                            onClick = { showRevision = true },
-                            enabled = draft.hasAnyActiveField,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_META_REVIEW),
-                        ) {
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.batch_meta_review_action,
-                                    revisionSheet.changedRowCount,
-                                    revisionSheet.changedRowCount,
-                                ),
-                            )
-                        }
-                    },
+        QuietSection(contentPadding = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.workbench_meta_group_output),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-            } else {
-                LazyColumn(
+                HairlineDivider()
+                OutlinedTextField(
+                    value = draft.outputDir.orEmpty(),
+                    onValueChange = { next ->
+                        onDraftChange(draft.copy(outputDir = next.replace("\n", "").replace("\r", "")))
+                    },
+                    label = { Text(textOf(MetaField.OutputDir.textKey)) },
+                    placeholder = { Text(stringResource(R.string.batch_meta_keep_unchanged)) },
+                    singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .testTag(TAG_BATCH_META_REVISION_LIST),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    item(key = "revision-summary") {
-                        QuietSection(contentPadding = PaddingValues(14.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.batch_meta_revision_summary,
-                                        revisionSheet.affectedVolumeCount,
-                                        revisionSheet.changedRowCount,
-                                        revisionSheet.conflictCount,
-                                    ),
-                                    style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
-                                    color = if (revisionSheet.conflictCount > 0) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                                if (revisionSheet.skippedExceptionVolumeCount > 0) {
-                                    Text(
-                                        text = pluralStringResource(
-                                            R.plurals.batch_meta_revision_skipped,
-                                            revisionSheet.skippedExceptionVolumeCount,
-                                            revisionSheet.skippedExceptionVolumeCount,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall.withTnum(),
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        .testTag(TAG_BATCH_META_OUTPUT_DIR),
+                )
+            }
+        }
 
-                    items(
-                        items = revisionSheet.volumeRevisions,
-                        key = { it.volumeId },
-                    ) { revision ->
-                        BatchMetaRevisionCard(
-                            revision = revision,
-                            expanded = revision.volumeId in expandedVolumeIds,
-                            onToggle = {
-                                expandedVolumeIds = if (revision.volumeId in expandedVolumeIds) {
-                                    expandedVolumeIds - revision.volumeId
-                                } else {
-                                    expandedVolumeIds + revision.volumeId
-                                }
-                            },
+        FilterChip(
+            selected = draft.forceOverrideExceptions,
+            onClick = {
+                onDraftChange(draft.copy(forceOverrideExceptions = !draft.forceOverrideExceptions))
+            },
+            label = { Text(stringResource(R.string.batch_meta_force_override)) },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag(TAG_BATCH_META_FORCE),
+        )
+    }
+}
+
+@Composable
+private fun BatchMetaRevisionListPane(
+    revisionSheet: BatchMetaRevisionSheet,
+    hasAnyActiveField: Boolean,
+    expandedVolumeIds: Set<String>,
+    onToggleVolume: (String) -> Unit,
+    showEmptyHint: Boolean,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.testTag(TAG_BATCH_META_REVISION_LIST),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "revision-summary") {
+            QuietSection(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.batch_meta_revision_summary,
+                            revisionSheet.affectedVolumeCount,
+                            revisionSheet.changedRowCount,
+                            revisionSheet.conflictCount,
+                        ),
+                        style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
+                        color = if (revisionSheet.conflictCount > 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    if (revisionSheet.skippedExceptionVolumeCount > 0) {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.batch_meta_revision_skipped,
+                                revisionSheet.skippedExceptionVolumeCount,
+                                revisionSheet.skippedExceptionVolumeCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall.withTnum(),
+                            color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
                 }
-
-                PageActionBar(
-                    leading = {
-                        FilledTonalButton(
-                            onClick = { showRevision = false },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_META_BACK),
-                        ) {
-                            Text(stringResource(R.string.batch_meta_revision_back))
-                        }
-                    },
-                    trailing = {
-                        Button(
-                            onClick = { onApply(draft, revisionSheet) },
-                            enabled = revisionSheet.changedRowCount > 0,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_META_APPLY),
-                        ) {
-                            Text(stringResource(R.string.batch_meta_revision_apply))
-                        }
-                    },
+            }
+        }
+        if (showEmptyHint && !hasAnyActiveField) {
+            item(key = "revision-empty-hint") {
+                QuietSection(contentPadding = PaddingValues(14.dp)) {
+                    Text(
+                        text = stringResource(R.string.batch_meta_scope_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            items(
+                items = revisionSheet.volumeRevisions,
+                key = { it.volumeId },
+            ) { revision ->
+                BatchMetaRevisionCard(
+                    revision = revision,
+                    expanded = revision.volumeId in expandedVolumeIds,
+                    onToggle = onToggleVolume,
                 )
             }
         }
@@ -469,7 +614,7 @@ fun BatchMetaEditPanel(
 private fun BatchMetaRevisionCard(
     revision: BatchMetaVolumeRevision,
     expanded: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (String) -> Unit,
 ) {
     val emptyValue = stringResource(R.string.meta_no_value)
     QuietSection(contentPadding = PaddingValues(0.dp)) {
@@ -477,7 +622,7 @@ private fun BatchMetaRevisionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClick = onToggle)
+                .clickable(role = Role.Button, onClick = { onToggle(revision.volumeId) })
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .testTag(batchMetaRevisionToggleTag(revision.volumeId)),
             verticalAlignment = Alignment.CenterVertically,
@@ -578,19 +723,37 @@ fun BatchCbzUpdatePanel(
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    sessionController: BatchCbzUpdateSessionController? = null,
+    imeVisibleOverride: Boolean? = null,
 ) {
     val sheet = remember(selectedVolumes, probedById) {
         buildBatchCbzUpdateSheet(selectedVolumes, probedById)
     }
-    var running by remember { mutableStateOf(false) }
-    var cancelling by remember { mutableStateOf(false) }
-    var cancelToken by remember { mutableStateOf<CancellationToken?>(null) }
-    var currentIndex by remember { mutableIntStateOf(0) }
-    var currentTotal by remember { mutableIntStateOf(0) }
-    var currentName by remember { mutableStateOf("") }
-    var outcomes by remember { mutableStateOf<Map<String, CbzMetaUpdateOutcome>>(emptyMap()) }
-    var finishedOnce by remember { mutableStateOf(false) }
+    var localRunning by remember { mutableStateOf(false) }
+    var localCancelling by remember { mutableStateOf(false) }
+    var localCancelToken by remember { mutableStateOf<CancellationToken?>(null) }
+    var localCurrentIndex by remember { mutableIntStateOf(0) }
+    var localCurrentTotal by remember { mutableIntStateOf(0) }
+    var localCurrentName by remember { mutableStateOf("") }
+    var localOutcomes by remember { mutableStateOf<Map<String, CbzMetaUpdateOutcome>>(emptyMap()) }
+    var localFinishedOnce by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    SideEffect {
+        sessionController?.updateCallbacks(
+            onVolumeUpdated = onVolumeUpdated,
+            onWorkspaceMutated = onWorkspaceMutated,
+            onActivityRecorded = onActivityRecorded,
+        )
+    }
+
+    val running = sessionController?.running ?: localRunning
+    val cancelling = sessionController?.cancelling ?: localCancelling
+    val currentIndex = sessionController?.currentIndex ?: localCurrentIndex
+    val currentTotal = sessionController?.currentTotal ?: localCurrentTotal
+    val currentName = sessionController?.currentName ?: localCurrentName
+    val outcomes = sessionController?.outcomes ?: localOutcomes
+    val finishedOnce = sessionController?.finishedOnce ?: localFinishedOnce
 
     val failedEntries = remember(sheet.entries, outcomes) {
         sheet.entries.filter { outcomes[it.volume.id] is CbzMetaUpdateOutcome.Failed }
@@ -602,27 +765,42 @@ fun BatchCbzUpdatePanel(
         outcomes.values.count { it is CbzMetaUpdateOutcome.Failed }
     }
 
+    val dismissPanel: () -> Unit = {
+        sessionController?.reset()
+        onDismiss()
+    }
+
     fun runBatch(targets: List<BatchCbzVolumeDiff>) {
         val updater = metaUpdater ?: return
         if (targets.isEmpty()) return
+        if (sessionController != null) {
+            sessionController.start(
+                targets = targets,
+                metaUpdater = updater,
+                onVolumeUpdated = onVolumeUpdated,
+                onWorkspaceMutated = onWorkspaceMutated,
+                onActivityRecorded = onActivityRecorded,
+            )
+            return
+        }
         val token = CancellationToken()
-        cancelToken = token
-        cancelling = false
-        running = true
-        currentIndex = 0
-        currentTotal = targets.size
-        currentName = targets.first().displayName
-        val nextOutcomes = outcomes.toMutableMap()
+        localCancelToken = token
+        localCancelling = false
+        localRunning = true
+        localCurrentIndex = 0
+        localCurrentTotal = targets.size
+        localCurrentName = targets.first().displayName
+        val nextOutcomes = localOutcomes.toMutableMap()
         targets.forEach { nextOutcomes.remove(it.volume.id) }
-        outcomes = nextOutcomes
+        localOutcomes = nextOutcomes
 
         scope.launch {
             var anyUpdated = false
             try {
                 for ((idx, entry) in targets.withIndex()) {
                     if (token.isCancelled) break
-                    currentIndex = idx + 1
-                    currentName = entry.displayName
+                    localCurrentIndex = idx + 1
+                    localCurrentName = entry.displayName
                     val result = withCancellationToken(token) {
                         withContext(Dispatchers.IO) {
                             runCatching {
@@ -641,22 +819,22 @@ fun BatchCbzUpdatePanel(
                             }
                         }
                     }
-                    val updatedMap = outcomes.toMutableMap()
+                    val updatedMap = localOutcomes.toMutableMap()
                     updatedMap[entry.volume.id] = result
-                    outcomes = updatedMap
+                    localOutcomes = updatedMap
                     if (result is CbzMetaUpdateOutcome.Updated) {
                         anyUpdated = true
                         onVolumeUpdated(withComicInfoValues(entry.volume, entry.plan.comicInfoXml))
                     }
                 }
             } finally {
-                running = false
-                cancelling = false
-                cancelToken = null
-                if (outcomes.isNotEmpty()) {
-                    finishedOnce = true
+                localRunning = false
+                localCancelling = false
+                localCancelToken = null
+                if (localOutcomes.isNotEmpty()) {
+                    localFinishedOnce = true
                     val reportEntries = targets.mapNotNull { e ->
-                        val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                        val outcome = localOutcomes[e.volume.id] ?: return@mapNotNull null
                         Triple(e.volume.id, e.displayName, outcome)
                     }
                     if (reportEntries.isNotEmpty()) {
@@ -668,182 +846,265 @@ fun BatchCbzUpdatePanel(
         }
     }
 
-    BackHandler(enabled = !running) {
-        onDismiss()
+    val cancelAction: () -> Unit = {
+        if (sessionController != null) {
+            sessionController.cancel()
+        } else {
+            localCancelling = true
+            localCancelToken?.cancel()
+        }
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag(TAG_BATCH_CBZ_PANEL),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(contentInsets),
-        ) {
-            BookplateTopBar(
-                title = stringResource(R.string.batch_cbz_update_title),
-                onBack = if (running) null else onDismiss,
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "cbz-update-header") {
-                    QuietSection(contentPadding = PaddingValues(14.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = if (finishedOnce) {
-                                    stringResource(
-                                        R.string.batch_cbz_update_result_summary,
-                                        succeededCount,
-                                        failedCount,
-                                    )
-                                } else {
-                                    stringResource(
-                                        R.string.batch_cbz_update_summary,
-                                        sheet.volumeCount,
-                                        sheet.changedFieldRowCount,
-                                    )
-                                },
-                                style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (metaUpdater == null) {
-                                            R.string.batch_cbz_update_unavailable
-                                        } else {
-                                            R.string.batch_cbz_update_warning
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                            if (running) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.batch_cbz_update_progress,
-                                        currentIndex.coerceAtLeast(1),
-                                        currentTotal.coerceAtLeast(1),
-                                        currentName,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall.withTnum(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                LinearProgressIndicator(
-                                    progress = {
-                                        if (currentTotal > 0) {
-                                            currentIndex.toFloat() / currentTotal.toFloat()
-                                        } else {
-                                            0f
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
+    val summaryHeader: @Composable () -> Unit = {
+        QuietSection(contentPadding = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (finishedOnce) {
+                        stringResource(
+                            R.string.batch_cbz_update_result_summary,
+                            succeededCount,
+                            failedCount,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.batch_cbz_update_summary,
+                            sheet.volumeCount,
+                            sheet.changedFieldRowCount,
+                        )
+                    },
+                    style = MaterialTheme.typography.titleMediumEmphasized.withTnum(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (metaUpdater == null) {
+                                R.string.batch_cbz_update_unavailable
+                            } else {
+                                R.string.batch_cbz_update_warning
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
-
-                items(items = sheet.entries, key = { it.volume.id }) { entry ->
-                    BatchCbzDiffCard(
-                        entry = entry,
-                        outcome = outcomes[entry.volume.id],
+                if (running) {
+                    Text(
+                        text = stringResource(
+                            R.string.batch_cbz_update_progress,
+                            currentIndex.coerceAtLeast(1),
+                            currentTotal.coerceAtLeast(1),
+                            currentName,
+                        ),
+                        style = MaterialTheme.typography.bodySmall.withTnum(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            if (currentTotal > 0) {
+                                currentIndex.toFloat() / currentTotal.toFloat()
+                            } else {
+                                0f
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
+        }
+    }
 
-            PageActionBar(
-                leading = {
-                    if (running) {
-                        FilledTonalButton(
-                            onClick = {
-                                cancelling = true
-                                cancelToken?.cancel()
-                            },
-                            enabled = !cancelling,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (cancelling) R.string.update_meta_cancelling else R.string.common_cancel,
-                                ),
-                            )
-                        }
-                    } else if (finishedOnce && failedEntries.isNotEmpty()) {
-                        FilledTonalButton(
-                            onClick = { runBatch(failedEntries) },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_CBZ_RETRY),
-                        ) {
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.batch_cbz_update_retry_failed,
-                                    failedEntries.size,
-                                    failedEntries.size,
-                                ),
-                            )
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = onDismiss,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_CBZ_CANCEL),
-                        ) {
-                            Text(stringResource(R.string.common_cancel))
+    val leadingActionButton: @Composable (Modifier) -> Unit = { btnMod ->
+        if (running) {
+            FilledTonalButton(
+                onClick = cancelAction,
+                enabled = !cancelling,
+                shapes = ButtonDefaults.shapes(),
+                modifier = btnMod.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (cancelling) R.string.update_meta_cancelling else R.string.common_cancel,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else if (finishedOnce && failedEntries.isNotEmpty()) {
+            FilledTonalButton(
+                onClick = { runBatch(failedEntries) },
+                shapes = ButtonDefaults.shapes(),
+                modifier = btnMod
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BATCH_CBZ_RETRY),
+            ) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.batch_cbz_update_retry_failed,
+                        failedEntries.size,
+                        failedEntries.size,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            FilledTonalButton(
+                onClick = dismissPanel,
+                shapes = ButtonDefaults.shapes(),
+                modifier = btnMod
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BATCH_CBZ_CANCEL),
+            ) {
+                Text(
+                    text = stringResource(R.string.common_cancel),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    val trailingActionButton: @Composable (Modifier) -> Unit = { btnMod ->
+        if (!running && finishedOnce) {
+            Button(
+                onClick = dismissPanel,
+                shapes = ButtonDefaults.shapes(),
+                modifier = btnMod
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BATCH_CBZ_DONE),
+            ) {
+                Text(
+                    text = stringResource(R.string.report_done),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else if (!running) {
+            Button(
+                onClick = { runBatch(sheet.entries) },
+                enabled = metaUpdater != null && sheet.entries.isNotEmpty(),
+                shapes = ButtonDefaults.shapes(),
+                modifier = btnMod
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BATCH_CBZ_CONFIRM),
+            ) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.batch_cbz_update_confirm,
+                        sheet.volumeCount,
+                        sheet.volumeCount,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    BackHandler(enabled = !running) {
+        dismissPanel()
+    }
+
+    PixFoldResponsiveContainer(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(TAG_BATCH_CBZ_PANEL),
+        contentInsets = contentInsets,
+    ) { layout ->
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                imeVisibleOverride = imeVisibleOverride,
+                header = {
+                    BookplateTopBar(
+                        title = stringResource(R.string.batch_cbz_update_title),
+                        onBack = if (running) null else dismissPanel,
+                    )
+                },
+                leftBody = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        summaryHeader()
+                    }
+                },
+                leftFooter = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        leadingActionButton(Modifier.weight(1f))
+                        if (!running) {
+                            trailingActionButton(Modifier.weight(1f))
                         }
                     }
                 },
-                trailing = {
-                    if (!running && finishedOnce) {
-                        Button(
-                            onClick = onDismiss,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_CBZ_DONE),
-                        ) {
-                            Text(stringResource(R.string.report_done))
-                        }
-                    } else if (!running) {
-                        Button(
-                            onClick = { runBatch(sheet.entries) },
-                            enabled = metaUpdater != null && sheet.entries.isNotEmpty(),
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(TAG_BATCH_CBZ_CONFIRM),
-                        ) {
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.batch_cbz_update_confirm,
-                                    sheet.volumeCount,
-                                    sheet.volumeCount,
-                                ),
+                rightContent = { _, _ ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(items = sheet.entries, key = { it.volume.id }) { entry ->
+                            BatchCbzDiffCard(
+                                entry = entry,
+                                outcome = outcomes[entry.volume.id],
                             )
                         }
                     }
                 },
             )
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(contentInsets),
+                ) {
+                    BookplateTopBar(
+                        title = stringResource(R.string.batch_cbz_update_title),
+                        onBack = if (running) null else dismissPanel,
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "cbz-update-header") {
+                            summaryHeader()
+                        }
+
+                        items(items = sheet.entries, key = { it.volume.id }) { entry ->
+                            BatchCbzDiffCard(
+                                entry = entry,
+                                outcome = outcomes[entry.volume.id],
+                            )
+                        }
+                    }
+
+                    PageActionBar(
+                        leading = { leadingActionButton(Modifier) },
+                        trailing = { trailingActionButton(Modifier) },
+                    )
+                }
+            }
         }
     }
 }
@@ -944,7 +1205,7 @@ fun BatchPackScreen(
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
-    var activeVolumeId by remember(volumes.map { it.id }) {
+    var activeVolumeId by remember {
         mutableStateOf(volumes.firstOrNull()?.id.orEmpty())
     }
     var conflictPolicy by remember { mutableStateOf(OutputConflictPolicy.Rename) }
@@ -952,10 +1213,11 @@ fun BatchPackScreen(
     var cleanEmptyDirs by remember { mutableStateOf(false) }
     var confirmFlow by remember { mutableStateOf(ConfirmFlowState()) }
     var packReport by remember { mutableStateOf<ExecutionReport?>(null) }
+    var reportEpoch by remember { mutableIntStateOf(0) }
     var packUndoMessage by remember { mutableStateOf<Msg?>(null) }
     var executing by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<TaskProgress?>(null) }
+    val progressState = remember { mutableStateOf<TaskProgress?>(null) }
     var executionError by remember { mutableStateOf<String?>(null) }
     var cancelToken by remember { mutableStateOf<CancellationToken?>(null) }
     var preflight by remember { mutableStateOf<PackUiPreflight?>(null) }
@@ -983,124 +1245,356 @@ fun BatchPackScreen(
         }
     }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(contentInsets),
-        ) {
-            BookplateTopBar(
-                title = pluralStringResource(R.plurals.batch_pack_title, volumes.size, volumes.size),
-                onBack = onBack,
-            )
-            val currentReport = packReport
-            if (currentReport != null) {
-                ExecutionReportPage(
-                    report = currentReport,
-                    undoMessage = packUndoMessage,
-                    contentInsets = WindowInsets(0),
-                    onUndoScope = { undoScope ->
-                        packUndoMessage = performUndo(undoRecordOf(currentReport, undoScope)).message
-                    },
-                    onDone = onBack,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                )
+    val startConfirmAction: () -> Unit = {
+        val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
+        val dangers = effectiveDangerActions(plans, cleanEmptyDirs)
+        confirmFlow = startConfirmFlow(
+            buildConfirmSequence(
+                dangers,
+                generalSummaryLines(plans, dangers),
+            ),
+        )
+    }
+
+    val confirmStepAction: () -> Unit = {
+        val (next, done) = confirmFlow.confirmCurrent()
+        confirmFlow = next
+        if (done) {
+            val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
+            val executor = packExecutor
+            if (executor == null) {
+                val finished = executePackagePlans(plans)
+                packReport = finished
+                reportEpoch++
+                onActivityRecorded(ActivityKind.Package, finished)
             } else {
-                PackPreviewPage(
-                    libraryState = scopedState,
-                    onLibraryChange = { next ->
-                        activeVolumeId = next.activeVolumeId
-                        onVolumesChange(next.volumes)
-                    },
-                    contentInsets = WindowInsets(0),
-                    conflictPolicy = conflictPolicy,
-                    sourcePolicy = sourcePolicy,
-                    cleanEmptyDirs = cleanEmptyDirs,
-                    onConflictPolicyChange = { conflictPolicy = it },
-                    onSourcePolicyChange = { sourcePolicy = it },
-                    onCleanEmptyDirsChange = { cleanEmptyDirs = it },
-                    confirmFlow = confirmFlow,
-                    onStartConfirm = {
-                        val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
-                        val dangers = effectiveDangerActions(plans, cleanEmptyDirs)
-                        confirmFlow = startConfirmFlow(
-                            buildConfirmSequence(
-                                dangers,
-                                generalSummaryLines(plans, dangers),
-                            ),
-                        )
-                    },
-                    onConfirmStep = {
-                        val (next, done) = confirmFlow.confirmCurrent()
-                        confirmFlow = next
-                        if (done) {
-                            val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
-                            val executor = packExecutor
-                            if (executor == null) {
-                                val finished = executePackagePlans(plans)
-                                packReport = finished
-                                onActivityRecorded(ActivityKind.Package, finished)
-                            } else {
-                                val token = CancellationToken()
-                                cancelToken = token
-                                executing = true
-                                cancelling = false
-                                progress = null
-                                executionError = null
-                                scope.launch {
-                                    val outcome = try {
-                                        withCancellationToken(token) {
-                                            executor.execute(
-                                                plans = plans,
-                                                token = token,
-                                                onProgress = { p -> progress = p },
-                                            )
-                                        }
-                                    } finally {
-                                        executing = false
-                                        cancelling = false
-                                        cancelToken = null
+                val token = CancellationToken()
+                cancelToken = token
+                executing = true
+                cancelling = false
+                progressState.value = null
+                executionError = null
+                scope.launch {
+                    val outcome = try {
+                        withCancellationToken(token) {
+                            executor.execute(
+                                plans = plans,
+                                token = token,
+                                onProgress = { p -> progressState.value = p },
+                            )
+                        }
+                    } finally {
+                        executing = false
+                        cancelling = false
+                        cancelToken = null
+                    }
+                    when (outcome) {
+                        is PackUiOutcome.Done -> {
+                            packReport = outcome.report
+                            reportEpoch++
+                            onActivityRecorded(ActivityKind.Package, outcome.report)
+                            onWorkspaceMutated()
+                        }
+                        is PackUiOutcome.Rejected -> {
+                            executionError = batchPackRejectionText(resources, outcome)
+                        }
+                        is PackUiOutcome.Error -> executionError = outcome.message
+                    }
+                }
+            }
+        }
+    }
+
+    val cancelExecutionAction: () -> Unit = {
+        cancelling = true
+        cancelToken?.cancel()
+    }
+
+    val currentReport = packReport
+    var packUndoScopeDialogOpen by remember(reportEpoch) { mutableStateOf(false) }
+    val pageTitle = pluralStringResource(R.plurals.batch_pack_title, volumes.size, volumes.size)
+    val confirmCd = stringResource(R.string.pack_confirm_cd)
+    val undoLabel = stringResource(R.string.report_undo)
+    val doneLabel = stringResource(R.string.report_done)
+
+    PixFoldResponsiveContainer(
+        modifier = modifier.fillMaxSize(),
+        contentInsets = contentInsets,
+    ) { layout ->
+        if (layout.isTwoPane) {
+            PixFoldTwoPaneScaffold(
+                contentInsets = contentInsets,
+                header = {
+                    BookplateTopBar(
+                        title = pageTitle,
+                        onBack = onBack,
+                    )
+                },
+                leftBody = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (currentReport != null) {
+                            QuietSection(contentPadding = PaddingValues(14.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = pageTitle,
+                                        style = MaterialTheme.typography.titleSmallEmphasized.withTnum(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (!currentReport.canUndo) {
+                                        Text(
+                                            text = stringResource(R.string.report_nothing_to_undo),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
-                                    when (outcome) {
-                                        is PackUiOutcome.Done -> {
-                                            packReport = outcome.report
-                                            onActivityRecorded(ActivityKind.Package, outcome.report)
-                                            onWorkspaceMutated()
-                                        }
-                                        is PackUiOutcome.Rejected -> {
-                                            executionError = batchPackRejectionText(resources, outcome)
-                                        }
-                                        is PackUiOutcome.Error -> executionError = outcome.message
+                                    textOfOrNull(packUndoMessage)?.let { message ->
+                                        Text(
+                                            text = message,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.testTag(TAG_REPORT_UNDO_MESSAGE),
+                                        )
                                     }
                                 }
                             }
+                        } else {
+                            QuietSection(contentPadding = PaddingValues(14.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = pageTitle,
+                                        style = MaterialTheme.typography.titleSmallEmphasized.withTnum(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    val activeVol = scopedState.activeVolume
+                                    Text(
+                                        text = activeVol.title.ifEmpty { activeVol.id },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (preflight != null) {
+                                PackPreflightPanel(
+                                    preflight = requireNotNull(preflight),
+                                    horizontalPadding = 0.dp,
+                                )
+                            }
+                            if (executionError != null) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                ) {
+                                    Text(
+                                        text = executionError.orEmpty(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .testTag(TAG_PACK_EXECUTION_ERROR),
+                                    )
+                                }
+                            }
                         }
-                    },
-                    onCancelConfirm = { confirmFlow = confirmFlow.cancel() },
-                    onExecute = {},
-                    showPlanSection = true,
-                    onBack = onBack,
-                    executing = executing,
-                    progress = progress,
-                    onCancelExecution = {
-                        cancelling = true
-                        cancelToken?.cancel()
-                    },
-                    cancelling = cancelling,
-                    executionError = executionError,
-                    pagePreflight = preflight,
-                    showVolumeSelector = true,
+                    }
+                },
+                leftFooter = if (currentReport != null || !executing) {
+                    {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (currentReport != null) {
+                                Button(
+                                    onClick = {
+                                        if (currentReport.needsUndoWarning) {
+                                            packUndoScopeDialogOpen = true
+                                        } else {
+                                            packUndoMessage = performUndo(
+                                                undoRecordOf(currentReport, UndoScope.ThisRun),
+                                            ).message
+                                        }
+                                    },
+                                    enabled = currentReport.canUndo,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = dangerActionButtonColors(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_REPORT_UNDO)
+                                        .semantics { contentDescription = undoLabel },
+                                ) {
+                                    Text(
+                                        text = undoLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Button(
+                                    onClick = onBack,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_REPORT_DONE)
+                                        .semantics { contentDescription = doneLabel },
+                                ) {
+                                    Text(
+                                        text = doneLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = startConfirmAction,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag(TAG_PLAN_CONFIRM)
+                                        .semantics { contentDescription = confirmCd },
+                                ) {
+                                    Text(stringResource(R.string.pack_confirm))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                rightContent = { _, _ ->
+                    if (currentReport != null) {
+                        ExecutionReportPage(
+                            report = currentReport,
+                            undoMessage = packUndoMessage,
+                            contentInsets = WindowInsets(0),
+                            showActionBar = false,
+                            onUndoScope = { undoScope ->
+                                packUndoMessage = performUndo(undoRecordOf(currentReport, undoScope)).message
+                            },
+                            onDone = onBack,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        PackPreviewPage(
+                            libraryState = scopedState,
+                            onLibraryChange = { next ->
+                                activeVolumeId = next.activeVolumeId
+                                onVolumesChange(next.volumes)
+                            },
+                            contentInsets = WindowInsets(0),
+                            showActionBar = false,
+                            showPreflightAndError = false,
+                            conflictPolicy = conflictPolicy,
+                            sourcePolicy = sourcePolicy,
+                            cleanEmptyDirs = cleanEmptyDirs,
+                            onConflictPolicyChange = { conflictPolicy = it },
+                            onSourcePolicyChange = { sourcePolicy = it },
+                            onCleanEmptyDirsChange = { cleanEmptyDirs = it },
+                            confirmFlow = confirmFlow,
+                            onStartConfirm = startConfirmAction,
+                            onConfirmStep = confirmStepAction,
+                            onCancelConfirm = { confirmFlow = confirmFlow.cancel() },
+                            onExecute = {},
+                            showPlanSection = true,
+                            onBack = onBack,
+                            executing = executing,
+                            progressProvider = { progressState.value },
+                            onCancelExecution = cancelExecutionAction,
+                            cancelling = cancelling,
+                            executionError = executionError,
+                            pagePreflight = preflight,
+                            showVolumeSelector = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                },
+            )
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                )
+                        .fillMaxSize()
+                        .windowInsetsPadding(contentInsets),
+                ) {
+                    BookplateTopBar(
+                        title = pageTitle,
+                        onBack = onBack,
+                    )
+                    if (currentReport != null) {
+                        ExecutionReportPage(
+                            report = currentReport,
+                            undoMessage = packUndoMessage,
+                            contentInsets = WindowInsets(0),
+                            onUndoScope = { undoScope ->
+                                packUndoMessage = performUndo(undoRecordOf(currentReport, undoScope)).message
+                            },
+                            onDone = onBack,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        PackPreviewPage(
+                            libraryState = scopedState,
+                            onLibraryChange = { next ->
+                                activeVolumeId = next.activeVolumeId
+                                onVolumesChange(next.volumes)
+                            },
+                            contentInsets = WindowInsets(0),
+                            conflictPolicy = conflictPolicy,
+                            sourcePolicy = sourcePolicy,
+                            cleanEmptyDirs = cleanEmptyDirs,
+                            onConflictPolicyChange = { conflictPolicy = it },
+                            onSourcePolicyChange = { sourcePolicy = it },
+                            onCleanEmptyDirsChange = { cleanEmptyDirs = it },
+                            confirmFlow = confirmFlow,
+                            onStartConfirm = startConfirmAction,
+                            onConfirmStep = confirmStepAction,
+                            onCancelConfirm = { confirmFlow = confirmFlow.cancel() },
+                            onExecute = {},
+                            showPlanSection = true,
+                            onBack = onBack,
+                            executing = executing,
+                            progressProvider = { progressState.value },
+                            onCancelExecution = cancelExecutionAction,
+                            cancelling = cancelling,
+                            executionError = executionError,
+                            pagePreflight = preflight,
+                            showVolumeSelector = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (packUndoScopeDialogOpen && currentReport != null) {
+        UndoScopeDialog(
+            overwrittenCount = currentReport.overwrittenCount,
+            onChoose = { undoScope ->
+                packUndoScopeDialogOpen = false
+                packUndoMessage = performUndo(undoRecordOf(currentReport, undoScope)).message
+            },
+            onCancel = { packUndoScopeDialogOpen = false },
+        )
     }
 }
 

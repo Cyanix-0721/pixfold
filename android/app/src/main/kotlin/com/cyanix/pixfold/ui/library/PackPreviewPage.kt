@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyanix.pixfold.R
@@ -167,6 +168,10 @@ fun PackPreviewPage(
      */
     progress: TaskProgress? = null,
     /**
+     * 进度按需读取提供者：传入时仅在弹窗叶节点内读取，避免高频进度刷新重组整页预览。
+     */
+    progressProvider: (() -> TaskProgress?)? = null,
+    /**
      * 当前卷已写页数（双层圆环**外环**）。`null` = 还不知道 —— 外环画不确定态。
      *
      * 为什么需要它：一卷 1600 页时，只有卷进度会让内圈从 0 直接跳到 100%，
@@ -210,6 +215,10 @@ fun PackPreviewPage(
     showVolumeSelector: Boolean = true,
     /** 是否显示内置 [PackHeader] 卡片；工作台嵌入合并摘要卡时传 false。 */
     showHeader: Boolean = true,
+    /** 是否显示底部 [PageActionBar]；双栏左栏固定主动作时传 false。 */
+    showActionBar: Boolean = true,
+    /** 是否在右栏底部内联渲染 [PackPreflightPanel] 与 [executionError]；双栏移至左栏时传 false。 */
+    showPreflightAndError: Boolean = true,
     /** 可选的随列表滚动收起的顶部内容。 */
     topHeaderContent: (@Composable () -> Unit)? = null,
 ) {
@@ -594,13 +603,13 @@ fun PackPreviewPage(
 
         // 计划页预检（D4b）:**按下执行之前**就该看到的结论。
         // 放在 executionError 之前 —— 预检是「还不知道会怎样」，故障是「已经怎样了」。
-        if (pagePreflight != null) {
+        if (showPreflightAndError && pagePreflight != null) {
             PackPreflightPanel(pagePreflight)
         }
 
         // 执行故障横条:必须是**错误色**而不是普通的提示色 —— 它是「这次什么都没写成」,
         // 不是「有个小提醒」。放在底栏正上方,因为用户的视线在按钮附近。
-        if (executionError != null) {
+        if (showPreflightAndError && executionError != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -623,9 +632,9 @@ fun PackPreviewPage(
         }
 
         // 底栏:左 = 返回上一步,右 = 确认打包(用户 2026-09-25 指定)。
-        if (showPlanSection && executing) {
+        if (showActionBar && showPlanSection && executing) {
             Spacer(Modifier.height(72.dp))
-        } else if (showPlanSection) {
+        } else if (showActionBar && showPlanSection) {
             val back = onBack
             val backCd = stringResource(R.string.b_step_back_cd)
             val confirmCd = stringResource(R.string.pack_confirm_cd)
@@ -666,8 +675,9 @@ fun PackPreviewPage(
     // 打包进度弹窗（D2b / 2026-10-20 用户裁决「弹窗双层圆圈 + 背景高斯模糊」）。
     // 与确认框同层：独立窗口，放进滚动容器会被裁切。
     if (showPlanSection && executing && showProgressDialog) {
-        PackProgressDialog(
-            progress = progress ?: TaskProgress(total = 0),
+        PackProgressDialogHost(
+            progress = progress,
+            progressProvider = progressProvider,
             pageDone = pageDone,
             pageTotal = pageTotal,
             onCancel = onCancelExecution,
@@ -688,6 +698,27 @@ fun PackPreviewPage(
             onCancel = onCancelConfirm,
         )
     }
+}
+
+@Composable
+private fun PackProgressDialogHost(
+    progress: TaskProgress?,
+    progressProvider: (() -> TaskProgress?)?,
+    pageDone: Int?,
+    pageTotal: Int?,
+    onCancel: () -> Unit,
+    cancelling: Boolean,
+    volumeLabel: String?,
+) {
+    val currentProgress = progressProvider?.invoke() ?: progress ?: TaskProgress(total = 0)
+    PackProgressDialog(
+        progress = currentProgress,
+        pageDone = pageDone,
+        pageTotal = pageTotal,
+        onCancel = onCancel,
+        cancelling = cancelling,
+        volumeLabel = volumeLabel,
+    )
 }
 
 /** 「清理空目录」开关(默认关闭;勾选后仍需在确认对话框中再次确认)。 */
@@ -886,13 +917,16 @@ const val TAG_PACK_PREFLIGHT_WARNING = "pack-preflight-warning"
  * 这个是「还没按，先告诉你」。
  */
 @Composable
-private fun PackPreflightPanel(preflight: PackUiPreflight) {
+internal fun PackPreflightPanel(
+    preflight: PackUiPreflight,
+    horizontalPadding: Dp = 12.dp,
+) {
     val rows = preflightRows(preflight)
     if (rows.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = horizontalPadding, vertical = 6.dp)
             .testTag(TAG_PACK_PREFLIGHT),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {

@@ -330,35 +330,36 @@ class SettingsScreenTest {
      *
      * 本限定符 `w400dp-h2000dp` 下两者差别很大:
      *  - 竖屏宽 = `min(400, 2000)` = 400 ⇒ `(400 - 16) / 80` = 4 列;
-     *  - 横屏宽 = `max(400, 2000)` = 2000 ⇒ `(2000 - 16) / 80` = 24 列。
+     *  - 横屏双栏右栏宽 = `twoPaneRightWidthOf(2000)` = `2000 - 340 - 1` = 1659
+     *    ⇒ `(1659 - 16) / 80` = 20 列。
      *
      * 只断言竖屏那一项时,「两行都按竖屏宽度算」的缺陷会**完全溜过去**
-     * (实测:该变异存活)。这里把横屏那一项自己钉住 —— 它必须播报 24,
-     * 播报 4 说明两行共用了竖屏宽度。
+     * (实测:该变异存活)。这里把横屏那一项自己钉住 —— 它必须播报 20,
+     * 播报 4 说明两行共用了竖屏宽度,播报 24 说明误用了未扣左栏的整屏宽度。
      */
     @Test
     fun `each orientation shows its own adaptive number`() {
         show()
 
-        // 两行各自都常驻显示自己算出的数:竖屏行 4、横屏行 24。
-        // 症状:若两行共用竖屏宽度,横屏行会变成 Auto (4),页面里再也找不到 24。
+        // 两行各自都常驻显示自己算出的数:竖屏行 4、横屏双栏右栏行 20。
+        // 症状:若两行共用竖屏宽度,横屏行会变成 Auto (4),页面里再也找不到 20。
         val portraitNumber = TestText.of(R.string.settings_columns_adaptive_value, 4)
-        val landscapeNumber = TestText.of(R.string.settings_columns_adaptive_value, 24)
+        val landscapeNumber = TestText.of(R.string.settings_columns_adaptive_value, 20)
         assertTrue(
             rule.onAllNodesWithText(portraitNumber).fetchSemanticsNodes().isNotEmpty(),
             "竖屏「跟随自适应」应显示 4 列(期望出现「$portraitNumber」)",
         )
         assertTrue(
             rule.onAllNodesWithText(landscapeNumber).fetchSemanticsNodes().isNotEmpty(),
-            "横屏「跟随自适应」应显示横屏宽度算出的 24 列" +
-                "(显示 4 说明误用了竖屏宽度)",
+            "横屏「跟随自适应」应显示双栏右栏宽度算出的 20 列" +
+                "(显示 4 说明误用了竖屏宽度,显示 24 说明误用了整屏宽度)",
         )
 
-        // 展开横屏行,确认它自己那一项在选项列表里也带着 24(而不只是行上显示)
+        // 展开横屏行,确认它自己那一项在选项列表里也带着 20(而不只是行上显示)
         tap(TAG_SETTINGS_COLUMNS_LANDSCAPE)
         assertTrue(
             rule.onAllNodesWithText(landscapeNumber).fetchSemanticsNodes().isNotEmpty(),
-            "展开横屏行后「跟随自适应」选项仍应显示 24",
+            "展开横屏行后「跟随自适应」选项仍应显示 20",
         )
     }
 

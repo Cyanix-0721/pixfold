@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ImageCollection
@@ -259,8 +260,28 @@ fun SortAndPreviewPage(
      * 并禁用长按拖拽重排，仅保留网格/列表切换、列数选择与点击打开大图预览。
      */
     readOnly: Boolean = false,
+    /**
+     * 双栏右栏实测可用宽度（dp）。非 null 时覆盖自适应列数计算基准，
+     * 同时仍保持 `columnOverride ?: settingColumns ?: adaptiveColumnCount(...)` 三级优先级不变。
+     */
+    availableGridWidthDp: Dp? = null,
+    /** 是否内联渲染「共 N 张 / 视图 / 列数 / 排序规则」控制区；双栏移至左栏时传 false。 */
+    showInlineControls: Boolean = true,
+    /** 可选外部受控视图模式（双栏左栏与右栏网格共享）。 */
+    externalMode: ViewMode? = null,
+    /** 可选外部受控临时列数覆盖（双栏左栏与右栏网格共享）。 */
+    externalColumnOverride: Int? = null,
+    onColumnOverrideChange: ((Int?) -> Unit)? = null,
+    /** 可选外部受控规则编辑面板开关。 */
+    externalRuleSheetOpen: Boolean? = null,
+    onRuleSheetOpenChange: ((Boolean) -> Unit)? = null,
 ) {
-    var mode by remember { mutableStateOf(initialMode) }
+    var localMode by remember { mutableStateOf(initialMode) }
+    val mode = externalMode ?: localMode
+    val setMode: (ViewMode) -> Unit = { next ->
+        localMode = next
+        onModeChange(next)
+    }
     // 本地状态权威,初值取自 externalState,每次变更上报上层(理由同 NamingPage:
     // `externalState ?: local` 会让上层的值冻结就地编辑)。
     //
@@ -296,24 +317,21 @@ fun SortAndPreviewPage(
     // 排序规则编辑面板的开关(2026-12-07 用户裁决:改为底部上滑面板)。
     // 状态 hoist 在本页而不是面板内部 —— `SortRuleDirectionTest` 直接把 SortRuleEditor
     // 当 root 组合,面板不该由编辑器自持开关。`rememberSaveable` 扛住进程重建。
-    var ruleSheetOpen by rememberSaveable { mutableStateOf(false) }
-    // ---- 列数:三级来源 + 本页临时覆盖(用户 2026-09-26 裁决 + 第二轮补充)----
-    //
-    //   优先级:本页临时覆盖 > 设置页的默认值(按屏幕方向二选一) > 自适应算式
-    //
-    // 为什么必须在这里算出**具体数字**、而不是把 `Int?` 交给网格让 `GridCells.Adaptive`
-    // 自己算:下拉列表要**高亮当前生效的那一档**(用户裁决:「点击图标展开下拉列表就
-    // 高亮那个选项」),而"当前生效的是几列"只有先算出来才可能被高亮。
-    // 算式本身仍是唯一事实来源([adaptiveColumnCount]),设置页预览/本页默认/测试三处共用。
-    //
-    // 本页覆盖用 `remember`(非 `rememberSaveable`),与紧邻的 `mode` 同层同性质:
-    // 旋转重建 Activity ⇒ 覆盖清零、回到新方向自己的默认值,正是用户裁决
-    // 「工具栏 = 本页临时覆盖,离开页面即失效」的延伸;若扛过旋转,横屏会沿用
-    // 竖屏选的 4 列(横屏下很难看)。
-    var columnOverride by remember { mutableStateOf<Int?>(null) }
+    var localRuleSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val ruleSheetOpen = externalRuleSheetOpen ?: localRuleSheetOpen
+    val setRuleSheetOpen: (Boolean) -> Unit = { next ->
+        localRuleSheetOpen = next
+        onRuleSheetOpenChange?.invoke(next)
+    }
+    var localColumnOverride by remember { mutableStateOf<Int?>(null) }
+    val columnOverride = externalColumnOverride ?: localColumnOverride
+    val setColumnOverride: (Int?) -> Unit = { next ->
+        localColumnOverride = next
+        onColumnOverrideChange?.invoke(next)
+    }
     val isPortrait = isPortraitOrientation()
     val adaptiveColumns = adaptiveColumnCount(
-        orientationWidth(LocalConfiguration.current, isPortrait),
+        availableGridWidthDp ?: orientationWidth(LocalConfiguration.current, isPortrait),
     )
     val settingColumns = if (isPortrait) portraitDefaultColumns else landscapeDefaultColumns
     val columns = columnOverride ?: settingColumns ?: adaptiveColumns
@@ -359,9 +377,6 @@ fun SortAndPreviewPage(
 
     // 先进局部变量:多处要进 semantics{} 或作为 String 参数
     val nextCd = stringResource(R.string.a_next_cd)
-    val resetManualCd = stringResource(R.string.a_reset_manual_cd)
-    val customRuleLabel = stringResource(R.string.a_custom_rule)
-    val customRuleCd = stringResource(R.string.a_custom_rule_cd)
 
     Column(
         modifier = modifier
@@ -424,97 +439,24 @@ fun SortAndPreviewPage(
         // （见 BoundedBelowChipsRegion）—— 芯片长到碰底栏时这里被压到 0 高并裁掉，
         // 底栏（非加权、最后一项）永远留在屏内。
         BoundedBelowChipsRegion {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = pluralStringResource(R.plurals.a_image_count, order.order.size, order.order.size),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                // 人工调整提示(2026-12-05 真机缺陷修复:此前同时画"已手动调整 N 处"计数胶囊
-                // 与"重置人工调整 (N 处)"按钮,两处都带 N、语义重复;现只保留可点的重置按钮,
-                // 无人工调整时单行右侧保留透明轻提示,有人工调整时由第二行右对齐的 tonal 按钮承担)。
-                // 重置按钮始终与「共 XX 张」同一行、同一尺寸,仅按有无手动调整切换可点与底色
-                // (2026-12-05 真机反馈:激活态按钮过大且换到第二行,把「共 XX 张」顶到顶部 ⇒ 统一单行同尺寸)。
-                if (!readOnly) {
-                    ManualResetButton(
-                        manualCount = order.manualCount,
-                        enabled = order.hasManual,
-                        resetManualCd = resetManualCd,
-                        onReset = {
-                            updateState(updatePageOrder(state, resolvedActiveId, resetToAuto(order)))
-                        },
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 左侧:视图切换 + 列数按钮**同一行**(用户 2026-09-26 第二轮指令)。
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ModeToggle(mode = mode, onChange = { mode = it; onModeChange(it) })
-                // 仅网格模式显示:列表模式没有"列数"这个概念。
-                if (mode == ViewMode.Grid) {
-                    ColumnCountButton(
-                        columns = columns,
-                        onSelect = { columnOverride = it },
-                    )
-                }
-            }
-
-            if (!readOnly) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // "本组独立"开关(验收第 7 项后半:此前该能力在界面上不存在)
-                    Text(
-                        text = customRuleLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Switch(
-                        checked = isCustom,
-                        onCheckedChange = { updateState(toggleCustomRule(state, resolvedActiveId)) },
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .testTag(TAG_CUSTOM_RULE_TOGGLE)
-                            .semantics { contentDescription = customRuleCd },
-                    )
-                }
-            }
-        }
-
-        // ---- 排序规则:摘要栏常驻;点它从底部升起编辑面板(2026-12-07 用户裁决)----
-        if (!readOnly) {
-            RuleSummaryBar(
-                summary = ruleSummaryLine(state.effectiveRule(resolvedActiveId)),
-                onClick = { ruleSheetOpen = true },
+        if (showInlineControls) {
+            SortAndPreviewControlsSection(
+                imageCount = order.order.size,
+                manualCount = order.manualCount,
+                hasManual = order.hasManual,
+                readOnly = readOnly,
+                mode = mode,
+                onModeChange = setMode,
+                columns = columns,
+                onColumnSelect = setColumnOverride,
+                isCustomRule = isCustom,
+                onToggleCustomRule = { updateState(toggleCustomRule(state, resolvedActiveId)) },
+                onResetManual = {
+                    updateState(updatePageOrder(state, resolvedActiveId, resetToAuto(order)))
+                },
+                sortRule = state.effectiveRule(resolvedActiveId),
+                onOpenRuleSheet = { setRuleSheetOpen(true) },
+                compactStack = false,
             )
         }
 
@@ -591,13 +533,177 @@ fun SortAndPreviewPage(
 
     // 排序规则编辑面板(底部上滑;改动即时生效,下拉/点外部收回)。
     if (!readOnly && ruleSheetOpen) {
-        BottomUpSheet(onDismissRequest = { ruleSheetOpen = false }) {
+        BottomUpSheet(onDismissRequest = { setRuleSheetOpen(false) }) {
             SortRuleEditor(
                 rule = state.effectiveRule(resolvedActiveId),
                 onRuleChange = { newRule ->
                     updateState(applyRuleToCollection(state, resolvedActiveId, newRule))
                     scrollSignal++
                 },
+            )
+        }
+    }
+}
+
+/**
+ * 排序页可复用控制区（单栏内联与双栏左栏共用，不复制状态机）。
+ */
+@Composable
+internal fun SortAndPreviewControlsSection(
+    imageCount: Int,
+    manualCount: Int,
+    hasManual: Boolean,
+    readOnly: Boolean,
+    mode: ViewMode,
+    onModeChange: (ViewMode) -> Unit,
+    columns: Int,
+    onColumnSelect: (Int) -> Unit,
+    isCustomRule: Boolean,
+    onToggleCustomRule: () -> Unit,
+    onResetManual: () -> Unit,
+    sortRule: SortRule,
+    onOpenRuleSheet: () -> Unit,
+    compactStack: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val resetManualCd = stringResource(R.string.a_reset_manual_cd)
+    val customRuleLabel = stringResource(R.string.a_custom_rule)
+    val customRuleCd = stringResource(R.string.a_custom_rule_cd)
+    val hPad = if (compactStack) 0.dp else 12.dp
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = if (compactStack) Arrangement.spacedBy(4.dp) else Arrangement.Top,
+    ) {
+        if (compactStack) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.a_image_count, imageCount, imageCount),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (!readOnly) {
+                ManualResetButton(
+                    manualCount = manualCount,
+                    enabled = hasManual,
+                    resetManualCd = resetManualCd,
+                    onReset = onResetManual,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = pluralStringResource(R.plurals.a_image_count, imageCount, imageCount),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!readOnly) {
+                        ManualResetButton(
+                            manualCount = manualCount,
+                            enabled = hasManual,
+                            resetManualCd = resetManualCd,
+                            onReset = onResetManual,
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = hPad, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ModeToggle(mode = mode, onChange = onModeChange)
+                if (mode == ViewMode.Grid) {
+                    ColumnCountButton(
+                        columns = columns,
+                        onSelect = onColumnSelect,
+                    )
+                }
+            }
+            if (!readOnly && !compactStack) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = customRuleLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Switch(
+                        checked = isCustomRule,
+                        onCheckedChange = { onToggleCustomRule() },
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .testTag(TAG_CUSTOM_RULE_TOGGLE)
+                            .semantics { contentDescription = customRuleCd },
+                    )
+                }
+            }
+        }
+        if (!readOnly && compactStack) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = customRuleLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = isCustomRule,
+                    onCheckedChange = { onToggleCustomRule() },
+                    modifier = Modifier
+                        .testTag(TAG_CUSTOM_RULE_TOGGLE)
+                        .semantics { contentDescription = customRuleCd },
+                )
+            }
+        }
+        if (!readOnly) {
+            RuleSummaryBar(
+                summary = ruleSummaryLine(sortRule),
+                onClick = onOpenRuleSheet,
+                horizontalPadding = hPad,
             )
         }
     }
@@ -668,12 +774,13 @@ private fun RuleSummaryBar(
     summary: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val openCd = stringResource(R.string.a_rule_summary_expand_cd)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
             .testTag(TAG_RULE_SUMMARY_BAR),
         shape = MaterialTheme.shapes.large,
         color = pixFoldCardContainerColor(),

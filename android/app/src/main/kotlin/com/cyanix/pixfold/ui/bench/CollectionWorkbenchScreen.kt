@@ -97,7 +97,18 @@ import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.RenameActions
 import com.cyanix.pixfold.domain.plan.SourcePolicy
 import com.cyanix.pixfold.domain.plan.UndoActions
+import com.cyanix.pixfold.domain.plan.UndoScope
+import com.cyanix.pixfold.domain.plan.buildConfirmSequence
+import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
+import com.cyanix.pixfold.domain.plan.effectiveDangerActions
+import com.cyanix.pixfold.domain.plan.generalSummaryLines
+import com.cyanix.pixfold.domain.plan.organizeDangerActions
+import com.cyanix.pixfold.domain.plan.performUndo
+import com.cyanix.pixfold.domain.plan.performUndoReal
+import com.cyanix.pixfold.domain.plan.renameSummaryLines
+import com.cyanix.pixfold.domain.plan.startConfirmFlow
+import com.cyanix.pixfold.domain.plan.undoRecordOf
 import com.cyanix.pixfold.domain.sort.pageOrderOf
 import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.task.CancellationToken
@@ -105,10 +116,14 @@ import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.ui.components.BottomUpSheet
 import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
+import com.cyanix.pixfold.ui.components.PixFoldPaneNavItem
+import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
+import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 import com.cyanix.pixfold.ui.library.PackExecutorPort
 import com.cyanix.pixfold.ui.library.PackUiPreflight
 import com.cyanix.pixfold.ui.organize.SortRuleEditor
 import com.cyanix.pixfold.ui.organize.ViewMode
+import com.cyanix.pixfold.ui.plan.UndoScopeDialog
 import com.cyanix.pixfold.ui.preview.ImagePreview
 import com.cyanix.pixfold.ui.preview.PreviewRename
 import com.cyanix.pixfold.ui.workspace.ThumbnailSource
@@ -146,6 +161,12 @@ const val TAG_WORKBENCH_CBZ_GO_INFO = "workbench-cbz-go-info"
 internal val WorkbenchTabSaver: Saver<WorkbenchTab, Int> = Saver(
     save = { it.ordinal },
     restore = { WorkbenchTab.entries.getOrElse(it) { WorkbenchTab.Pages } },
+)
+
+/** [BookEditPickAction] 的配置变更保存器（按 ordinal 存取，不依赖 Java 序列化，R8 安全）。 */
+internal val BookEditPickActionSaver: Saver<BookEditPickAction?, Int> = Saver(
+    save = { it?.ordinal ?: -1 },
+    restore = { BookEditPickAction.entries.getOrNull(it) },
 )
 
 /**
@@ -219,6 +240,15 @@ fun CollectionWorkbenchScreen(
     // 整理到文件夹的本地执行态
     var folderPlanMode by rememberSaveable(colId) { mutableStateOf(false) }
     var folderSummaryExpanded by rememberSaveable(colId) { mutableStateOf(false) }
+    var folderConflictOnly by remember(colId) { mutableStateOf(false) }
+    var folderSchemeSheetOpen by remember(colId) { mutableStateOf(false) }
+    var folderRenameUndone by remember(colId, initialRenameReport) { mutableStateOf(false) }
+    var folderUndoScopeDialogOpen by remember(colId) { mutableStateOf(false) }
+    var packUndoScopeDialogOpen by remember(colId) { mutableStateOf(false) }
+    var sortModeState by remember(colId, initialSortMode) { mutableStateOf(initialSortMode) }
+    var sortColumnOverride by remember(colId) { mutableStateOf<Int?>(null) }
+    var sortRuleSheetOpen by remember(colId) { mutableStateOf(false) }
+    var bookEditChangedOnly by remember(colId) { mutableStateOf(false) }
     var renameCleanEmptyDirs by remember(colId) { mutableStateOf(false) }
     var renameConfirmFlow by remember(colId) { mutableStateOf(ConfirmFlowState()) }
     var renameReport by remember(colId) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
@@ -226,7 +256,7 @@ fun CollectionWorkbenchScreen(
     var openFileManagerFailed by remember(colId, renameReport) { mutableStateOf(false) }
     var renameExecuting by remember(colId) { mutableStateOf(false) }
     var renameUndoing by remember(colId) { mutableStateOf(false) }
-    var renameProgress by remember(colId) { mutableStateOf<TaskProgress?>(null) }
+    val renameProgressState = remember(colId) { mutableStateOf<TaskProgress?>(null) }
     var renameCancelToken by remember(colId) { mutableStateOf<CancellationToken?>(null) }
 
     // 打包成 CBZ 的本地执行态
@@ -238,7 +268,7 @@ fun CollectionWorkbenchScreen(
     var packUndoMessage by remember(colId) { mutableStateOf<Msg?>(null) }
     var packExecuting by remember(colId) { mutableStateOf(false) }
     var packCancelling by remember(colId) { mutableStateOf(false) }
-    var packProgress by remember(colId) { mutableStateOf<TaskProgress?>(null) }
+    val packProgressState = remember(colId) { mutableStateOf<TaskProgress?>(null) }
     var packError by remember(colId) { mutableStateOf<String?>(null) }
     var packCancelToken by remember(colId) { mutableStateOf<CancellationToken?>(null) }
     var packPreflight by remember(colId) { mutableStateOf<PackUiPreflight?>(null) }
@@ -269,7 +299,9 @@ fun CollectionWorkbenchScreen(
     var bookEditSelectedIds by remember(colId) { mutableStateOf<Set<String>>(emptySet()) }
     var pendingAddItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
     var pendingReplaceItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
-    var pendingPickAction by rememberSaveable(colId) { mutableStateOf<BookEditPickAction?>(null) }
+    var pendingPickAction by rememberSaveable(colId, stateSaver = BookEditPickActionSaver) {
+        mutableStateOf<BookEditPickAction?>(null)
+    }
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -470,6 +502,498 @@ fun CollectionWorkbenchScreen(
                             sharedTransitionScope = sharedScope,
                         )
                     } else {
+                        val handleSortModeChange: (ViewMode) -> Unit = { next ->
+                            sortModeState = next
+                            onSortModeChange(next)
+                        }
+                        val runRenameUndo: (UndoScope) -> Unit = { undoScope ->
+                            val currentReport = renameReport
+                            if (currentReport != null) {
+                                val record = undoRecordOf(currentReport, undoScope)
+                                val platformUndo = undoActions
+                                if (platformUndo != null) {
+                                    val undoToken = CancellationToken()
+                                    renameUndoing = true
+                                    scope.launch {
+                                        try {
+                                            val applied = com.cyanix.pixfold.ui.task.withCancellationToken(undoToken) {
+                                                withContext(Dispatchers.IO) {
+                                                    performUndoReal(record, platformUndo, token = undoToken)
+                                                }
+                                            }
+                                            if (applied.applied) folderRenameUndone = true
+                                            renameUndoMessage = applied.message
+                                            onWorkspaceMutated()
+                                        } finally {
+                                            renameUndoing = false
+                                        }
+                                    }
+                                } else {
+                                    val applied = performUndo(record)
+                                    if (applied.applied) folderRenameUndone = true
+                                    renameUndoMessage = applied.message
+                                }
+                            }
+                        }
+                        val startFolderRenameConfirm: () -> Unit = {
+                            val scopedOrders = mapOf(
+                                collection.id to (organizeState.orders[collection.id] ?: pageOrderState),
+                            )
+                            val plan = buildLibraryRenamePlan(listOf(collection), scopedOrders, namingState)
+                            val dangers = organizeDangerActions(renameCleanEmptyDirs)
+                            renameConfirmFlow = startConfirmFlow(
+                                buildConfirmSequence(dangers, renameSummaryLines(plan, dangers)),
+                            )
+                        }
+                        val startCbzPackConfirm: () -> Unit = {
+                            val targetVol = effectiveVolume
+                            if (targetVol != null) {
+                                val plans = buildPackagePlans(listOf(targetVol), packConflictPolicy, packSourcePolicy)
+                                val dangers = effectiveDangerActions(plans, packCleanEmptyDirs)
+                                packConfirmFlow = startConfirmFlow(
+                                    buildConfirmSequence(dangers, generalSummaryLines(plans, dangers)),
+                                )
+                            }
+                        }
+                        val onRequestAddPages = {
+                            pickImagesForEdit(BookEditPickAction.Add) { picked ->
+                                if (picked.isNotEmpty()) pendingAddItems = picked
+                            }
+                        }
+                        val onRequestReplacePages = {
+                            if (bookEditSelectedIds.isNotEmpty()) {
+                                pickImagesForEdit(BookEditPickAction.Replace) { picked ->
+                                    if (picked.isNotEmpty()) pendingReplaceItems = picked
+                                }
+                            }
+                        }
+                        val onGoToDeliveryPack = {
+                            bookEditMode = false
+                            onEndpointChange(DeliveryEndpoint.PackToCbz)
+                            activeTab = WorkbenchTab.Delivery
+                        }
+
+                        val compactHeader: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp, max = 76.dp)
+                                    .padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = onBack,
+                                    modifier = Modifier
+                                        .testTag(TAG_WORKBENCH_BACK)
+                                        .semantics { contentDescription = backCd },
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_arrow_back),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                BookplateCover(
+                                    title = collection.name,
+                                    coverWidth = 32.dp,
+                                    coverItem = probedSource?.coverItem ?: collection.images.firstOrNull(),
+                                    volumeMark = if (endpoint == DeliveryEndpoint.PackToCbz) volumeMark else null,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = collection.name,
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                    Text(
+                                        text = summaryLine,
+                                        style = MaterialTheme.typography.bodySmall.withTnum(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { menuExpanded = true },
+                                        modifier = Modifier
+                                            .testTag(TAG_WORKBENCH_MORE)
+                                            .semantics { contentDescription = moreCd },
+                                    ) {
+                                        OverflowMoreIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.workbench_menu_switch_to_folder)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onEndpointChange(DeliveryEndpoint.OrganizeToFolder)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.workbench_menu_switch_to_cbz)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onEndpointChange(DeliveryEndpoint.PackToCbz)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.common_reset_all_cd)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                renameConfirmFlow = ConfirmFlowState()
+                                                renameReport = null
+                                                renameUndoMessage = null
+                                                folderRenameUndone = false
+                                                packConfirmFlow = ConfirmFlowState()
+                                                packReport = null
+                                                packUndoMessage = null
+                                                packError = null
+                                                bookEditMode = false
+                                                bookEditDraft = initialBookEditDraft(baseBookPages)
+                                                bookEditSelectedIds = emptySet()
+                                                onResetCollection()
+                                                resetEpoch++
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.workbench_menu_back_to_shelf)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onBack()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        PixFoldResponsiveContainer(contentInsets = contentInsets) { metrics ->
+                            if (metrics.isTwoPane) {
+                                val pagesTabLabel = stringResource(R.string.workbench_tab_pages)
+                                val infoTabLabel = stringResource(R.string.workbench_tab_info)
+                                val deliveryTabLabel = stringResource(R.string.workbench_tab_delivery)
+                                val showTwoPaneFooter = (activeTab == WorkbenchTab.Pages &&
+                                    bookEditMode && (!collection.isArchive || probedSource != null)) ||
+                                    (activeTab == WorkbenchTab.Delivery &&
+                                        !(endpoint == DeliveryEndpoint.OrganizeToFolder && collection.isArchive))
+                                PixFoldTwoPaneScaffold(
+                                    contentInsets = contentInsets,
+                                    header = { compactHeader() },
+                                    leftBody = {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = if (metrics.isCompactHeight) 4.dp else 6.dp,
+                                                ),
+                                            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactHeight) 6.dp else 12.dp),
+                                        ) {
+                                            if (shareSource != null) {
+                                                ShareSourceBanner(
+                                                    source = shareSource,
+                                                    saveDestinationName = saveDestinationName,
+                                                    onPickSaveDestination = onPickSaveDestination,
+                                                )
+                                            }
+                                            if (metrics.isCompactHeight) {
+                                                BookplateSegmentedSwitch(
+                                                    options = listOf(pagesTabLabel, infoTabLabel, deliveryTabLabel),
+                                                    selectedIndex = activeTab.ordinal,
+                                                    onSelect = { index -> activeTab = WorkbenchTab.entries[index] },
+                                                    optionTags = listOf(
+                                                        TAG_WORKBENCH_TAB_PAGES,
+                                                        TAG_WORKBENCH_TAB_INFO,
+                                                        TAG_WORKBENCH_TAB_DELIVERY,
+                                                    ),
+                                                )
+                                            } else {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    PixFoldPaneNavItem(
+                                                        label = pagesTabLabel,
+                                                        selected = activeTab == WorkbenchTab.Pages,
+                                                        onClick = { activeTab = WorkbenchTab.Pages },
+                                                        iconRes = R.drawable.ic_grid_view,
+                                                        testTag = TAG_WORKBENCH_TAB_PAGES,
+                                                    )
+                                                    PixFoldPaneNavItem(
+                                                        label = infoTabLabel,
+                                                        selected = activeTab == WorkbenchTab.Info,
+                                                        onClick = { activeTab = WorkbenchTab.Info },
+                                                        iconRes = R.drawable.ic_edit_note,
+                                                        testTag = TAG_WORKBENCH_TAB_INFO,
+                                                    )
+                                                    PixFoldPaneNavItem(
+                                                        label = deliveryTabLabel,
+                                                        selected = activeTab == WorkbenchTab.Delivery,
+                                                        onClick = { activeTab = WorkbenchTab.Delivery },
+                                                        iconRes = R.drawable.ic_layers,
+                                                        testTag = TAG_WORKBENCH_TAB_DELIVERY,
+                                                    )
+                                                }
+                                            }
+                                            HairlineDivider()
+                                            when (activeTab) {
+                                                WorkbenchTab.Pages -> WorkbenchPagesTwoPaneControls(
+                                                    collection = collection,
+                                                    probedSource = probedSource,
+                                                    archiveReadOnlyCollection = archiveReadOnlyCollection,
+                                                    archiveOrganizeState = archiveOrganizeState,
+                                                    organizeState = organizeState,
+                                                    onOrganizeStateChange = onOrganizeStateChange,
+                                                    pageOrderState = pageOrderState,
+                                                    bookEditMode = bookEditMode,
+                                                    onBookEditModeChange = { bookEditMode = it },
+                                                    bookEditDraft = bookEditDraft,
+                                                    onBookEditDraftChange = { bookEditDraft = it },
+                                                    bookEditSelectedIds = bookEditSelectedIds,
+                                                    onBookEditSelectedIdsChange = { bookEditSelectedIds = it },
+                                                    bookEditChangedOnly = bookEditChangedOnly,
+                                                    onBookEditChangedOnlyChange = { bookEditChangedOnly = it },
+                                                    baseBookPages = baseBookPages,
+                                                    rightPaneWidth = metrics.rightPaneWidth,
+                                                    sortMode = sortModeState,
+                                                    onSortModeChange = handleSortModeChange,
+                                                    sortColumnOverride = sortColumnOverride,
+                                                    onSortColumnOverrideChange = { sortColumnOverride = it },
+                                                    onOpenSortRuleSheet = { sortRuleSheetOpen = true },
+                                                    portraitDefaultColumns = portraitDefaultColumns,
+                                                    landscapeDefaultColumns = landscapeDefaultColumns,
+                                                    onRequestAddPages = onRequestAddPages,
+                                                    onRequestReplacePages = onRequestReplacePages,
+                                                    onOpenInfoTab = { activeTab = WorkbenchTab.Info },
+                                                )
+
+                                                WorkbenchTab.Info -> WorkbenchInfoTwoPaneLeftControls(
+                                                    endpoint = endpoint,
+                                                    scopedLibraryState = scopedLibraryState,
+                                                    onEmitVolumeEdit = emitVolumeEdit,
+                                                )
+
+                                                WorkbenchTab.Delivery -> WorkbenchDeliveryTwoPaneLeftControls(
+                                                    collection = collection,
+                                                    rootPath = rootPath,
+                                                    endpoint = endpoint,
+                                                    onEndpointChange = onEndpointChange,
+                                                    organizeState = organizeState,
+                                                    onOrganizeStateChange = onOrganizeStateChange,
+                                                    namingState = namingState,
+                                                    onNamingStateChange = onNamingStateChange,
+                                                    pageOrderState = pageOrderState,
+                                                    effectiveVolume = effectiveVolume,
+                                                    folderSummary = folderSummary,
+                                                    cbzSummary = cbzSummary,
+                                                    bookEditDraft = bookEditDraft,
+                                                    onIncrementResetEpoch = { resetEpoch++ },
+                                                    folderPlanMode = folderPlanMode,
+                                                    folderSummaryExpanded = folderSummaryExpanded,
+                                                    onFolderSummaryExpandedChange = { folderSummaryExpanded = it },
+                                                    folderConflictOnly = folderConflictOnly,
+                                                    onFolderConflictOnlyChange = { folderConflictOnly = it },
+                                                    onOpenFolderSortSheet = { folderSortSheetOpen = true },
+                                                    onOpenFolderTemplateSheet = { folderTemplateSheetOpen = true },
+                                                    onOpenFolderSchemeSheet = { folderSchemeSheetOpen = true },
+                                                    renameReport = renameReport,
+                                                    renameUndoMessage = renameUndoMessage,
+                                                    renameUndone = folderRenameUndone,
+                                                    openFileManagerFailed = openFileManagerFailed,
+                                                    onOpenFileManagerFailedChange = { openFileManagerFailed = it },
+                                                    packReport = packReport,
+                                                    packUndoMessage = packUndoMessage,
+                                                    packError = packError,
+                                                    packPreflight = packPreflight,
+                                                    packExecutor = packExecutor,
+                                                    shareSource = shareSource,
+                                                    onPickSaveDestination = onPickSaveDestination,
+                                                    onOpenInFileManager = onOpenInFileManager,
+                                                    onBackToPages = { activeTab = WorkbenchTab.Pages },
+                                                    onGoToInfo = { activeTab = WorkbenchTab.Info },
+                                                )
+                                            }
+                                        }
+                                    },
+                                    leftFooter = if (showTwoPaneFooter) {
+                                        {
+                                            if (activeTab == WorkbenchTab.Pages && bookEditMode) {
+                                                BookEditFooterBar(
+                                                    draft = bookEditDraft,
+                                                    onGoToDelivery = onGoToDeliveryPack,
+                                                    compactHeight = metrics.isCompactHeight,
+                                                )
+                                            } else {
+                                                WorkbenchDeliveryTwoPaneFooter(
+                                                    collection = collection,
+                                                    endpoint = endpoint,
+                                                    folderPlanMode = folderPlanMode,
+                                                    onEnterFolderPlan = { folderPlanMode = true },
+                                                    onBackFromFolderPlan = { folderPlanMode = false },
+                                                    renameExecuting = renameExecuting,
+                                                    renameProgressProvider = { renameProgressState.value },
+                                                    onCancelRenameExecution = { renameCancelToken?.cancel() },
+                                                    onStartRenameConfirm = startFolderRenameConfirm,
+                                                    renameReport = renameReport,
+                                                    renameUndoing = renameUndoing,
+                                                    renameUndone = folderRenameUndone,
+                                                    onRequestRenameUndo = {
+                                                        val currentReport = renameReport ?: return@WorkbenchDeliveryTwoPaneFooter
+                                                        if (currentReport.needsUndoWarning) {
+                                                            folderUndoScopeDialogOpen = true
+                                                        } else {
+                                                            runRenameUndo(UndoScope.ThisRun)
+                                                        }
+                                                    },
+                                                    onDoneRenameReport = {
+                                                        renameReport = null
+                                                        renameUndoMessage = null
+                                                        folderRenameUndone = false
+                                                        openFileManagerFailed = false
+                                                        folderPlanMode = false
+                                                    },
+                                                    packReport = packReport,
+                                                    onRequestPackUndo = {
+                                                        val currentReport = packReport ?: return@WorkbenchDeliveryTwoPaneFooter
+                                                        if (currentReport.needsUndoWarning) {
+                                                            packUndoScopeDialogOpen = true
+                                                        } else {
+                                                            packUndoMessage = performUndo(undoRecordOf(currentReport, UndoScope.ThisRun)).message
+                                                        }
+                                                    },
+                                                    onDonePackReport = {
+                                                        packReport = null
+                                                        packUndoMessage = null
+                                                    },
+                                                    packExecuting = packExecuting,
+                                                    onStartPackConfirm = startCbzPackConfirm,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    rightContent = { rightPaneWidth, _ ->
+                                        when (activeTab) {
+                                            WorkbenchTab.Pages -> WorkbenchPagesTwoPaneRightContent(
+                                                collection = collection,
+                                                probedSource = probedSource,
+                                                isProbingArchive = isProbingArchive,
+                                                archiveReadOnlyCollection = archiveReadOnlyCollection,
+                                                archiveOrganizeState = archiveOrganizeState,
+                                                organizeState = organizeState,
+                                                onOrganizeStateChange = onOrganizeStateChange,
+                                                pageOrderState = pageOrderState,
+                                                bookEditMode = bookEditMode,
+                                                onBookEditModeChange = { bookEditMode = it },
+                                                bookEditDraft = bookEditDraft,
+                                                onBookEditDraftChange = { bookEditDraft = it },
+                                                bookEditSelectedIds = bookEditSelectedIds,
+                                                onBookEditSelectedIdsChange = { bookEditSelectedIds = it },
+                                                bookEditChangedOnly = bookEditChangedOnly,
+                                                onBookEditChangedOnlyChange = { bookEditChangedOnly = it },
+                                                baseBookPages = baseBookPages,
+                                                resetEpoch = resetEpoch,
+                                                rightPaneWidth = rightPaneWidth,
+                                                sortMode = sortModeState,
+                                                onSortModeChange = handleSortModeChange,
+                                                sortColumnOverride = sortColumnOverride,
+                                                onSortColumnOverrideChange = { sortColumnOverride = it },
+                                                sortRuleSheetOpen = sortRuleSheetOpen,
+                                                onSortRuleSheetOpenChange = { sortRuleSheetOpen = it },
+                                                portraitDefaultColumns = portraitDefaultColumns,
+                                                landscapeDefaultColumns = landscapeDefaultColumns,
+                                                sharedScope = sharedScope,
+                                                onRequestAddPages = onRequestAddPages,
+                                                onRequestReplacePages = onRequestReplacePages,
+                                                onOpenPreview = { index -> previewIndex = index },
+                                                onOpenInfoTab = { activeTab = WorkbenchTab.Info },
+                                                onOpenDeliveryTab = { activeTab = WorkbenchTab.Delivery },
+                                                onGoToDeliveryPack = onGoToDeliveryPack,
+                                            )
+
+                                            WorkbenchTab.Info -> WorkbenchInfoTwoPaneRightContent(
+                                                endpoint = endpoint,
+                                                scopedLibraryState = scopedLibraryState,
+                                                onEmitVolumeEdit = emitVolumeEdit,
+                                                onSwitchToCbz = { onEndpointChange(DeliveryEndpoint.PackToCbz) },
+                                            )
+
+                                            WorkbenchTab.Delivery -> WorkbenchDeliveryTwoPaneRightContent(
+                                                collection = collection,
+                                                endpoint = endpoint,
+                                                onEndpointChange = onEndpointChange,
+                                                organizeState = organizeState,
+                                                namingState = namingState,
+                                                onNamingStateChange = onNamingStateChange,
+                                                pageOrderState = pageOrderState,
+                                                scopedLibraryState = scopedLibraryState,
+                                                effectiveVolume = effectiveVolume,
+                                                onEmitVolumeEdit = emitVolumeEdit,
+                                                resetEpoch = resetEpoch,
+                                                folderPlanMode = folderPlanMode,
+                                                onFolderPlanModeChange = { folderPlanMode = it },
+                                                folderConflictOnly = folderConflictOnly,
+                                                onFolderConflictOnlyChange = { folderConflictOnly = it },
+                                                folderSchemeSheetOpen = folderSchemeSheetOpen,
+                                                onFolderSchemeSheetOpenChange = { folderSchemeSheetOpen = it },
+                                                renameCleanEmptyDirs = renameCleanEmptyDirs,
+                                                onRenameCleanEmptyDirsChange = { renameCleanEmptyDirs = it },
+                                                renameConfirmFlow = renameConfirmFlow,
+                                                onRenameConfirmFlowChange = { renameConfirmFlow = it },
+                                                renameReport = renameReport,
+                                                onRenameReportChange = {
+                                                    renameReport = it
+                                                    folderRenameUndone = false
+                                                },
+                                                renameUndoMessage = renameUndoMessage,
+                                                renameUndoing = renameUndoing,
+                                                renameExecuting = renameExecuting,
+                                                onRenameExecutingChange = { renameExecuting = it },
+                                                renameProgressProvider = { renameProgressState.value },
+                                                onRenameProgressChange = { renameProgressState.value = it },
+                                                renameCancelToken = renameCancelToken,
+                                                onRenameCancelTokenChange = { renameCancelToken = it },
+                                                packConflictPolicy = packConflictPolicy,
+                                                onPackConflictPolicyChange = { packConflictPolicy = it },
+                                                packSourcePolicy = packSourcePolicy,
+                                                onPackSourcePolicyChange = { packSourcePolicy = it },
+                                                packCleanEmptyDirs = packCleanEmptyDirs,
+                                                onPackCleanEmptyDirsChange = { packCleanEmptyDirs = it },
+                                                packConfirmFlow = packConfirmFlow,
+                                                onPackConfirmFlowChange = { packConfirmFlow = it },
+                                                packReport = packReport,
+                                                onPackReportChange = { packReport = it },
+                                                packUndoMessage = packUndoMessage,
+                                                onPackUndoMessageChange = { packUndoMessage = it },
+                                                packExecuting = packExecuting,
+                                                onPackExecutingChange = { packExecuting = it },
+                                                packCancelling = packCancelling,
+                                                onPackCancellingChange = { packCancelling = it },
+                                                packProgressProvider = { packProgressState.value },
+                                                onPackProgressChange = { packProgressState.value = it },
+                                                packError = packError,
+                                                onPackErrorChange = { packError = it },
+                                                packCancelToken = packCancelToken,
+                                                onPackCancelTokenChange = { packCancelToken = it },
+                                                packPreflight = packPreflight,
+                                                renameActions = renameActions,
+                                                packExecutor = packExecutor,
+                                                onWorkspaceMutated = onWorkspaceMutated,
+                                                onActivityRecorded = onActivityRecorded,
+                                                onRequestRenameUndoScope = runRenameUndo,
+                                                scope = scope,
+                                                resources = resources,
+                                            )
+                                        }
+                                    },
+                                )
+                            } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -697,8 +1221,8 @@ fun CollectionWorkbenchScreen(
                                 onRenameExecutingChange = { renameExecuting = it },
                                 renameUndoing = renameUndoing,
                                 onRenameUndoingChange = { renameUndoing = it },
-                                renameProgress = renameProgress,
-                                onRenameProgressChange = { renameProgress = it },
+                                renameProgressProvider = { renameProgressState.value },
+                                onRenameProgressChange = { renameProgressState.value = it },
                                 renameCancelToken = renameCancelToken,
                                 onRenameCancelTokenChange = { renameCancelToken = it },
                                 packConflictPolicy = packConflictPolicy,
@@ -717,8 +1241,8 @@ fun CollectionWorkbenchScreen(
                                 onPackExecutingChange = { packExecuting = it },
                                 packCancelling = packCancelling,
                                 onPackCancellingChange = { packCancelling = it },
-                                packProgress = packProgress,
-                                onPackProgressChange = { packProgress = it },
+                                packProgressProvider = { packProgressState.value },
+                                onPackProgressChange = { packProgressState.value = it },
                                 packError = packError,
                                 onPackErrorChange = { packError = it },
                                 packCancelToken = packCancelToken,
@@ -740,10 +1264,59 @@ fun CollectionWorkbenchScreen(
                         }
                     }
                     }
+                            }
+                        }
                 }
             }
         }
         }
+    }
+
+    val currentRenameReportForUndo = renameReport
+    if (folderUndoScopeDialogOpen && currentRenameReportForUndo != null) {
+        UndoScopeDialog(
+            overwrittenCount = currentRenameReportForUndo.overwrittenCount,
+            onChoose = { undoScope ->
+                folderUndoScopeDialogOpen = false
+                val record = undoRecordOf(currentRenameReportForUndo, undoScope)
+                val platformUndo = undoActions
+                if (platformUndo != null) {
+                    val undoToken = CancellationToken()
+                    renameUndoing = true
+                    scope.launch {
+                        try {
+                            val applied = com.cyanix.pixfold.ui.task.withCancellationToken(undoToken) {
+                                withContext(Dispatchers.IO) {
+                                    performUndoReal(record, platformUndo, token = undoToken)
+                                }
+                            }
+                            if (applied.applied) folderRenameUndone = true
+                            renameUndoMessage = applied.message
+                            onWorkspaceMutated()
+                        } finally {
+                            renameUndoing = false
+                        }
+                    }
+                } else {
+                    val applied = performUndo(record)
+                    if (applied.applied) folderRenameUndone = true
+                    renameUndoMessage = applied.message
+                }
+            },
+            onCancel = { folderUndoScopeDialogOpen = false },
+        )
+    }
+
+    val currentPackReportForUndo = packReport
+    if (packUndoScopeDialogOpen && currentPackReportForUndo != null) {
+        UndoScopeDialog(
+            overwrittenCount = currentPackReportForUndo.overwrittenCount,
+            onChoose = { undoScope ->
+                packUndoScopeDialogOpen = false
+                packUndoMessage = performUndo(undoRecordOf(currentPackReportForUndo, undoScope)).message
+            },
+            onCancel = { packUndoScopeDialogOpen = false },
+        )
     }
 
     if (folderSortSheetOpen && collection != null) {
@@ -853,7 +1426,7 @@ private fun baseBookPagesOf(
     else -> collection.images
 }
 
-private enum class BookEditPickAction { Add, Replace }
+internal enum class BookEditPickAction { Add, Replace }
 
 private fun resolvePickedImageItem(
     context: android.content.Context,
