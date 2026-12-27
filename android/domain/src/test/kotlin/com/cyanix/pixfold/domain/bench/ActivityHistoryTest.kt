@@ -115,6 +115,63 @@ class ActivityHistoryTest {
         assertTrue(record.canRetryFailed)
     }
 
+    @Test
+    fun `store sorting capping metadata fields and per-timestamp DST day grouping`() {
+        val raw = (1..105).map { i -> sampleRecord("s-$i", ActivityKind.Rename, i * 1_000L, succeeded = 1, failed = 0) }
+        val store = InMemoryActivityHistoryStore(raw)
+        assertEquals(MAX_ACTIVITY_RECORDS, store.loadRecords().size)
+        assertEquals("s-105", store.loadRecords().first().id)
+
+        val extra = (1..110).map { i -> sampleRecord("t-$i", ActivityKind.Package, i * 500L, succeeded = 2, failed = 1) }
+        store.saveRecords(extra)
+        assertEquals(MAX_ACTIVITY_RECORDS, store.loadRecords().size)
+        assertEquals("t-110", store.loadRecords().first().id)
+
+        assertTrue(appendActivityRecord(store.loadRecords(), raw.first(), maxEntries = 0).isEmpty())
+        assertEquals(1, appendActivityRecord(store.loadRecords(), raw.first(), maxEntries = 1).size)
+
+        val rec = createActivityRecord(
+            id = "dst-1",
+            kind = ActivityKind.Rename,
+            timestampEpochMs = 1_797_723_000_000L,
+            workspaceName = "MainWS",
+            report = ExecutionReport(
+                entries = listOf(
+                    ExecEntry("e1", "a", ExecOutcome.Succeeded, createdPath = "a2"),
+                    ExecEntry("e2", "b", ExecOutcome.Skipped),
+                    ExecEntry("e3", "c", ExecOutcome.Failed, reason = Msg(TextKey.OutcomeFailed)),
+                ),
+                kind = ExecKind.Rename,
+            ),
+            retriedFromId = "orig-1",
+            workspaceTreeUri = "content://ws/main",
+        )
+        assertEquals("MainWS", rec.workspaceName)
+        assertEquals("orig-1", rec.retriedFromId)
+        assertEquals("content://ws/main", rec.workspaceTreeUri)
+        assertEquals(1, rec.succeededCount)
+        assertEquals(1, rec.skippedCount)
+        assertEquals(1, rec.failedCount)
+
+        val undone = markActivityUndone(listOf(rec), "dst-1", undoneCount = 1, nowEpochMs = 99_999L).single()
+        assertEquals(99_999L, undone.undoneAtEpochMs)
+
+        // 空列表分日
+        assertTrue(groupActivityByDay(emptyList(), 0L).isEmpty())
+
+        // 跨夏令时：同一天内晚一条 UTC+2，早一条 UTC+1，用按时间戳偏移分日
+        val tBase = 1_797_723_000_000L // 2026-12-19 23:30 UTC
+        val rDstA = sampleRecord("dst-a", ActivityKind.Rename, tBase, 1, 0)
+        val rDstB = sampleRecord("dst-b", ActivityKind.Rename, tBase - 1_800_000L, 1, 0)
+        val groups = groupActivityByDay(listOf(rDstB, rDstA)) { ts ->
+            if (ts == tBase) 2 * 3_600_000L else 0L
+        }
+        assertEquals(2, groups.size)
+        assertTrue(groups[0].epochDay > groups[1].epochDay)
+        assertEquals(listOf("dst-a"), groups[0].records.map { it.id })
+        assertEquals(listOf("dst-b"), groups[1].records.map { it.id })
+    }
+
     private fun sampleRecord(
         id: String,
         kind: ActivityKind,

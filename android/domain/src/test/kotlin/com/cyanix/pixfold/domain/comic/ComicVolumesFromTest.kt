@@ -367,4 +367,87 @@ class ComicVolumesFromTest {
         // 但卷号仍未解析出 ⇒ 两本的 series 相同而 volume 都为空,
         // ComicInfo.xml 里会有两条没有卷号的记录,由 needsConfirmation 提示用户补。
     }
+
+    @Test
+    fun `有系列时作者只从系列目录提取，单本时才从卷目录提取`() {
+        // 有系列且系列目录带作者、卷目录不带作者 ⇒ 必须从系列目录提取
+        val fromSeries = convert(
+            listOf(
+                collection(
+                    id = "[系列作者] 某系列/第01卷",
+                    name = "第01卷",
+                    seriesKey = "[系列作者] 某系列",
+                    seriesName = "[系列作者] 某系列",
+                ),
+            ),
+        ).single()
+        assertEquals("系列作者", fromSeries.writerSug.value)
+        assertEquals("系列作者", fromSeries.dirWriterSug.value)
+
+        // 有系列但系列目录不带作者、卷目录带作者 ⇒ 仍以系列目录为准（无作者建议）
+        val seriesWithoutAuthor = convert(
+            listOf(
+                collection(
+                    id = "普通系列/[内层作者] 第01卷",
+                    name = "[内层作者] 第01卷",
+                    seriesKey = "普通系列",
+                    seriesName = "普通系列",
+                ),
+            ),
+        ).single()
+        assertNull(seriesWithoutAuthor.writerSug.value)
+        assertNull(seriesWithoutAuthor.dirWriterSug.value)
+
+        // 单本（无系列）带作者 ⇒ 从自身卷目录提取
+        val singleWithAuthor = convert(
+            listOf(collection(id = "[单本作者] 标题", name = "[单本作者] 标题")),
+        ).single()
+        assertEquals("单本作者", singleWithAuthor.writerSug.value)
+        assertEquals("单本作者", singleWithAuthor.dirWriterSug.value)
+    }
+
+    @Test
+    fun `parseVolumeNumber 拒绝 0 卷并覆盖全部卷号模式`() {
+        assertNull(parseVolumeNumber("第0卷"))
+        assertNull(parseVolumeNumber("v0"))
+        assertNull(parseVolumeNumber("vol.0"))
+        assertNull(parseVolumeNumber("0卷"))
+        assertEquals(1, parseVolumeNumber("1卷"))
+        assertEquals(42, parseVolumeNumber("某某 42巻"))
+        assertEquals(MAX_VOLUME_NUMBER, parseVolumeNumber("v$MAX_VOLUME_NUMBER"))
+    }
+
+    @Test
+    fun `PageBytes 默认 openFor 与 pageByteSourceOf 正确映射字节与流`() {
+        val raw = mapOf("content://a" to byteArrayOf(1, 2, 3))
+        val pageBytes = PageBytes { uri -> raw[uri] }
+
+        // 默认 openFor 委派 bytesOf 并返回可读流；缺失时返回 null
+        assertEquals(listOf<Byte>(1, 2, 3), pageBytes.openFor("content://a")?.use { it.readBytes().toList() })
+        assertNull(pageBytes.openFor("content://missing"))
+
+        // pageByteSourceOf 按 itemId -> uri 映射 bytesOf 与 openFor
+        val source = pageByteSourceOf(mapOf("p1" to "content://a", "p2" to "content://missing"), pageBytes)
+        assertEquals(listOf<Byte>(1, 2, 3), source.bytesOf("p1")?.toList())
+        assertNull(source.bytesOf("p2"))
+        assertNull(source.bytesOf("unmapped"))
+        assertEquals(listOf<Byte>(1, 2, 3), source.openFor("p1")?.use { it.readBytes().toList() })
+        assertNull(source.openFor("p2"))
+        assertNull(source.openFor("unmapped"))
+
+        // 当 PageBytes 覆写 openFor 时，pageByteSourceOf.openFor 必须直走流而不触发 bytesOf
+        var bytesOfCalled = 0
+        val streamingOnly = object : PageBytes {
+            override fun bytesOf(documentUri: String): ByteArray? {
+                bytesOfCalled++
+                return null
+            }
+
+            override fun openFor(documentUri: String) =
+                if (documentUri == "content://stream") byteArrayOf(9, 8).inputStream() else null
+        }
+        val adapted = pageByteSourceOf(mapOf("s1" to "content://stream"), streamingOnly)
+        assertEquals(listOf<Byte>(9, 8), adapted.openFor("s1")?.use { it.readBytes().toList() })
+        assertEquals(0, bytesOfCalled)
+    }
 }

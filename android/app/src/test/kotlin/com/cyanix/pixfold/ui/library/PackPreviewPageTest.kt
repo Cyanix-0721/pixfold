@@ -13,7 +13,7 @@ import com.cyanix.pixfold.domain.pack.PackPreflightResult
 import com.cyanix.pixfold.domain.pack.PackWarning
 import com.cyanix.pixfold.domain.pack.Zip64Reason
 import com.cyanix.pixfold.domain.storage.SpaceCheckResult
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag

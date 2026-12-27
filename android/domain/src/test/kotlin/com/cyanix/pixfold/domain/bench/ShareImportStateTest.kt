@@ -141,4 +141,34 @@ class ShareImportStateTest {
         val emptyPlan = buildShareImportPlan(emptyList())
         assertEquals(0, assertIs<ShareImportPlan.UnsupportedPayload>(emptyPlan).rejectedCount)
     }
+
+    @Test
+    fun buildShareImportPlan_covers_mime_ext_fallbacks_dotfile_and_exact_metadata() {
+        val plan = buildShareImportPlan(
+            items = listOf(
+                SharedIncomingItem("file:///cache/p1", ".hidden", "image/jpeg", 111L),
+                SharedIncomingItem("file:///cache/p2", "trailing.", "image/webp", 222L),
+                SharedIncomingItem("file:///cache/p3", "noext", "image/pjpeg", 333L),
+                SharedIncomingItem("file:///cache/p4", "x.gif", "application/octet-stream", 444L),
+                SharedIncomingItem("file:///cache/bad.txt", "bad.txt", "text/plain", 55L),
+            ),
+            sourceAppLabel = "ShareApp",
+            batchId = "edge",
+        )
+        val loose = assertIs<ShareImportPlan.LooseImagesWorkbench>(plan)
+        assertEquals(4, loose.collection.images.size)
+        assertEquals(listOf("jpg", "webp", "jpg", "gif"), loose.collection.images.map { it.ext })
+        assertEquals(listOf("file:///cache/p1", "file:///cache/p2", "file:///cache/p3", "file:///cache/p4"), loose.collection.images.map { it.uri })
+        assertEquals(listOf(111L, 222L, 333L, 444L), loose.collection.images.map { it.sizeBytes })
+        assertEquals(1, loose.source.ignoredCount)
+        assertTrue(loose.source.isTemporaryCopy)
+
+        val singleArc = buildShareImportPlan(
+            items = listOf(SharedIncomingItem("file:///cache/a.cbz", "a.cbz", "*/*", 777L)),
+            batchId = "s",
+        ) as ShareImportPlan.DirectArchiveWorkbench
+        assertEquals(777L, singleArc.collection.packedCbz?.sizeBytes)
+        assertEquals("file:///cache/a.cbz", singleArc.collection.packedCbz?.uri)
+        assertEquals("cbz", singleArc.collection.packedCbz?.ext)
+    }
 }

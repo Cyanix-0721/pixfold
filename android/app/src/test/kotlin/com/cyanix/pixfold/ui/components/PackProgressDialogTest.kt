@@ -3,7 +3,7 @@ package com.cyanix.pixfold.ui.components
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.ui.theme.PixFoldTheme

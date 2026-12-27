@@ -472,4 +472,30 @@ class CollectionWorkbenchStateTest {
         )
         assertEquals(2, summarizeCbzDelivery(zip, dirtyVol, probedSource = failedProbe).pageCount)
     }
+
+    @Test
+    fun `交付摘要各字段与单字段偏离边界精准反映输入`() {
+        val folder = ImageCollection("col-f", "Demo", "Demo", listOf(imageItem("p1", "001")))
+        val cbz = ImageCollection("col-c", "Book", "Book", emptyList(), packedCbz = cbzItem("col-c"))
+        val folderSummary = summarizeFolderDelivery(folder, pageOrderOf(folder.images), NamingState(NamingScheme(rootDirName = "Demo")), "MyWS")
+        assertEquals("MyWS", folderSummary.targetWorkspaceName)
+        assertFalse(folderSummary.isArchiveUnsupported)
+        val cbzFolderSummary = summarizeFolderDelivery(cbz, pageOrderOf(emptyList()), NamingState(NamingScheme(rootDirName = "Book")), "MyWS")
+        assertTrue(cbzFolderSummary.isArchiveUnsupported)
+
+        val vol = sampleVolume(pages = folder.images, outputExists = false)
+        val unchangedSummary = summarizeCbzDelivery(folder, vol)
+        assertEquals(0, unchangedSummary.changedMetaFieldCount)
+        assertEquals(0, unchangedSummary.pendingIssueCount)
+        assertFalse(unchangedSummary.hasOutputConflict)
+        assertFalse(unchangedSummary.isArchiveSource)
+
+        val deviatedSeries = setMetaValue(vol, MetaField.Series, MetaValue.Text("新系列"))
+        assertTrue(hasAnyDeviatedSuggestion(deviatedSeries))
+        assertEquals(1, changedComicInfoFieldCount(deviatedSeries))
+        val cbzSummary = summarizeCbzDelivery(cbz, deviatedSeries.copy(outputExists = true))
+        assertEquals(1, cbzSummary.changedMetaFieldCount)
+        assertTrue(cbzSummary.hasOutputConflict)
+        assertTrue(cbzSummary.isArchiveSource)
+    }
 }

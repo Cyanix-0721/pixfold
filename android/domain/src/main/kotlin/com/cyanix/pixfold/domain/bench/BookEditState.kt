@@ -115,18 +115,35 @@ fun overrideReplacePair(
     if (pair.targetPageId == targetPageId) pair.copy(newItem = newItem) else pair
 }
 
+/** 确保 `item.id` 在 [usedIds] 中唯一；若冲突则追加 `#2`、`#3`……后缀并保留全部原始 URI/文件名属性。 */
+private fun ensureUniqueItemId(usedIds: MutableSet<String>, item: SourceItem): SourceItem {
+    if (usedIds.add(item.id)) return item
+    var suffix = 2
+    while (true) {
+        val candidate = "${item.id}#$suffix"
+        if (usedIds.add(candidate)) {
+            return item.copy(id = candidate)
+        }
+        suffix += 1
+    }
+}
+
 /** 应用确认后的替换配对；未匹配项保持原样。 */
 fun applyReplacePairs(
     draft: BookEditDraft,
     pairs: List<ReplacePair>,
 ): BookEditDraft {
     val pairById = pairs.associateBy { it.targetPageId }
+    val usedIds = draft.workingPages.mapNotNullTo(mutableSetOf()) { entry ->
+        if (pairById[entry.item.id]?.newItem != null) null else entry.item.id
+    }
     val nextPages = draft.workingPages.map { entry ->
         val pair = pairById[entry.item.id]
         val replacement = pair?.newItem
         if (replacement != null) {
+            val uniqueReplacement = ensureUniqueItemId(usedIds, replacement)
             entry.copy(
-                item = replacement,
+                item = uniqueReplacement,
                 badge = PageBadgeKind.Replaced,
                 replacedOriginal = entry.replacedOriginal ?: entry.item,
             )
@@ -145,7 +162,10 @@ fun applyAddPages(
     anchorPageId: String? = null,
 ): BookEditDraft {
     if (newItems.isEmpty()) return draft
-    val addedEntries = newItems.map { BookPageEntry(item = it, badge = PageBadgeKind.Added) }
+    val usedIds = draft.workingPages.mapTo(mutableSetOf()) { it.item.id }
+    val addedEntries = newItems.map { raw ->
+        BookPageEntry(item = ensureUniqueItemId(usedIds, raw), badge = PageBadgeKind.Added)
+    }
     val nextPages = when (placement) {
         AddPagePlacement.AtEnd -> draft.workingPages + addedEntries
 

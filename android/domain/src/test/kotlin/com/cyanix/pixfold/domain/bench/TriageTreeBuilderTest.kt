@@ -441,4 +441,55 @@ class TriageTreeBuilderTest {
         ).filterIsInstance<TriageTreeNode.FolderHeader>().single { it.path == "作者A" }
         assertEquals(14, probedAuthorHeader.imageCount)
     }
+
+    @Test
+    fun `按前缀分组处理空目录 混合大小写前缀 无共同图片前缀以及空候选树`() {
+        assertTrue(buildTriageTree(emptyList(), emptySet()).isEmpty())
+        val collections = listOf(
+            folder("emptyDir", emptyList()),
+            folder("Mixed_01", listOf("01.jpg")),
+            folder("mixed_02", listOf("02.jpg")),
+            folder("boxA", listOf("foo_1.jpg", "bar_2.jpg")),
+            folder("boxB", listOf("baz.jpg")),
+            folder("singleImgPrefix", listOf("ab_01.jpg")),
+        )
+        val candidates = buildTriageCandidates(collections, TriageGroupingMode.ByFilenamePrefix)
+        assertEquals(CandidateKind.Pending, candidates.first { it.collectionIds == listOf("emptyDir") }.kind)
+        val mixedSeries = candidates.single { it.collectionIds == listOf("Mixed_01", "mixed_02") }
+        assertEquals(CandidateKind.Series, mixedSeries.kind)
+        assertEquals("Mixed", mixedSeries.displayName)
+        assertEquals(CandidateKind.LooseImages, candidates.single { it.collectionIds == listOf("boxA") }.kind)
+        assertEquals(CandidateKind.LooseImages, candidates.single { it.collectionIds == listOf("boxB") }.kind)
+        // 单张图片满足长度 >= 2 前缀兜底
+        val singleImg = candidates.single { it.collectionIds == listOf("singleImgPrefix") }
+        assertEquals(CandidateKind.LooseImages, singleImg.kind)
+        assertEquals("singleImgPrefix", singleImg.displayName)
+
+        // 边界：前缀长度恰好等于 2（"ab"）必须能聚合成 Series；长度为 1（"a"）不得聚合
+        val boundaryCols = listOf(
+            folder("ab_01", listOf("1.jpg")),
+            folder("ab_02", listOf("2.jpg")),
+        )
+        assertEquals(1, buildTriageCandidates(boundaryCols, TriageGroupingMode.ByFilenamePrefix).size)
+        assertEquals(CandidateKind.Series, buildTriageCandidates(boundaryCols, TriageGroupingMode.ByFilenamePrefix).single().kind)
+    }
+
+    @Test
+    fun `computeBenchSummary 在深层嵌套路径下累加祖先目录且忽略已忽略项`() {
+        val collections = listOf(
+            folder("root/mid/leaf/vol1", listOf("1.jpg"), seriesKey = "root/mid/leaf"),
+            folder("root/solo", listOf("2.jpg"), seriesKey = "root"),
+        )
+        var state = buildInitialBenchState("ws-deep", collections)
+        // 忽略其中一条候选：unconfirmedCount 与 confirmedCollectionCount 都不计忽略项
+        val firstId = state.candidates.first().id
+        state = ignoreCandidate(state, firstId)
+        val summary = computeBenchSummary(collections, state)
+        // 祖先目录: root, root/mid, root/mid/leaf, root/mid/leaf/vol1, root/solo = 5
+        assertEquals(5, summary.totalDirCount)
+        assertEquals(1, summary.topLevelFolderCount)
+        assertEquals(1, summary.unconfirmedCount)
+        assertEquals(0, summary.confirmedCollectionCount)
+        assertEquals(1, summary.nestedWarningCount)
+    }
 }

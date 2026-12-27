@@ -349,6 +349,30 @@ impl<R: Read> BufReader<R> {
         Ok(self.buf[..n].to_vec())
     }
 
+    /// 偷看接下来的 4 字节（不推进读取位置与 `offset`；到达 EOF 不足 4 字节返回 `None`）。
+    fn peek_u32(&mut self) -> Result<Option<u32>> {
+        let available = self.buf.len() - self.pos;
+        if available < 4 {
+            if self.pos > 0 {
+                self.buf.drain(..self.pos);
+                self.pos = 0;
+            }
+            while self.buf.len() < 4 {
+                let mut chunk = [0u8; 4];
+                let want = 4 - self.buf.len();
+                let n = self.inner.read(&mut chunk[..want])?;
+                if n == 0 {
+                    break;
+                }
+                self.buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+        if self.buf.len() - self.pos < 4 {
+            return Ok(None);
+        }
+        Ok(Some(u32_at(&self.buf, self.pos)))
+    }
+
     fn read_exact_or_eof(&mut self, buf: &mut [u8]) -> Result<bool> {
         let mut filled = 0usize;
         while filled < buf.len() {
@@ -1441,7 +1465,12 @@ fn read_data_descriptor<R: Read>(
             expected_compressed_size,
         )
     {
-        return Ok(narrow);
+        // 当未压缩大小为 0 时，64 位 Zip64 描述符中 csize64 的高 32 位也是 0，
+        // 会与 32 位窄描述符的 (csize32, usize32=0) 发生值碰撞；此时紧随合法窄描述符的
+        // 应是下一个 ZIP 记录签名（PK..），绝不会是 0x00000000（64 位 usize64 的低 4 字节）。
+        if expected_uncompressed_size != 0 || source.peek_u32()? != Some(0) {
+            return Ok(narrow);
+        }
     }
 
     let uncompressed_low = source.read_u32()?;
@@ -1682,5 +1711,30 @@ mod tests {
         let header = source.next_local_header(&[]).unwrap().unwrap();
         assert_eq!(header.compressed_size, 0x1_0000_0005);
         assert_eq!(header.uncompressed_size, 77);
+    }
+
+    #[test]
+    fn disambiguates_zero_byte_deflated_zip64_and_narrow_descriptors_without_consuming_next_sig() {
+        // 0 字节 DEFLATED 条目（compressed_size=2, uncompressed_size=0, crc=0）：
+        // 64 位描述符的前两个 u32 为 (2, 0)，与 32 位窄描述符完全一致；必须靠后续字节区分，
+        // 且两种情形下紧随其后的下一记录签名（PK\x03\x04 / PK\x01\x02）都不得被误吞。
+        for signed in [false, true] {
+            for zip64 in [false, true] {
+                for next_sig in [SIG_LOCAL, SIG_CENTRAL] {
+                    let mut bytes = descriptor_bytes(signed, zip64, 0, 2, 0);
+                    bytes.extend_from_slice(&next_sig.to_le_bytes());
+                    let mut source = BufReader::new(Cursor::new(bytes));
+                    let descriptor = read_data_descriptor(&mut source, 0, 0, 2).unwrap();
+                    assert_eq!(descriptor.crc, 0);
+                    assert_eq!(descriptor.compressed_size, 2);
+                    assert_eq!(descriptor.uncompressed_size, 0);
+                    assert_eq!(
+                        source.read_u32().unwrap(),
+                        next_sig,
+                        "signed={signed} zip64={zip64} 后续签名必须完整保留"
+                    );
+                }
+            }
+        }
     }
 }

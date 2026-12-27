@@ -46,6 +46,8 @@ JUNIT_XML = (
 )
 WATCH_DIR = APP_DIR / "src" / "main"
 TEST_CLASS = "com.cyanix.pixfold.ui.VisualRegressionSnapshotTest"
+BENCH_TEST_CLASS = "com.cyanix.pixfold.ui.BenchVisualRegressionSnapshotTest"
+TEST_CLASSES: tuple[str, ...] = (TEST_CLASS, BENCH_TEST_CLASS)
 
 PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
     "home": (
@@ -90,13 +92,43 @@ PREVIEW_GROUPS: dict[str, tuple[str, ...]] = {
         "packProgressDialog_dark",
         "cbzUpdateProgressDialog_dark",
     ),
+    "bench": (
+        "s1_workspaceBench_triage_pureBlack",
+        "s1_workspaceBench_triage_light",
+        "s1_workspaceBench_shelf_pureBlack",
+        "s1_workspaceBench_shelf_light",
+        "s3_workbench_pages_pureBlack",
+        "s3_workbench_pages_light",
+        "s3_workbench_infoGrouped_pureBlack",
+        "s3_workbench_infoGrouped_light",
+        "s3_workbench_deliveryFolder_pureBlack",
+        "s3_workbench_deliveryFolder_light",
+        "s3_workbench_deliveryCbz_pureBlack",
+        "s3_workbench_deliveryCbz_light",
+        "s4_shelfMultiSelect_pureBlack",
+        "s4_shelfMultiSelect_light",
+        "s4_batchMetaRevision_pureBlack",
+        "s4_batchMetaRevision_light",
+        "s5_batchRename_pureBlack",
+        "s5_batchRename_light",
+        "s6_activityList_pureBlack",
+        "s6_activityList_light",
+        "s6_activityDetail_pureBlack",
+        "s6_activityDetail_light",
+        "s7_bookEditPages_pureBlack",
+        "s7_bookEditPages_light",
+        "s8_shareLanding_pureBlack",
+        "s8_shareLanding_light",
+    ),
 }
+
+BENCH_METHODS: frozenset[str] = frozenset(PREVIEW_GROUPS["bench"])
 
 
 def _dedupe_all_methods() -> tuple[str, ...]:
     ordered: list[str] = []
     seen: set[str] = set()
-    for group_name in ("home", "chips", "plan", "settings", "dialogs", "workflows"):
+    for group_name in ("home", "chips", "plan", "settings", "dialogs", "workflows", "bench"):
         for method in PREVIEW_GROUPS[group_name]:
             if method not in seen:
                 seen.add(method)
@@ -142,6 +174,32 @@ SNAPSHOT_ENTRIES: tuple[dict[str, object], ...] = (
     {"id": "rename_plan_dark", "file": "rename_plan_dark.png", "title": "工作流A · 改名计划页", "group": "plan", "groups": ["plan"], "method": "renamePlan_dark"},
     {"id": "execution_report_dark", "file": "execution_report_dark.png", "title": "工作流A · 执行报告页", "group": "plan", "groups": ["plan"], "method": "executionReport_dark"},
     {"id": "image_preview_dark", "file": "image_preview_dark.png", "title": "全屏看图 · 浮动工具栏", "group": "workflows", "groups": ["workflows"], "method": "imagePreview_dark"},
+    {"id": "bench_s1_triage_pure_black", "file": "bench_s1_triage_pure_black.png", "title": "S1 处理台 · 待整理 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s1_workspaceBench_triage_pureBlack"},
+    {"id": "bench_s1_triage_light", "file": "bench_s1_triage_light.png", "title": "S1 处理台 · 待整理 · 浅色", "group": "bench", "groups": ["bench"], "method": "s1_workspaceBench_triage_light"},
+    {"id": "bench_s1_shelf_pure_black", "file": "bench_s1_shelf_pure_black.png", "title": "S1 处理台 · 书架 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s1_workspaceBench_shelf_pureBlack"},
+    {"id": "bench_s1_shelf_light", "file": "bench_s1_shelf_light.png", "title": "S1 处理台 · 书架 · 浅色", "group": "bench", "groups": ["bench"], "method": "s1_workspaceBench_shelf_light"},
+    {"id": "bench_s3_workbench_pages_pure_black", "file": "bench_s3_workbench_pages_pure_black.png", "title": "S3 单本工作台 · 页面 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s3_workbench_pages_pureBlack"},
+    {"id": "bench_s3_workbench_pages_light", "file": "bench_s3_workbench_pages_light.png", "title": "S3 单本工作台 · 页面 · 浅色", "group": "bench", "groups": ["bench"], "method": "s3_workbench_pages_light"},
+    {"id": "bench_s3_workbench_info_grouped_pure_black", "file": "bench_s3_workbench_info_grouped_pure_black.png", "title": "S3 单本工作台 · 分组信息 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s3_workbench_infoGrouped_pureBlack"},
+    {"id": "bench_s3_workbench_info_grouped_light", "file": "bench_s3_workbench_info_grouped_light.png", "title": "S3 单本工作台 · 分组信息 · 浅色", "group": "bench", "groups": ["bench"], "method": "s3_workbench_infoGrouped_light"},
+    {"id": "bench_s3_workbench_delivery_folder_pure_black", "file": "bench_s3_workbench_delivery_folder_pure_black.png", "title": "S3 单本工作台 · 整理到文件夹 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s3_workbench_deliveryFolder_pureBlack"},
+    {"id": "bench_s3_workbench_delivery_folder_light", "file": "bench_s3_workbench_delivery_folder_light.png", "title": "S3 单本工作台 · 整理到文件夹 · 浅色", "group": "bench", "groups": ["bench"], "method": "s3_workbench_deliveryFolder_light"},
+    {"id": "bench_s3_workbench_delivery_cbz_pure_black", "file": "bench_s3_workbench_delivery_cbz_pure_black.png", "title": "S3 单本工作台 · 打包 CBZ · 纯黑", "group": "bench", "groups": ["bench"], "method": "s3_workbench_deliveryCbz_pureBlack"},
+    {"id": "bench_s3_workbench_delivery_cbz_light", "file": "bench_s3_workbench_delivery_cbz_light.png", "title": "S3 单本工作台 · 打包 CBZ · 浅色", "group": "bench", "groups": ["bench"], "method": "s3_workbench_deliveryCbz_light"},
+    {"id": "bench_s4_shelf_multi_select_pure_black", "file": "bench_s4_shelf_multi_select_pure_black.png", "title": "S4 书架多选 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s4_shelfMultiSelect_pureBlack"},
+    {"id": "bench_s4_shelf_multi_select_light", "file": "bench_s4_shelf_multi_select_light.png", "title": "S4 书架多选 · 浅色", "group": "bench", "groups": ["bench"], "method": "s4_shelfMultiSelect_light"},
+    {"id": "bench_s4_batch_meta_revision_pure_black", "file": "bench_s4_batch_meta_revision_pure_black.png", "title": "S4 批量设置修订单 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s4_batchMetaRevision_pureBlack"},
+    {"id": "bench_s4_batch_meta_revision_light", "file": "bench_s4_batch_meta_revision_light.png", "title": "S4 批量设置修订单 · 浅色", "group": "bench", "groups": ["bench"], "method": "s4_batchMetaRevision_light"},
+    {"id": "bench_s5_batch_rename_pure_black", "file": "bench_s5_batch_rename_pure_black.png", "title": "S5 批量改名规则台 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s5_batchRename_pureBlack"},
+    {"id": "bench_s5_batch_rename_light", "file": "bench_s5_batch_rename_light.png", "title": "S5 批量改名规则台 · 浅色", "group": "bench", "groups": ["bench"], "method": "s5_batchRename_light"},
+    {"id": "bench_s6_activity_list_pure_black", "file": "bench_s6_activity_list_pure_black.png", "title": "S6 活动中心 · 列表 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s6_activityList_pureBlack"},
+    {"id": "bench_s6_activity_list_light", "file": "bench_s6_activity_list_light.png", "title": "S6 活动中心 · 列表 · 浅色", "group": "bench", "groups": ["bench"], "method": "s6_activityList_light"},
+    {"id": "bench_s6_activity_detail_pure_black", "file": "bench_s6_activity_detail_pure_black.png", "title": "S6 活动中心 · 详情与重试 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s6_activityDetail_pureBlack"},
+    {"id": "bench_s6_activity_detail_light", "file": "bench_s6_activity_detail_light.png", "title": "S6 活动中心 · 详情与重试 · 浅色", "group": "bench", "groups": ["bench"], "method": "s6_activityDetail_light"},
+    {"id": "bench_s7_book_edit_pages_pure_black", "file": "bench_s7_book_edit_pages_pure_black.png", "title": "S7 改书工作区 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s7_bookEditPages_pureBlack"},
+    {"id": "bench_s7_book_edit_pages_light", "file": "bench_s7_book_edit_pages_light.png", "title": "S7 改书工作区 · 浅色", "group": "bench", "groups": ["bench"], "method": "s7_bookEditPages_light"},
+    {"id": "bench_s8_share_landing_pure_black", "file": "bench_s8_share_landing_pure_black.png", "title": "S8 分享落地页 · 纯黑", "group": "bench", "groups": ["bench"], "method": "s8_shareLanding_pureBlack"},
+    {"id": "bench_s8_share_landing_light", "file": "bench_s8_share_landing_light.png", "title": "S8 分享落地页 · 浅色", "group": "bench", "groups": ["bench"], "method": "s8_shareLanding_light"},
 )
 
 TARGET_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
@@ -285,6 +343,35 @@ def _tail_lines(path: Path, count: int = 60) -> str:
     return "\n".join(lines[-count:])
 
 
+def select_test_classes(methods: list[str]) -> list[str]:
+    classes: list[str] = []
+    if any(m not in BENCH_METHODS for m in methods):
+        classes.append(TEST_CLASS)
+    if any(m in BENCH_METHODS for m in methods):
+        classes.append(BENCH_TEST_CLASS)
+    return classes or list(TEST_CLASSES)
+
+
+def junit_xml_for_class(test_class: str, *, android_dir: Path = ANDROID_DIR) -> Path:
+    return (
+        android_dir
+        / "app"
+        / "build"
+        / "test-results"
+        / "testDebugUnitTest"
+        / f"TEST-{test_class}.xml"
+    )
+
+
+def parse_junit_results(xml_paths: list[Path]) -> dict[str, int]:
+    totals = {"tests": 0, "skipped": 0, "executed": 0, "failures": 0, "errors": 0}
+    for path in xml_paths:
+        parsed = parse_junit_result(path)
+        for key in totals:
+            totals[key] += parsed[key]
+    return totals
+
+
 def run_render(
     target: str = "all",
     *,
@@ -293,10 +380,16 @@ def run_render(
     status_file: Path = STATUS_FILE,
     methods_file: Path = METHODS_FILE,
     log_file: Path = LOG_FILE,
-    junit_xml: Path = JUNIT_XML,
+    junit_xml: Path | None = None,
     render_lock: threading.Lock | None = None,
 ) -> int:
     resolved_name, methods = resolve_target(target)
+    selected_classes = select_test_classes(methods)
+    expected_xmls = (
+        [junit_xml]
+        if junit_xml is not None
+        else [junit_xml_for_class(cls, android_dir=android_dir) for cls in selected_classes]
+    )
     lock = render_lock or threading.Lock()
     with lock:
         live_dir.mkdir(parents=True, exist_ok=True)
@@ -322,10 +415,10 @@ def run_render(
             "/c",
             "run-gradle.bat",
             ":app:recordRoborazziDebug",
-            "--tests",
-            TEST_CLASS,
-            "-Dpixfold.preview.outDir=build/live-preview",
         ]
+        for cls in selected_classes:
+            cmd.extend(["--tests", cls])
+        cmd.append("-Dpixfold.preview.outDir=build/live-preview")
         env = os.environ.copy()
         env["MSYS_NO_PATHCONV"] = "1"
         try:
@@ -342,9 +435,10 @@ def run_render(
             elapsed = round(time.monotonic() - started_mono, 2)
             if proc.returncode != 0:
                 raise RuntimeError(f"Gradle exited with code {proc.returncode}")
-            if not junit_xml.is_file() or junit_xml.stat().st_mtime < start_epoch - 1.0:
-                raise RuntimeError(f"JUnit XML was not updated during render: {junit_xml}")
-            junit = parse_junit_result(junit_xml)
+            for xml_path in expected_xmls:
+                if not xml_path.is_file() or xml_path.stat().st_mtime < start_epoch - 1.0:
+                    raise RuntimeError(f"JUnit XML was not updated during render: {xml_path}")
+            junit = parse_junit_results(expected_xmls)
             atomic_write_json(
                 status_file,
                 {
@@ -598,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--open", action="store_true", help="自动在默认浏览器打开")
 
     p_render = sub.add_parser("render", help="增量渲染指定页面组或方法")
-    p_render.add_argument("target", nargs="?", default="all", help="分组 (all/home/settings/chips/workflows/plan/dialogs) 或方法名子串")
+    p_render.add_argument("target", nargs="?", default="all", help="分组 (all/home/settings/chips/workflows/plan/dialogs/bench) 或方法名子串")
 
     p_watch = sub.add_parser("watch", help="启动画廊并监听 Kotlin/XML 修改自动重渲")
     p_watch.add_argument("target", nargs="?", default="all")

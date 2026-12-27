@@ -105,5 +105,74 @@ class PackedCbzVolumeTest {
         ).single()
         assertEquals(true, probed.included)
         assertEquals(1, probed.pages.size)
+        assertEquals(2, probed.volume)
+        assertEquals(2, probed.volumeSug.value)
+        assertTrue(probed.volumeSug.source.isNotEmpty())
+        assertEquals(null, probed.writerSug.value)
+        assertEquals(null, probed.dirWriterSug.value)
+        assertEquals("", probed.writerSug.source)
+    }
+
+    @Test
+    fun `archive volume extracts writer from series when present and from own name for single volume`() {
+        // 系列归档：作者从系列目录 `[青水庵] 子産み島` 提取，卷号缺失
+        val seriesVol = comicVolumesFrom(listOf(packed), "test", OutputExistsProbe { true }).single()
+        assertEquals("青水庵", seriesVol.writerSug.value)
+        assertEquals("青水庵", seriesVol.dirWriterSug.value)
+        assertTrue(seriesVol.writerSug.source.isNotEmpty())
+        assertTrue(seriesVol.dirWriterSug.source.isNotEmpty())
+        assertEquals(null, seriesVol.volume)
+        assertEquals(null, seriesVol.volumeSug.value)
+        assertEquals("", seriesVol.volumeSug.source)
+        assertEquals(true, seriesVol.outputExists)
+
+        // 系列归档但系列目录无作者前缀、归档名带作者前缀 ⇒ 仍以系列目录为准（无作者建议）
+        val seriesNoAuthor = packed.copy(
+            id = "普通系列/[内层作者] 第05卷.cbz",
+            name = "[内层作者] 第05卷",
+            seriesKey = "普通系列",
+            seriesName = "普通系列",
+        )
+        val seriesNoAuthorVol = comicVolumesFrom(listOf(seriesNoAuthor), "test", OutputExistsProbe { false }).single()
+        assertEquals(null, seriesNoAuthorVol.writerSug.value)
+        assertEquals(null, seriesNoAuthorVol.dirWriterSug.value)
+        assertEquals(5, seriesNoAuthorVol.volume)
+        assertEquals(5, seriesNoAuthorVol.volumeSug.value)
+
+        // 单本归档（无系列）：作者从归档自身名提取，输出目录回退工作区根
+        val singleArchive = packed.copy(
+            id = "[单本画师] 短篇集 第03卷.cbz",
+            name = "[单本画师] 短篇集 第03卷",
+            seriesKey = "",
+            seriesName = "",
+            packedCbz = packed.packedCbz!!.copy(baseName = "[单本画师] 短篇集 第03卷"),
+        )
+        val singleVol = comicVolumesFrom(listOf(singleArchive), "rootDir", OutputExistsProbe { false }).single()
+        assertEquals("单本画师", singleVol.writerSug.value)
+        assertEquals("单本画师", singleVol.dirWriterSug.value)
+        assertTrue(singleVol.writerSug.source.isNotEmpty())
+        assertEquals(3, singleVol.volume)
+        assertEquals(3, singleVol.volumeSug.value)
+        assertEquals("rootDir", singleVol.outputDir)
+        assertEquals("[单本画师] 短篇集 第03卷.cbz", singleVol.cbzFileName)
+    }
+
+    @Test
+    fun `applyPackedPageCounts skips volumes that already have pages or packedPageCount`() {
+        var calls = 0
+        val alreadyCounted = comicVolumesFrom(listOf(packed), "test", OutputExistsProbe { false })
+            .single()
+            .copy(packedPageCount = 15)
+        val withPages = alreadyCounted.copy(
+            packedPageCount = null,
+            pages = listOf(packed.packedCbz!!),
+        )
+        val result = applyPackedPageCounts(listOf(alreadyCounted, withPages)) {
+            calls++
+            99
+        }
+        assertEquals(0, calls)
+        assertEquals(15, result[0].packedPageCount)
+        assertEquals(null, result[1].packedPageCount)
     }
 }

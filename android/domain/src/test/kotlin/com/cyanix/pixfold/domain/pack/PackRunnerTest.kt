@@ -372,4 +372,43 @@ class PackRunnerTest {
         }.exceptionOrNull()
         assertTrue(err is IllegalArgumentException, "timeMillis = 0 应当立刻拒绝,而不是写到一半")
     }
+
+    @Test
+    fun `缺页卷推进 TaskProgress failed 计数且 processedCount 等于已处理卷数`() {
+        val p = plan("v1", pages = 2)
+        val missingId = p.volume.pageOrder.order.first().id
+        val seen = mutableListOf<TaskProgress>()
+        val report = runPackPlans(
+            plans = listOf(p, plan("v2", skipped = true)),
+            bytes = bytesSource(missing = setOf(missingId)),
+            sink = RecordingSink(),
+            token = CancellationToken(),
+            timeMillis = now,
+            onProgress = { progress, _ -> seen += progress },
+        )
+        assertEquals(2, report.processedCount)
+        assertEquals(1, report.missingCount)
+        assertEquals(1, seen[0].failed, "缺页卷必须把 TaskProgress.failed 递增为 1")
+        assertEquals(1, seen[1].skipped)
+    }
+
+    @Test
+    fun `无消息异常回退异常类名且默认 CbzOutputSink discardFor 不抛异常`() {
+        val samSink = CbzOutputSink {
+            object : OutputStream() {
+                override fun write(b: Int): Unit = throw IOException()
+                override fun write(b: ByteArray, off: Int, len: Int): Unit = throw IOException()
+            }
+        }
+        val report = runPackPlans(
+            plans = listOf(plan("v1")),
+            bytes = bytesSource(),
+            sink = samSink,
+            token = CancellationToken(),
+            timeMillis = now,
+        )
+        val failed = assertIs<PackRunOutcome.Failed>(report.entries.single().outcome)
+        assertEquals("IOException", failed.detail)
+        assertEquals(1, report.processedCount)
+    }
 }

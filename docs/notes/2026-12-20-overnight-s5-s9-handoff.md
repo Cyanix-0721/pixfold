@@ -71,7 +71,7 @@
    - [android/app/build.gradle.kts](../../android/app/build.gradle.kts) 3 处 `windows-gnu` 默认值及注释已全部迁为 `stable-x86_64-pc-windows-msvc` / `x86_64-pc-windows-msvc`；[environment.md](environment.md) §12.9、[rust-core-migration.md](rust-core-migration.md) 与 [INDEX.md](../INDEX.md) 已同步。
    - 实测 `:app:cargoBuildHost :app:cargoBuildAndroid --no-build-cache --rerun` 通过（`BUILD SUCCESSFUL in 41s`）：产出 `pixfold_core.dll`（393,216 B）、`arm64-v8a/libpixfold_core.so`（559,184 B）、`x86_64/libpixfold_core.so`（620,096 B）；`cargo test --target x86_64-pc-windows-msvc` **101 项全绿**（22 unit + 2 golden + 3 jni_guards + 55 rewrite + 19 writer）。
 2. **S8 加固与 README 已先提交（2026-12-25）**：
-   - S8 三项加固（`86311a1`）与 `README.md` 的 MSVC 说明（`85743bc`）已独立提交至本地 `d4/ui-redesign`（未推送）。
+   - S8 三项加固（`86311a1`）与 Rust Windows MSVC 工具链与 `README.md` 同步（`2a466f3`）已独立提交至本地 `d4/ui-redesign`（未推送）。
 3. **设置页「存储 → 清理分享临时缓存」已落地（2026-12-25，待用户确认提交）**：
    - 新增 `SharedImportsCacheStats` / `measureSharedImportsCache` / `clearAllSharedImports`、中英资源与 `SettingsScreen`「存储」分区 + 二次确认弹窗，已完成 r1–r3 离线预览自检与 2 次变异击杀。
 

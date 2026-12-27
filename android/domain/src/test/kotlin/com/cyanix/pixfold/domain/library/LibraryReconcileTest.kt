@@ -344,4 +344,97 @@ class LibraryReconcileTest {
 
         assertNull(after.volumes.single().volume)
     }
+
+    @Test
+    fun `未改过的系列、作者、卷号、文件名与输出目录在重扫后采纳新建议`() {
+        val before = library("系列A/第01卷")
+        val fresh = rescan("系列A/第01卷").map {
+            it.copy(
+                seriesSug = it.seriesSug.copy(value = "新建议系列"),
+                series = "新建议系列",
+                writerSug = it.writerSug.copy(value = "新建议作者"),
+                writer = "新建议作者",
+                volumeSug = it.volumeSug.copy(value = 9),
+                volume = 9,
+                cbzFileName = "新默认名.cbz",
+                outputDirSug = "新默认输出目录",
+                outputDir = "新默认输出目录",
+            )
+        }
+
+        val after = reconcileLibrary(before, fresh).volumes.single()
+
+        assertEquals("新建议系列", after.series)
+        assertEquals("新建议作者", after.writer)
+        assertEquals(9, after.volume)
+        assertEquals("新默认名.cbz", after.cbzFileName)
+        assertEquals("新默认输出目录", after.outputDir)
+    }
+
+    @Test
+    fun `人工改过的系列、文件名与输出目录在重扫后保留而不被新建议覆盖`() {
+        val before = library("系列A/第01卷")
+        val edited = before.volumes.single()
+            .let { setMetaValue(it, MetaField.Series, MetaValue.Text("手工系列")) }
+            .let { setMetaValue(it, MetaField.CbzName, MetaValue.Text("手工名.cbz")) }
+            .let { setMetaValue(it, MetaField.OutputDir, MetaValue.Text("手工输出目录")) }
+        val dirty = before.copy(volumes = listOf(edited))
+        val fresh = rescan("系列A/第01卷").map {
+            it.copy(
+                seriesSug = it.seriesSug.copy(value = "新建议系列"),
+                series = "新建议系列",
+                cbzFileName = "新默认名.cbz",
+                outputDirSug = "新默认输出目录",
+                outputDir = "新默认输出目录",
+            )
+        }
+
+        val after = reconcileLibrary(dirty, fresh).volumes.single()
+
+        assertEquals("手工系列", after.series)
+        assertEquals("手工名.cbz", after.cbzFileName)
+        assertEquals("手工输出目录", after.outputDir)
+    }
+
+    @Test
+    fun `未带 overridden 标记但值不同于旧默认的系列、文件名与输出目录在重扫后仍保留`() {
+        val before = library("系列A/第01卷")
+        val batchEdited = before.volumes.single().copy(
+            series = "批量系列",
+            cbzFileName = "自定义名.cbz",
+            outputDir = "自定义目录",
+            overridden = emptySet(),
+        )
+        val dirty = before.copy(volumes = listOf(batchEdited))
+        val fresh = rescan("系列A/第01卷").map {
+            it.copy(
+                seriesSug = it.seriesSug.copy(value = "新建议系列"),
+                series = "新建议系列",
+                cbzFileName = "新默认名.cbz",
+                outputDirSug = "新默认输出目录",
+                outputDir = "新默认输出目录",
+            )
+        }
+
+        val after = reconcileLibrary(dirty, fresh).volumes.single()
+
+        assertEquals("批量系列", after.series)
+        assertEquals("自定义名.cbz", after.cbzFileName)
+        assertEquals("自定义目录", after.outputDir)
+    }
+
+    @Test
+    fun `旧 activeVolumeId 为空串时回退到第一本而不匹配空 id 卷`() {
+        val v1 = rescan("系列A/第01卷").single()
+        val blankId = v1.copy(id = "")
+        val previous = LibraryState(
+            rootPath = "/root",
+            volumes = emptyList(),
+            activeVolumeId = "",
+        )
+
+        val after = reconcileLibrary(previous, listOf(v1, blankId))
+
+        assertEquals("系列A/第01卷", after.activeVolumeId)
+    }
 }

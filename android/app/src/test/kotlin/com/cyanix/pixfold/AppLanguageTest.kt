@@ -3,7 +3,7 @@ package com.cyanix.pixfold
 import android.app.LocaleManager
 import android.content.Context
 import android.os.LocaleList
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo

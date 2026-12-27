@@ -195,6 +195,136 @@ class ShelfBatchStateTest {
         assertTrue(sheet.entries[1].missingComicInfo)
         assertTrue(sheet.entries[1].fieldChanges.isEmpty())
     }
+
+    @Test
+    fun `empty selection empty group and draft flags behave accurately`() {
+        val emptyGroup = ShelfSeriesGroup("empty", "Empty", false, emptyList())
+        assertFalse(isSeriesFullySelected(emptySet(), emptyGroup))
+        assertEquals(setOf("x"), toggleSeriesSelection(setOf("x"), emptyGroup))
+        assertTrue(reconcileShelfSelection(setOf("gone"), listOf(emptyGroup)).isEmpty())
+
+        val emptyDraft = BatchMetaDraft()
+        assertFalse(emptyDraft.hasAnyActiveField)
+        assertTrue(BatchMetaDraft(series = "S").hasAnyActiveField)
+        assertTrue(BatchMetaDraft(writer = "W").hasAnyActiveField)
+        assertTrue(BatchMetaDraft(language = LangChoice.Zh).hasAnyActiveField)
+        assertTrue(BatchMetaDraft(outputDir = "Out").hasAnyActiveField)
+        assertFalse(BatchMetaDraft(series = "   ", writer = "", outputDir = " ").hasAnyActiveField)
+
+        val caps = summarizeShelfBatchCapabilities(emptySet(), listOf(emptyGroup), emptyMap(), emptyMap())
+        assertEquals(0, caps.selectedCount)
+        assertFalse(caps.canBatchEdit)
+        assertFalse(caps.canBatchPack)
+        assertFalse(caps.canBatchUpdateMeta)
+
+        // 空选中卷或空草稿 => 返回原列表且全部计数 0
+        val vol = comicVolumesFrom(listOf(folderCollection("v1", "V1")), "Root", { false }).single()
+        val emptySheet = buildBatchMetaRevisionSheet(emptyList(), BatchMetaDraft(series = "S"))
+        assertEquals(0, emptySheet.targetVolumeCount)
+        assertEquals(0, emptySheet.changedRowCount)
+        val inactiveSheet = buildBatchMetaRevisionSheet(listOf(vol), BatchMetaDraft())
+        assertEquals(1, inactiveSheet.targetVolumeCount)
+        assertEquals(0, inactiveSheet.changedRowCount)
+        assertEquals(listOf(vol), inactiveSheet.updatedVolumes)
+    }
+
+    @Test
+    fun `batch meta revision covers writer title fallback seriesName and zero-change rows`() {
+        val c1 = folderCollection("v1", "Vol 01")
+        val c2 = folderCollection("v2", "Vol 02")
+        val base = comicVolumesFrom(listOf(c1, c2), "Root", { false })
+        val v1 = base[0].copy(
+            title = "",
+            series = "",
+            seriesDir = "FallbackSeriesDir",
+            writer = "OldWriter",
+            volume = 3,
+            language = LangChoice.Ja,
+            cbzFileName = "v1.cbz",
+            outputDir = "Out",
+        )
+        val v2 = base[1].copy(
+            writer = "SameWriter",
+            overridden = setOf(MetaField.Writer),
+            cbzFileName = "v2.cbz",
+            outputDir = "Out",
+        )
+        val sheet = buildBatchMetaRevisionSheet(
+            selectedVolumes = listOf(v1, v2),
+            draft = BatchMetaDraft(writer = "SameWriter", forceOverrideExceptions = false),
+        )
+        assertEquals(2, sheet.targetVolumeCount)
+        assertEquals(1, sheet.affectedVolumeCount)
+        assertEquals(1, sheet.skippedExceptionVolumeCount)
+        assertEquals(1, sheet.changedRowCount)
+        val rev1 = sheet.volumeRevisions.single { it.volumeId == "v1" }
+        assertEquals("v1.cbz", rev1.volumeTitle)
+        assertEquals("FallbackSeriesDir", rev1.seriesName)
+        assertEquals(0, rev1.skippedExceptionCount)
+        assertEquals("OldWriter", rev1.rows.single().beforeText)
+        assertEquals("SameWriter", rev1.rows.single().afterText)
+        val rev2 = sheet.volumeRevisions.single { it.volumeId == "v2" }
+        assertEquals(1, rev2.skippedExceptionCount)
+        assertTrue(rev2.rows.single().skippedByException)
+    }
+
+    @Test
+    fun `batch cbz update sheet reports all five metadata diffs and uses fallback displayName`() {
+        val cbz = cbzCollection("cbz-all", "AllDiff")
+        val base = comicVolumesFrom(listOf(cbz), "Root", { true }).single()
+        val edited = base.copy(
+            titleSug = Suggestion("OldT", "ComicInfo"),
+            title = "",
+            seriesSug = Suggestion("OldS", "ComicInfo"),
+            series = "NewS",
+            writerSug = Suggestion("OldW", "ComicInfo"),
+            writer = "NewW",
+            volumeSug = Suggestion(1, "ComicInfo"),
+            volume = 2,
+            langSug = Suggestion("en", "ComicInfo"),
+            language = LangChoice.Zh,
+            cbzFileName = "fallback.cbz",
+        )
+        val sheet = buildBatchCbzUpdateSheet(listOf(edited), emptyMap())
+        assertEquals(1, sheet.changedVolumeCount)
+        assertEquals(5, sheet.changedFieldRowCount)
+        val entry = sheet.entries.single()
+        assertEquals("fallback.cbz", entry.displayName)
+        val byField = entry.fieldChanges.associateBy { it.field }
+        assertEquals("OldT", byField.getValue(MetaField.Title).beforeText)
+        assertEquals("", byField.getValue(MetaField.Title).afterText)
+        assertEquals("OldS", byField.getValue(MetaField.Series).beforeText)
+        assertEquals("NewS", byField.getValue(MetaField.Series).afterText)
+        assertEquals("OldW", byField.getValue(MetaField.Writer).beforeText)
+        assertEquals("NewW", byField.getValue(MetaField.Writer).afterText)
+        assertEquals("1", byField.getValue(MetaField.Volume).beforeText)
+        assertEquals("2", byField.getValue(MetaField.Volume).afterText)
+        assertEquals("en", byField.getValue(MetaField.Language).beforeText)
+        assertEquals("zh", byField.getValue(MetaField.Language).afterText)
+    }
+
+    @Test
+    fun `batch capabilities exclude non-cbz folders without existing output and restore handles empty match`() {
+        val folderOnly = folderCollection("f1", "FolderOnly")
+        val vol = comicVolumesFrom(listOf(folderOnly), "Root", { false }).single()
+        val group = ShelfSeriesGroup("s1", "S1", false, listOf(card("f1")))
+        val caps = summarizeShelfBatchCapabilities(setOf("f1"), listOf(group), mapOf("f1" to folderOnly), mapOf("f1" to vol))
+        assertTrue(caps.canBatchEdit)
+        assertTrue(caps.canBatchPack)
+        assertFalse(caps.canBatchUpdateMeta)
+        assertTrue(caps.updatableCbzVolumeIds.isEmpty())
+
+        val state = WorkspaceBenchState(
+            workspaceKey = "ws",
+            section = BenchSection.Shelf,
+            groupingMode = TriageGroupingMode.ByDirectory,
+            candidates = listOf(
+                TriageCandidate("c1", "A", "", CandidateKind.LooseImages, listOf("a1"), 1, 1, true, CandidateDisposition.Confirmed),
+            ),
+            expandedFolders = emptySet(),
+        )
+        assertEquals(state, restoreSelectedCollectionsToTriage(state, setOf("other")))
+    }
 }
 
 private fun card(id: String): ShelfCollectionCard = ShelfCollectionCard(

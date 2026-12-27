@@ -1,8 +1,11 @@
 package com.cyanix.pixfold.domain.pack
 
+import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -52,10 +55,77 @@ class CbzMetaUpdateTest {
             volumeId = "v",
             comicInfoXml = "<x/>",
             targetDisplayName = "a.cbz",
-            entryCount = 0,
+            entryCount = 3,
         )
-        assertEquals(0, ok.entryCount)
+        assertEquals("v", ok.volumeId)
+        assertEquals("a.cbz", ok.targetDisplayName)
+        assertEquals(3, ok.entryCount)
         assertTrue(runCatching { ok.copy(comicInfoXml = "") }.isFailure)
         assertTrue(runCatching { ok.copy(targetDisplayName = "") }.isFailure)
+    }
+
+    @Test
+    fun `meta update outcomes and preflight carry structured counts and byte estimates`() {
+        val updated = CbzMetaUpdateOutcome.Updated(entryCount = 12, xmlBytes = 256)
+        assertEquals(12, updated.entryCount)
+        assertEquals(256, updated.xmlBytes)
+
+        val failedWithDetail = CbzMetaUpdateOutcome.Failed(UpdateFailure.ReadFailed, "truncated")
+        assertEquals("truncated", failedWithDetail.detail)
+        assertNull(CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled).detail)
+
+        val ready = UpdatePreflight.Ready(estimatedReadBytes = 4096L, estimatedWriteBytes = 4608L)
+        assertEquals(4096L, ready.estimatedReadBytes)
+        assertEquals(4608L, ready.estimatedWriteBytes)
+
+        val noSpace = UpdatePreflight.NoSpace(requiredBytes = 8192L, availableBytes = 1024L)
+        assertEquals(8192L, noSpace.requiredBytes)
+        assertEquals(1024L, noSpace.availableBytes)
+    }
+
+    @Test
+    fun `KotlinCbzCodec returns written counts and CbzCodecRegistry supports install and reset`() {
+        val pages = listOf(CbzPageEntry("p1", "001.jpg"), CbzPageEntry("p2", "002.jpg"))
+        val src = streamingPageByteSource { id -> "data-$id".toByteArray().inputStream() }
+        val cbzOut = ByteArrayOutputStream()
+        val writtenPages = KotlinCbzCodec.writeStreaming(
+            comicInfoXml = "<ComicInfo />",
+            pages = pages,
+            source = src,
+            out = cbzOut,
+            timeMillis = 1_700_000_000_000L,
+            onPageWritten = { _, _ -> },
+        )
+        assertEquals(2, writtenPages)
+
+        val rewrittenOut = ByteArrayOutputStream()
+        val rewrittenEntries = KotlinCbzCodec.rewrite(
+            input = cbzOut.toByteArray().inputStream(),
+            out = rewrittenOut,
+            comicInfoXml = "<ComicInfo><Title>Updated</Title></ComicInfo>",
+            timeMillis = 1_700_000_000_000L,
+            spillStore = null,
+            onEntryWritten = { _, _ -> },
+            shouldStop = { false },
+        )
+        assertEquals(3, rewrittenEntries)
+
+        val dummy = object : CbzCodec by KotlinCbzCodec {}
+        try {
+            assertSame(KotlinCbzCodec, CbzCodecRegistry.codec)
+            CbzCodecRegistry.install(dummy)
+            assertSame(dummy, CbzCodecRegistry.codec)
+        } finally {
+            CbzCodecRegistry.resetToDefault()
+        }
+        assertSame(KotlinCbzCodec, CbzCodecRegistry.codec)
+    }
+
+    @Test
+    fun `isUnsafeZipEntryPath returns false for empty string and safe paths`() {
+        assertFalse(isUnsafeZipEntryPath(""))
+        assertFalse(isUnsafeZipEntryPath("001.jpg"))
+        assertFalse(isUnsafeZipEntryPath("dir/"))
+        assertTrue(isUnsafeZipEntryPath("../a.jpg"))
     }
 }

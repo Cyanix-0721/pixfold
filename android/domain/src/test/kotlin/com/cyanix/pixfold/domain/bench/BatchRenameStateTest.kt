@@ -106,6 +106,45 @@ class BatchRenameStateTest {
         assertTrue(isRenameRuleModified(clean, customSort))
     }
 
+    @Test
+    fun `evaluateBatchRenameDesk counts conflicts warnings skipped and empty multi scope`() {
+        val folderA = sampleFolder("a", "BookA", listOf("raw_1", "raw_2"))
+        val folderB = sampleFolder("b", "BookB", listOf("BookB_001"))
+        val organize = organizeStateOf(listOf(folderA, folderB))
+        // 空 MultiCollections 范围应回退到全部文件夹集合
+        val allScope = evaluateBatchRenameDesk(
+            allFolderCollections = listOf(folderA, folderB),
+            scope = RenameScope.MultiCollections(emptyList()),
+            organizeState = organize,
+            namingState = NamingState(NamingScheme(rootDirName = "BookA")),
+        )
+        assertEquals(listOf("a", "b"), allScope.targetCollections.map { it.id })
+        assertEquals(3, allScope.totalCount)
+        assertEquals(0, allScope.skippedCount)
+        assertEquals(2, allScope.changedCount)
+        assertEquals("a", allScope.rows.first().collectionId)
+        assertEquals("BookA", allScope.rows.first().collectionTitle)
+
+        // 覆盖两张为同名，触发 conflictCount = 2 与 skippedCount = 2
+        val conflictNaming = NamingState(
+            scheme = NamingScheme(rootDirName = "BookA"),
+            overrides = mapOf(
+                "a-0" to "dup.jpg",
+                "a-1" to "dup.jpg",
+            ),
+        )
+        val conflictDesk = evaluateBatchRenameDesk(
+            allFolderCollections = listOf(folderA),
+            scope = RenameScope.SingleCollection("a"),
+            organizeState = organize,
+            namingState = conflictNaming,
+        )
+        assertEquals(2, conflictDesk.conflictCount)
+        assertEquals(0, conflictDesk.warningOnlyCount)
+        assertEquals(2, conflictDesk.skippedCount)
+        assertEquals(2, conflictDesk.changedCount)
+    }
+
     private fun sampleFolder(id: String, name: String, baseNames: List<String>) = ImageCollection(
         id = id,
         name = name,

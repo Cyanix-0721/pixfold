@@ -502,4 +502,147 @@ class WorkspaceBenchStateTest {
         assertTrue(loose.isLooseGroup)
         assertEquals(listOf(orphanZip.id, otherFolder.id), loose.cards.map { it.collectionId })
     }
+
+    @Test
+    fun `reconcileBenchState 保留手工拆分合并覆盖 并校验无图成员封面为空与移除失效 recent`() {
+        val c1 = folder("S/01", listOf("1.jpg", "2.jpg"), seriesKey = "S")
+        val c2 = folder("S/02", listOf("3.jpg"), seriesKey = "S")
+        val c3 = folder("solo", emptyList())
+        var state = buildInitialBenchState("ws-r", listOf(c1, c2, c3))
+        val seriesId = state.candidates.first { it.kind == CandidateKind.Series }.id
+        // 未确认但手工改过类型 => 对账时必须保留；原 Confirmed 成员部分消失后应重算 imageCount/volumeCount/coverItem
+        state = changeCandidateKind(state, seriesId, CandidateKind.Series)
+        state = markRecentCollection(state, c1.id)
+        val afterPartialDelete = reconcileBenchState(state, "ws-r", listOf(c2, c3))
+        assertNull(afterPartialDelete.recentCollectionId)
+        val keptSeries = afterPartialDelete.candidates.single { it.id == seriesId }
+        assertEquals(listOf(c2.id), keptSeries.collectionIds)
+        assertEquals(1, keptSeries.volumeCount)
+        assertEquals(1, keptSeries.imageCount)
+        assertEquals(c2.images.first(), keptSeries.coverItem)
+        // c2 也消失 => 该候选整体移除
+        val afterAllRemoved = reconcileBenchState(afterPartialDelete, "ws-r", listOf(c3))
+        assertFalse(afterAllRemoved.candidates.any { it.id == seriesId })
+        assertEquals(1, afterAllRemoved.candidates.size)
+        assertEquals(c3.id, afterAllRemoved.candidates.single().collectionIds.single())
+
+        // 归档与空目录均保持 coverItem == null
+        val cbz = packedCbz("arc.cbz", "arc")
+        val cbzConfirmed = confirmAllHighConfidence(buildInitialBenchState("ws-a", listOf(cbz)))
+        val cbzRec = reconcileBenchState(cbzConfirmed, "ws-a", listOf(cbz))
+        assertNull(cbzRec.candidates.single().coverItem)
+        assertEquals(0, cbzRec.candidates.single().imageCount)
+    }
+
+    @Test
+    fun `switchGroupingMode 与操作函数在无变化或未知 id 时保持原状态且 maybeAutoSwitch 需要有已确认项`() {
+        val c1 = folder("a", listOf("1.jpg"))
+        val c2 = folder("b", listOf("2.jpg"))
+        val initial = buildInitialBenchState("ws-noop", listOf(c1, c2))
+        assertEquals(initial, switchGroupingMode(initial, listOf(c1, c2), TriageGroupingMode.ByDirectory))
+        assertEquals(initial, confirmCandidate(initial, "missing"))
+        assertEquals(initial, ignoreCandidate(initial, "missing"))
+        assertEquals(initial, restoreCandidate(initial, "missing"))
+        assertEquals(initial, changeCandidateKind(initial, "missing", CandidateKind.Series))
+        assertEquals(initial, splitCandidate(initial, "missing", listOf(c1, c2)))
+        // 单成员候选不可拆分
+        assertEquals(initial, splitCandidate(initial, initial.candidates[0].id, listOf(c1, c2)))
+        // 少于 2 个有效候选不可合并
+        assertEquals(initial, mergeCandidates(initial, setOf(initial.candidates[0].id, "missing")))
+
+        // 全部忽略（0 已确认，0 未确认）不应自动切至书架
+        val allIgnored = ignoreCandidate(ignoreCandidate(initial, initial.candidates[0].id), initial.candidates[1].id)
+        val afterConfirmAll = confirmAllHighConfidence(allIgnored)
+        assertEquals(BenchSection.Triage, afterConfirmAll.section)
+
+        // 仅一个已确认、另一个忽略 => 满足 hasConfirmed && !hasUnconfirmed，切至书架
+        val oneConfirmed = confirmCandidate(ignoreCandidate(initial, initial.candidates[1].id), initial.candidates[0].id)
+        assertEquals(BenchSection.Shelf, oneConfirmed.section)
+    }
+
+    @Test
+    fun `splitCandidate 与 mergeCandidates 在缺失集合 ID 重复碰撞与混合类型下行为准确`() {
+        val c1 = folder("S/01", listOf("1.jpg"), seriesKey = "S")
+        val c2 = folder("S/02", listOf("2.jpg"), seriesKey = "S")
+        val c3 = packedCbz("S/03.cbz", "03", seriesKey = "S")
+        val state = buildInitialBenchState("ws-edge", listOf(c1, c2, c3))
+        val seriesCand = state.candidates.first { it.kind == CandidateKind.Series }
+        // 拆分时 collections 缺失 c2，且制造一个 manual:split:S/01 冲突以覆盖 ensureUniqueId
+        val withConflictId = state.copy(
+            candidates = state.candidates + TriageCandidate(
+                id = "manual:split:S/01",
+                displayName = "dup",
+                parentPath = "",
+                kind = CandidateKind.LooseImages,
+                collectionIds = emptyList(),
+                imageCount = 0,
+                volumeCount = 0,
+                isHighConfidence = true,
+            ),
+        )
+        val split = splitCandidate(withConflictId, seriesCand.id, listOf(c1, c3))
+        val firstSplit = split.candidates.first { it.collectionIds == listOf("S/01") }
+        val missingSplit = split.candidates.first { it.collectionIds == listOf("S/02") }
+        assertEquals("manual:split:S/01#2", firstSplit.id)
+        assertEquals(CandidateKind.Pending, missingSplit.kind)
+        assertFalse(missingSplit.isHighConfidence)
+        assertNull(missingSplit.coverItem)
+        assertEquals(0, missingSplit.imageCount)
+
+        // 再次与相同 collectionIds 的已存在候选合并，验证 merge 分支中的 ID 去重、parentPath 归一与混合 kind=Series
+        val mixedMerged = mergeCandidates(split, setOf(firstSplit.id, missingSplit.id, split.candidates.first { it.collectionIds == listOf("S/03.cbz") }.id), displayName = "  ")
+        val mergedItem = mixedMerged.candidates.first { it.collectionIds.size == 3 }
+        assertEquals(CandidateKind.Series, mergedItem.kind)
+        assertEquals(firstSplit.displayName, mergedItem.displayName)
+        assertEquals(c1.images.first(), mergedItem.coverItem)
+    }
+
+    @Test
+    fun `buildShelfGroups 按原始 collections 顺序重排混入系列与散图的归档并校验卡片全部字段`() {
+        val cbzFirst = packedCbz("S/01.cbz", "01", seriesKey = "S")
+        val folderSecond = folder("S/02", listOf("p1.jpg", "p2.jpg"), seriesKey = "S")
+        val cbzThird = packedCbz("S/03.cbz", "03", seriesKey = "S")
+        val orphanFirst = zipArchive("O/00.zip", "00", seriesKey = "O")
+        val looseSecond = folder("loose", listOf("x.jpg"))
+        val collections = listOf(cbzFirst, folderSecond, cbzThird, orphanFirst, looseSecond)
+
+        val state = confirmAllHighConfidence(buildInitialBenchState("ws-sort", collections))
+        val groups = buildShelfGroups(state, collections)
+        val seriesGroup = groups.single { !it.isLooseGroup }
+        assertEquals("series:dir:series:S", seriesGroup.key)
+        assertEquals(listOf(cbzFirst.id, folderSecond.id, cbzThird.id), seriesGroup.cards.map { it.collectionId })
+        assertEquals(listOf("01", "02", "03"), seriesGroup.cards.map { it.title })
+
+        val looseGroup = groups.single { it.isLooseGroup }
+        assertEquals(listOf(orphanFirst.id, looseSecond.id), looseGroup.cards.map { it.collectionId })
+        // 验证 PendingIssues.count
+        val pendingCard = ShelfCollectionCard("p", "p", CollectionSourceKind.Folder, 1, null, ShelfStatusKind.PendingIssues(3), null)
+        assertEquals(3, (pendingCard.status as ShelfStatusKind.PendingIssues).count)
+
+        // 系列中无卷号文件夹应为 MissingVolumeNumber；归档与普通文件夹均为 Ready/PackedCbz
+        val unnumbered = folder("U/special", listOf("a.jpg"), seriesKey = "U")
+        val unnumState = confirmAllHighConfidence(buildInitialBenchState("ws-unnum", listOf(unnumbered)))
+        val unnumGroup = buildShelfGroups(unnumState, listOf(unnumbered)).single()
+        assertEquals(ShelfStatusKind.MissingVolumeNumber, unnumGroup.cards.single().status)
+
+        // 若卷存在 2 个问题（哪怕包含缺卷号）也应报 PendingIssues(2) 而非 MissingVolumeNumber
+        val twoIssueVol = comicVolumeOf(
+            id = unnumbered.id,
+            dirPath = unnumbered.id,
+            pages = unnumbered.images,
+            titleSug = Suggestion("special", "dir"),
+            seriesSug = Suggestion("U", "dir"),
+            writerSug = Suggestion("", ""),
+            volumeSug = Suggestion(null, ""),
+            langSug = Suggestion(null, ""),
+            outputDirSug = "U",
+            outputExists = false,
+        )
+        val cardWithIssues = buildShelfGroups(
+            unnumState,
+            listOf(unnumbered),
+            volumeByCollectionId = mapOf(unnumbered.id to twoIssueVol),
+        ).single().cards.single()
+        assertEquals(ShelfStatusKind.PendingIssues(2), cardWithIssues.status)
+    }
 }

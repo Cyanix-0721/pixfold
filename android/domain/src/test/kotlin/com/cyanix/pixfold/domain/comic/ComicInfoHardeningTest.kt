@@ -5,8 +5,10 @@ import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * 安全加固**不得**以「解析整体失败」为代价。
@@ -77,6 +79,52 @@ class ComicInfoHardeningTest {
     fun `a broken document still yields null with a hostile factory`() {
         assertNull(parseComicInfo("<ComicInfo><Title>未闭合", hostileFactory()))
         assertNull(parseComicInfo("", hostileFactory()))
+    }
+
+    @Test
+    fun `parsing configures every hardening option on the factory`() {
+        val delegate = DocumentBuilderFactory.newInstance()
+        val features = linkedMapOf<String, Boolean>()
+        var namespaceAware: Boolean? = null
+        var xIncludeAware: Boolean? = null
+        var expandEntityRefs: Boolean? = null
+
+        val recordingFactory = object : DocumentBuilderFactory() {
+            override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+            override fun setFeature(name: String, value: Boolean) {
+                features[name] = value
+                delegate.setFeature(name, value)
+            }
+            override fun getFeature(name: String): Boolean = delegate.getFeature(name)
+            override fun setAttribute(name: String, value: Any?) = delegate.setAttribute(name, value)
+            override fun getAttribute(name: String): Any? = delegate.getAttribute(name)
+            override fun setNamespaceAware(value: Boolean) {
+                namespaceAware = value
+                delegate.isNamespaceAware = value
+            }
+            override fun isNamespaceAware(): Boolean = delegate.isNamespaceAware
+            override fun setXIncludeAware(value: Boolean) {
+                xIncludeAware = value
+                delegate.isXIncludeAware = value
+            }
+            override fun isXIncludeAware(): Boolean = delegate.isXIncludeAware
+            override fun setExpandEntityReferences(value: Boolean) {
+                expandEntityRefs = value
+                delegate.isExpandEntityReferences = value
+            }
+            override fun isExpandEntityReferences(): Boolean = delegate.isExpandEntityReferences
+        }
+
+        val parsed = assertNotNull(
+            parseComicInfo("<ComicInfo><Title>ok</Title></ComicInfo>", recordingFactory),
+        )
+        assertEquals("ok", parsed.title)
+        assertEquals(true, namespaceAware, "应显式开启 namespaceAware")
+        assertEquals(true, features["http://apache.org/xml/features/disallow-doctype-decl"])
+        assertEquals(false, features["http://xml.org/sax/features/external-general-entities"])
+        assertEquals(false, features["http://xml.org/sax/features/external-parameter-entities"])
+        assertEquals(false, xIncludeAware, "应显式关闭 XInclude")
+        assertEquals(false, expandEntityRefs, "应显式关闭实体展开")
     }
 
     // ---------- 夹具 ----------

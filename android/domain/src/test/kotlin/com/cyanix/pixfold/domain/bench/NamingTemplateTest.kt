@@ -117,6 +117,20 @@ class NamingTemplateTest {
         assertEquals(mapOf("a-1" to "keep.jpg"), reset.overrides)
     }
 
+    @Test
+    fun `template name trimming recent limit boundary and store initial templates`() {
+        val baseScheme = NamingScheme(rootDirName = "")
+        val trimmed = createUserNamingTemplate("t1", "  My Name  ", baseScheme, nowEpochMs = 1L)
+        assertEquals("My Name", trimmed.name)
+        val store = InMemoryNamingTemplateStore(listOf(trimmed.copy(scheme = baseScheme.copy(rootDirName = "leak"))))
+        assertEquals("", store.loadUserTemplates().single().scheme.rootDirName)
+
+        // recentLimit = 0 时 recent 必为空且全部进 others
+        val catalogZero = buildNamingTemplateCatalog(listOf(trimmed), recentLimit = 0)
+        assertTrue(catalogZero.recent.isEmpty())
+        assertEquals(listOf("t1"), catalogZero.others.map { it.id })
+    }
+
     private fun sampleFolder(id: String, name: String) = ImageCollection(
         id = id,
         name = name,

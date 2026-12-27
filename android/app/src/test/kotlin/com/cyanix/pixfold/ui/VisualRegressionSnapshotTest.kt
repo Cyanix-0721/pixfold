@@ -733,6 +733,7 @@ class VisualRegressionSnapshotTest {
         )
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun sortPageExpanded_dark() {
         renderSortPageDark(expandRuleEditor = true)
@@ -779,6 +780,7 @@ class VisualRegressionSnapshotTest {
         )
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun namingPage_expanded_dark() {
         renderNamingPageDark(expandEditor = true)

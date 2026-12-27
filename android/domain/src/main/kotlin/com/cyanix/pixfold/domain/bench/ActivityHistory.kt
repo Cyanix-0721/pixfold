@@ -42,6 +42,7 @@ data class ActivityRecord(
     val undoneCount: Int = 0,
     val undoneAtEpochMs: Long? = null,
     val retriedFromId: String? = null,
+    val workspaceTreeUri: String? = null,
 ) {
     val isUndone: Boolean get() = undoneAtEpochMs != null
 
@@ -93,6 +94,7 @@ fun createActivityRecord(
     workspaceName: String,
     report: ExecutionReport,
     retriedFromId: String? = null,
+    workspaceTreeUri: String? = null,
 ): ActivityRecord = ActivityRecord(
     id = id,
     kind = kind,
@@ -100,6 +102,7 @@ fun createActivityRecord(
     workspaceName = workspaceName,
     report = report,
     retriedFromId = retriedFromId,
+    workspaceTreeUri = workspaceTreeUri,
 )
 
 /** 追加一条活动记录：头插、按时间倒序稳定排序，并裁剪至 [maxEntries]。 */
@@ -124,15 +127,21 @@ fun filterActivityRecords(
     ActivityFilter.WithFailures -> records.filter { it.canRetryFailed }
 }
 
-/** 按给定 UTC 偏移量将活动记录分日，日与日内均按时间倒序。 */
+/** 按固定 UTC 偏移量将活动记录分日，日与日内均按时间倒序。 */
 fun groupActivityByDay(
     records: List<ActivityRecord>,
     utcOffsetMillis: Long,
+): List<ActivityDayGroup> = groupActivityByDay(records) { utcOffsetMillis }
+
+/** 按每条记录时间戳各自的 UTC 偏移量分日（兼容跨夏令时），日与日内均按时间倒序。 */
+fun groupActivityByDay(
+    records: List<ActivityRecord>,
+    offsetMillisAt: (Long) -> Long,
 ): List<ActivityDayGroup> {
     if (records.isEmpty()) return emptyList()
     return records
         .sortedByDescending { it.timestampEpochMs }
-        .groupBy { Math.floorDiv(it.timestampEpochMs + utcOffsetMillis, MILLIS_PER_DAY) }
+        .groupBy { Math.floorDiv(it.timestampEpochMs + offsetMillisAt(it.timestampEpochMs), MILLIS_PER_DAY) }
         .entries
         .sortedByDescending { it.key }
         .map { (day, items) -> ActivityDayGroup(epochDay = day, records = items) }

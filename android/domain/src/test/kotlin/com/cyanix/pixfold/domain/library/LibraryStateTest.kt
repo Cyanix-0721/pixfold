@@ -6,7 +6,9 @@ import com.cyanix.pixfold.domain.model.MetaField
 import com.cyanix.pixfold.domain.model.MetaValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -156,5 +158,33 @@ class LibraryStateTest {
         assertTrue(group.volumes.all { v -> after.volumes.first { it.id == v.id }.included.not() })
         assertTrue(after.volumes.filter { it.id !in group.volumes.map { g -> g.id } }.all { it.included })
         assertEquals(state.includedCount - group.volumeCount, after.includedCount)
+    }
+
+    @Test
+    fun `empty library reports hasVolumes false and activeVolume throws`() {
+        val empty = libraryStateOf("/empty", emptyList())
+        assertFalse(empty.hasVolumes)
+        assertNull(empty.activeVolumeOrNull)
+        assertEquals("", empty.activeVolumeId)
+        assertEquals(0, empty.volumeCount)
+        assertEquals(0, empty.includedCount)
+        assertEquals(0, empty.pendingCount)
+        assertEquals(0, empty.seriesCount)
+        assertEquals(0, empty.singleCount)
+        assertSame(empty, selectVolume(empty, "any"))
+        assertFailsWith<NoSuchElementException> { empty.activeVolume }
+    }
+
+    @Test
+    fun `hasVolumes seriesCount and singleCount reflect series and singles accurately`() {
+        assertTrue(state.hasVolumes)
+        assertEquals(2, state.seriesCount, "mock 库包含进击的巨人与海贼王两个系列")
+        assertEquals(0, state.singleCount, "mock 库五卷均属于系列，无单本")
+
+        val singleVol = volumes.first().copy(id = "solo-1", dirPath = "solo-1", series = "单本", seriesDir = "")
+        val mixed = state.copy(volumes = volumes + singleVol)
+        assertEquals(2, mixed.seriesCount)
+        assertEquals(1, mixed.singleCount)
+        assertEquals(3, mixed.seriesGroups.size)
     }
 }

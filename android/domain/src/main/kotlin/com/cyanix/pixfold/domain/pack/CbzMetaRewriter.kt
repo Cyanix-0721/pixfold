@@ -583,21 +583,30 @@ internal class StrictZipInputStream(
         if (remaining > 0) {
             (`in` as PushbackInputStream).unread(buf, this.len - remaining, remaining)
         }
-        val input = `in` as InputStream
-        val first = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val pushback = `in` as PushbackInputStream
+        val first = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         val signed = first == 0x0807_4b50L
         val crc = if (signed) {
-            readU32Strict(input, "ZIP Zip64 数据描述符截断")
+            readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         } else {
             first
         }
-        val firstSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        val secondSizeWord = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        if (forcedDescriptorMatches(crc, firstSizeWord, secondSizeWord)) {
-            return
+        val firstSizeWord = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        val secondSizeWord = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        if (
+            inf.bytesRead < MAX_U32 &&
+            inf.bytesWritten < MAX_U32 &&
+            forcedDescriptorMatches(crc, firstSizeWord, secondSizeWord)
+        ) {
+            // 当未压缩大小为 0 时，64 位 Zip64 描述符中 csize64 的高 32 位也是 0，
+            // 会与 32 位窄描述符的 (csize32, usize32=0) 碰撞；合法窄描述符后必为
+            // 下一个 ZIP 记录签名（PK..），绝不会是 0x00000000（64 位 usize64 的低 4 字节）。
+            if (inf.bytesWritten != 0L || peekU32OrNull(pushback) != 0L) {
+                return
+            }
         }
-        val uncompressedLow = readU32Strict(input, "ZIP Zip64 数据描述符截断")
-        val uncompressedHigh = readU32Strict(input, "ZIP Zip64 数据描述符截断")
+        val uncompressedLow = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
+        val uncompressedHigh = readU32Strict(pushback, "ZIP Zip64 数据描述符截断")
         val compressedSize = firstSizeWord or (secondSizeWord shl 32)
         val uncompressedSize = uncompressedLow or (uncompressedHigh shl 32)
         if (forcedDescriptorMatches(crc, compressedSize, uncompressedSize)) {
@@ -618,6 +627,20 @@ internal class StrictZipInputStream(
                 "invalid entry size (expected $uncompressedSize but got ${inf.bytesWritten} bytes)",
             )
         }
+    }
+
+    private fun peekU32OrNull(input: PushbackInputStream): Long? {
+        val peek = ByteArray(4)
+        var filled = 0
+        while (filled < 4) {
+            val read = input.read(peek, filled, 4 - filled)
+            if (read < 0) break
+            filled += read
+        }
+        if (filled > 0) {
+            input.unread(peek, 0, filled)
+        }
+        return if (filled == 4) u32At(peek, 0) else null
     }
 
     private fun forcedDescriptorMatches(

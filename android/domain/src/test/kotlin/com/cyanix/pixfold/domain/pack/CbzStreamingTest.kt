@@ -397,6 +397,77 @@ class CbzStreamingTest {
         assertTrue(seen.isEmpty(), "缺页卷不该报页进度，实际报了 $seen")
     }
 
+    @Test
+    fun `writeStreaming enforces time and limit boundaries, grows buffer, closes streams, and sets entry metadata`() {
+        assertFailsWith<IllegalArgumentException> {
+            CbzWriter.writeStreaming("<ComicInfo />", emptyList(), streamingPageByteSource { null }, ByteArrayOutputStream(), 0L)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CbzWriter.writeStreaming("<ComicInfo />", emptyList(), streamingPageByteSource { null }, ByteArrayOutputStream(), time, singlePassLimitBytes = -1)
+        }
+
+        // singlePassLimitBytes = 0：0 字节页单趟（1 次开流），1 字节页两趟（2 次开流）
+        val opensZeroLimit = mutableMapOf<String, Int>()
+        val closedZeroLimit = mutableMapOf<String, Int>()
+        val zeroLimitPages = listOf(CbzPageEntry("empty", "001.jpg"), CbzPageEntry("one", "002.jpg"))
+        val zeroLimitSource = streamingPageByteSource { id ->
+            opensZeroLimit[id] = (opensZeroLimit[id] ?: 0) + 1
+            val bytes = if (id == "empty") ByteArray(0) else byteArrayOf(42)
+            object : java.io.ByteArrayInputStream(bytes) {
+                override fun close() {
+                    closedZeroLimit[id] = (closedZeroLimit[id] ?: 0) + 1
+                    super.close()
+                }
+            }
+        }
+        val outZero = ByteArrayOutputStream()
+        CbzWriter.writeStreaming("<ComicInfo />", zeroLimitPages, zeroLimitSource, outZero, time, singlePassLimitBytes = 0)
+        assertEquals(1, opensZeroLimit["empty"], "0 字节页 ≤ 0 上限应只开 1 次流")
+        assertEquals(2, opensZeroLimit["one"], "1 字节页 > 0 上限应回退 2 趟")
+        assertEquals(opensZeroLimit, closedZeroLimit, "单趟与两趟打开的流必须全部关闭")
+
+        // 恰好等于上限 vs 上限 + 1，且触发 singlePassBuffer 跨 64 KiB 倍增，验证 ZipFile 的 size/compressedSize/time
+        val limit = 200 * 1024
+        val exactLimitPage = ByteArray(limit) { ((it * 13) % 251).toByte() }
+        val overLimitPage = ByteArray(limit + 1) { ((it * 17) % 251).toByte() }
+        val opens = mutableMapOf<String, Int>()
+        val closed = mutableMapOf<String, Int>()
+        val pages = listOf(CbzPageEntry("exact", "001.jpg"), CbzPageEntry("over", "002.jpg"))
+        val source = streamingPageByteSource { id ->
+            opens[id] = (opens[id] ?: 0) + 1
+            val payload = if (id == "exact") exactLimitPage else overLimitPage
+            object : java.io.ByteArrayInputStream(payload) {
+                override fun close() {
+                    closed[id] = (closed[id] ?: 0) + 1
+                    super.close()
+                }
+            }
+        }
+        val tmp = Files.createTempFile("cbz-stream-boundary-", ".cbz").toFile()
+        try {
+            tmp.outputStream().use { fos ->
+                CbzWriter.writeStreaming("<ComicInfo />", pages, source, fos, time, singlePassLimitBytes = limit)
+            }
+            assertEquals(1, opens["exact"], "恰好等于 singlePassLimitBytes 必须单趟")
+            assertEquals(2, opens["over"], "singlePassLimitBytes + 1 必须两趟")
+            assertEquals(opens, closed, "所有页流必须关闭")
+            ZipFile(tmp).use { zip ->
+                val e1 = zip.getEntry("001.jpg")!!
+                val e2 = zip.getEntry("002.jpg")!!
+                assertEquals(limit.toLong(), e1.size)
+                assertEquals(limit.toLong(), e1.compressedSize)
+                assertEquals(time, e1.time)
+                assertEquals((limit + 1).toLong(), e2.size)
+                assertEquals((limit + 1).toLong(), e2.compressedSize)
+                assertEquals(time, e2.time)
+                assertContentEquals(exactLimitPage, zip.getInputStream(e1).use { it.readBytes() })
+                assertContentEquals(overLimitPage, zip.getInputStream(e2).use { it.readBytes() })
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
 }
 
 /**
