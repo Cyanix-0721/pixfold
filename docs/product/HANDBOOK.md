@@ -613,7 +613,7 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 | **D2** 平台能力验证 | ✅ D2a 09-08 / D2b 五项齐、真机 5/5 | [`docs/phases/d2-platform.md`](../../docs/phases/d2-platform.md) |
 | **D3** 领域核心与适配层 | ✅ 完成 2026-10-05 | [`docs/phases/d3-domain-core.md`](../../docs/phases/d3-domain-core.md) |
 | **D4** MVP 闭环 | 🔄 D4b ✅ 完成 / D4a 进行中 | [`docs/phases/d4-mvp.md`](../../docs/phases/d4-mvp.md)（早期留痕）；后续轮次与 `d4/ui-redesign` 见 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」与 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md) |
-| **D5** 增强功能 | ⬜ 未开始（D4a + D5 同轮 UI 重构已在 `d4/ui-redesign` 离线收口，待真机核对） | 见下 §9.8 及 [`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](../superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) |
+| **D5** 增强功能 | ⬜ 未开始（D4a + D5 同轮 UI 重构已完成 r1–r12 真机验收并合回 `dev`，合并提交 `e6a35e3`） | 见下 §9.8 及 [`docs/superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md`](../superpowers/specs/2026-12-15-d4a-d5-ui-redesign-design.md) |
 
 **历轮索引**（历史引用 `§9.1「<轮次名>」` 一律落到此表）
 
@@ -642,7 +642,7 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 > `set` = [`settings-and-theme.md`](../../docs/phases/settings-and-theme.md)，
 > `d3` = [`d3-domain-core.md`](../../docs/phases/d3-domain-core.md)。
 > **D4 的历轮留痕**：2026-10-19 起至工作流 C 在 [`docs/phases/d4-mvp.md`](../../docs/phases/d4-mvp.md)；
-> 后续 D4a 打磨、Rust 核心迁移与 `d4/ui-redesign`（S0–S9 与离线质量加固，待真机核对）逐轮索引在 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」，
+> 后续 D4a 打磨、Rust 核心迁移与 `d4/ui-redesign`（S0–S9 与离线质量加固，已完成 r1–r12 真机验收并合回 `dev`，合并提交 `e6a35e3`）逐轮索引在 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」，
 > 联合真机总验收清单见 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md)。因 D4a 仍在进行中，不在上表逐条列出。
 
 **编号规则（防止编号再次错位）**
