@@ -1,5 +1,10 @@
 package com.cyanix.pixfold.domain.bench
 
+import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.NameProposal
+import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.naming.OpStatus
+import com.cyanix.pixfold.domain.naming.RenameOp
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
 import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.plan.ExecEntry
@@ -170,6 +175,88 @@ class ActivityHistoryTest {
         assertTrue(groups[0].epochDay > groups[1].epochDay)
         assertEquals(listOf("dst-a"), groups[0].records.map { it.id })
         assertEquals(listOf("dst-b"), groups[1].records.map { it.id })
+    }
+
+    @Test
+    fun `cancelled CBZ update report is recorded as skipped instead of failed`() {
+        val report = buildCbzUpdateReport(
+            listOf(
+                Triple("cbz-1", "Big.cbz", CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled)),
+            ),
+        )
+        assertEquals(0, report.failedCount)
+        assertEquals(1, report.skippedCount)
+        assertEquals(0, report.succeededCount)
+        assertEquals(ExecOutcome.Skipped, report.entries.single().outcome)
+
+        val record = createActivityRecord(
+            id = "act-cancel",
+            kind = ActivityKind.UpdateMetadata,
+            timestampEpochMs = 20_000L,
+            workspaceName = "test",
+            report = report,
+        )
+        assertFalse(record.canRetryFailed, "取消的元数据更新不得提供重试失败项")
+        assertEquals(1, record.cancelledCount)
+        assertTrue(record.isCancelledRun)
+        assertTrue(filterActivityRecords(listOf(record), ActivityFilter.WithFailures).isEmpty())
+
+        // 真实失败理由保留特定 TextKey（而非退回通用 OutcomeFailed）
+        val readFail = buildCbzUpdateReport(
+            listOf(Triple("cbz-2", "Bad.cbz", CbzMetaUpdateOutcome.Failed(UpdateFailure.ReadFailed))),
+        )
+        assertEquals(TextKey.UpdateFailReadFailed, readFail.entries.single().reason?.key)
+    }
+
+    @Test
+    fun `buildRetryRenameOps preserves intendedTarget, skips collisions, and falls back for legacy entries`() {
+        val itemB = SourceItem("b", "c1", "r8_s6_retry_test", "b", "jpg", 10L, 1L, null, 1, uri = "content://b")
+        val item001 = SourceItem("a", "c1", "r8_s6_retry_test", "r8_s6_retry_test_001", "jpg", 10L, 2L, null, 2, uri = "content://a")
+        val itemC = SourceItem("c", "c1", "r8_s6_retry_test", "c", "jpg", 10L, 3L, null, 3, uri = "content://c")
+        val itemD = SourceItem("d", "c1", "r8_s6_retry_test", "d", "jpg", 10L, 4L, null, 4, uri = "content://d")
+        val col = ImageCollection(
+            id = "c1",
+            name = "r8_s6_retry_test",
+            rootDirName = "r8_s6_retry_test",
+            images = listOf(itemB, item001, itemC, itemD),
+        )
+        val fallback = listOf(
+            RenameOp(NameProposal(itemB, "r8_s6_retry_test_001.jpg"), OpStatus.Ok, null),
+            RenameOp(NameProposal(itemD, "fallback_004.jpg"), OpStatus.Ok, null),
+        )
+        val failedEntries = listOf(
+            ExecEntry(
+                id = "b",
+                label = "b.jpg",
+                outcome = ExecOutcome.Failed,
+                reason = Msg(TextKey.RenameFailIo),
+                intendedTarget = "r8_s6_retry_test_002.jpg",
+            ),
+            ExecEntry(
+                id = "c",
+                label = "c.jpg",
+                outcome = ExecOutcome.Failed,
+                reason = Msg(TextKey.RenameFailIo),
+                intendedTarget = "r8_s6_retry_test_001.jpg",
+            ),
+            ExecEntry(
+                id = "d",
+                label = "d.jpg",
+                outcome = ExecOutcome.Failed,
+                reason = Msg(TextKey.RenameFailIo),
+                intendedTarget = null,
+            ),
+        )
+
+        val retryOps = buildRetryRenameOps(listOf(col), failedEntries, fallback)
+
+        assertEquals(3, retryOps.size)
+        assertEquals("r8_s6_retry_test_002.jpg", retryOps[0].finalName)
+        assertEquals(OpStatus.Ok, retryOps[0].status)
+        assertEquals("r8_s6_retry_test_001.jpg", retryOps[1].finalName)
+        assertEquals(OpStatus.Skipped, retryOps[1].status, "同目录已有同名文件时应跳过，避免 SAF 自动改名 (1)")
+        assertEquals("fallback_004.jpg", retryOps[2].finalName)
+        assertEquals(OpStatus.Ok, retryOps[2].status)
     }
 
     private fun sampleRecord(

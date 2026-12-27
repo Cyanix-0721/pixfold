@@ -1099,28 +1099,84 @@ fn parse_central_entry_fields(rest: &[u8], extra: &[u8]) -> Result<CentralEntryF
     let mut local_offset = u64::from(local_offset32);
     let mut disk_start = u32::from(disk_start16);
 
-    if uncompressed_size32 == u32::MAX
-        || compressed_size32 == u32::MAX
-        || local_offset32 == u32::MAX
-        || disk_start16 == u16::MAX
-    {
+    let need_u = uncompressed_size32 == u32::MAX;
+    let need_c = compressed_size32 == u32::MAX;
+    let need_o = local_offset32 == u32::MAX;
+    let need_d = disk_start16 == u16::MAX;
+
+    if need_u || need_c || need_o || need_d {
         let data = find_extra_field(extra, ZIP64_EXTRA_ID).ok_or_else(|| {
             CoreError::Io(
                 "中央目录项使用了 Zip64 字段，但 extra 缺少有效的 0x0001 字段".to_string(),
             )
         })?;
-        let mut pos = 0usize;
-        if uncompressed_size32 == u32::MAX {
-            uncompressed_size = take_u64_le(data, &mut pos, "未压缩大小")?;
+        let strict_len = (if need_u { 8 } else { 0 })
+            + (if need_c { 8 } else { 0 })
+            + (if need_o { 8 } else { 0 })
+            + (if need_d { 4 } else { 0 });
+
+        let mut handled_legacy = false;
+        if data.len() > strict_len {
+            if (!need_u || !need_c) && need_o && (data.len() == 24 || data.len() == 28) {
+                let cand_u = u64_at(data, 0);
+                let cand_c = u64_at(data, 8);
+                let cand_o = u64_at(data, 16);
+                if (!need_u && cand_u != u64::from(uncompressed_size32))
+                    || (!need_c && cand_c != u64::from(compressed_size32))
+                {
+                    return Err(CoreError::Io(
+                        "中央目录项 Zip64 extra 与 32 位大小字段不一致".to_string(),
+                    ));
+                }
+                let cand_d = if need_d {
+                    if data.len() != 28 {
+                        return Err(CoreError::Io(
+                            "中央目录项 Zip64 extra 缺少分卷号".to_string(),
+                        ));
+                    }
+                    u32_at(data, 24)
+                } else if data.len() == 28 {
+                    let d = u32_at(data, 24);
+                    if d != u32::from(disk_start16) {
+                        return Err(CoreError::Io(
+                            "中央目录项 Zip64 extra 与 16 位分卷号不一致".to_string(),
+                        ));
+                    }
+                    d
+                } else {
+                    u32::from(disk_start16)
+                };
+                uncompressed_size = cand_u;
+                compressed_size = cand_c;
+                local_offset = cand_o;
+                disk_start = cand_d;
+                handled_legacy = true;
+            } else if !need_u && need_c && !need_o && !need_d && data.len() == 16 {
+                let cand_u = u64_at(data, 0);
+                if cand_u != u64::from(uncompressed_size32) {
+                    return Err(CoreError::Io(
+                        "中央目录项 Zip64 extra 与 32 位未压缩大小不一致".to_string(),
+                    ));
+                }
+                compressed_size = u64_at(data, 8);
+                handled_legacy = true;
+            }
         }
-        if compressed_size32 == u32::MAX {
-            compressed_size = take_u64_le(data, &mut pos, "压缩大小")?;
-        }
-        if local_offset32 == u32::MAX {
-            local_offset = take_u64_le(data, &mut pos, "本地头偏移")?;
-        }
-        if disk_start16 == u16::MAX {
-            disk_start = take_u32_le(data, &mut pos, "分卷号")?;
+
+        if !handled_legacy {
+            let mut pos = 0usize;
+            if need_u {
+                uncompressed_size = take_u64_le(data, &mut pos, "未压缩大小")?;
+            }
+            if need_c {
+                compressed_size = take_u64_le(data, &mut pos, "压缩大小")?;
+            }
+            if need_o {
+                local_offset = take_u64_le(data, &mut pos, "本地头偏移")?;
+            }
+            if need_d {
+                disk_start = take_u32_le(data, &mut pos, "分卷号")?;
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.ui.settings
 
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -47,6 +48,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +81,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cyanix.pixfold.BuildConfig
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.data.SharedImportsCacheStats
@@ -86,8 +91,11 @@ import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
 import com.cyanix.pixfold.domain.settings.ColorStyle
+import com.cyanix.pixfold.domain.settings.DiskCacheLimitPresets
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
+import com.cyanix.pixfold.domain.settings.dontKillMyAppUrlFor
+import com.cyanix.pixfold.domain.settings.dontKillMyAppVendorLabel
 import com.cyanix.pixfold.ui.components.LANDSCAPE_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PORTRAIT_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PixFoldConfirmDialog
@@ -167,6 +175,10 @@ const val TAG_SETTINGS_COLUMNS_PORTRAIT = "settings-columns-portrait"
 const val TAG_SETTINGS_COLUMNS_LANDSCAPE = "settings-columns-landscape"
 const val TAG_SETTINGS_PREDICTIVE_BACK = "settings-predictive-back"
 const val TAG_SETTINGS_REFRESH_RATE = "settings-refresh-rate"
+const val TAG_SETTINGS_BATTERY_OPTIMIZATION = "settings-battery-optimization"
+const val TAG_SETTINGS_DONT_KILL_MY_APP = "settings-dont-kill-my-app"
+const val TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN = "settings-disk-cache-auto-clean"
+const val TAG_SETTINGS_DISK_CACHE_LIMIT = "settings-disk-cache-limit"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE = "settings-clear-share-cache"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG = "settings-clear-share-cache-dialog"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM = "settings-clear-share-cache-confirm"
@@ -216,9 +228,26 @@ fun SettingsScreen(
     supportedRefreshRates: List<Int> = rememberSupportedRefreshRates(),
     shareCacheStats: SharedImportsCacheStats = SharedImportsCacheStats(0, 0L),
     onClearShareCache: (suspend () -> SharedImportsCacheStats)? = null,
+    isBatteryOptimizationIgnored: Boolean? = null,
+    onRequestBatteryOptimization: (() -> Unit)? = null,
+    deviceManufacturer: String = Build.MANUFACTURER.orEmpty(),
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val openFailedMessage = stringResource(R.string.settings_open_failed)
+    var liveBatteryIgnored by remember(context) {
+        mutableStateOf(isIgnoringBatteryOptimizations(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                liveBatteryIgnored = isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val effectiveBatteryIgnored = isBatteryOptimizationIgnored ?: liveBatteryIgnored
     // `stringResource` 不能在 `semantics {}` 里调用(非 @Composable lambda),先取出。
     val backCd = stringResource(R.string.common_back)
     val isDark = when (settings.themeMode) {
@@ -431,7 +460,7 @@ fun SettingsScreen(
                 iconTone = SettingIconTone.Behavior,
                 checked = settings.predictiveBackAnimation,
                 tag = TAG_SETTINGS_PREDICTIVE_BACK,
-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 4),
                 onCheckedChange = { onChange(settings.copy(predictiveBackAnimation = it)) },
             )
             val preferredHz = settings.preferredRefreshRateHz
@@ -453,10 +482,46 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_speed,
                 iconTone = SettingIconTone.Behavior,
                 tag = TAG_SETTINGS_REFRESH_RATE,
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 4),
                 options = refreshOptions,
                 enabled = supportedRefreshRates.size > 1 || preferredHz != null,
                 onSelect = { onChange(settings.copy(preferredRefreshRateHz = it)) },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_battery_optimization),
+                description = stringResource(
+                    if (effectiveBatteryIgnored) {
+                        R.string.settings_battery_optimization_ignored
+                    } else {
+                        R.string.settings_battery_optimization_restricted
+                    },
+                ),
+                iconRes = R.drawable.ic_bolt,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_BATTERY_OPTIMIZATION,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 4),
+                onClick = {
+                    if (onRequestBatteryOptimization != null) {
+                        onRequestBatteryOptimization()
+                    } else {
+                        openBatteryOptimizationRequest(context, openFailedMessage)
+                    }
+                },
+            )
+            val vendorLabel = remember(deviceManufacturer) { dontKillMyAppVendorLabel(deviceManufacturer) }
+            val dkmaUrl = remember(deviceManufacturer) { dontKillMyAppUrlFor(deviceManufacturer) }
+            ActionRow(
+                label = stringResource(R.string.settings_dont_kill_my_app),
+                description = if (vendorLabel != null) {
+                    stringResource(R.string.settings_dont_kill_my_app_vendor_desc, vendorLabel)
+                } else {
+                    stringResource(R.string.settings_dont_kill_my_app_generic_desc)
+                },
+                iconRes = R.drawable.ic_open_in_new,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_DONT_KILL_MY_APP,
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 4),
+                onClick = { openExternalUrl(context, dkmaUrl, openFailedMessage) },
             )
         }
     }
@@ -464,13 +529,35 @@ fun SettingsScreen(
     val storageSection: @Composable (Boolean) -> Unit = { showHeader ->
         if (showHeader) SectionHeader(stringResource(R.string.settings_section_storage))
         SegmentedGroup {
+            SwitchRow(
+                label = stringResource(R.string.settings_disk_cache_auto_clean),
+                description = stringResource(R.string.settings_disk_cache_auto_clean_desc),
+                iconRes = R.drawable.ic_history,
+                iconTone = SettingIconTone.Behavior,
+                checked = settings.cleanCacheOnLaunch,
+                tag = TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                onCheckedChange = { onChange(settings.copy(cleanCacheOnLaunch = it)) },
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_disk_cache_limit),
+                current = diskCacheLimitLabel(settings.diskCacheLimitMb),
+                iconRes = R.drawable.ic_layers,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_DISK_CACHE_LIMIT,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                options = DiskCacheLimitPresets.optionsMb.map { mb ->
+                    mb to diskCacheLimitLabel(mb)
+                },
+                onSelect = { onChange(settings.copy(diskCacheLimitMb = it)) },
+            )
             ActionRow(
                 label = stringResource(R.string.settings_clear_share_cache),
                 description = cacheDescription,
                 iconRes = R.drawable.ic_folder_open,
                 iconTone = SettingIconTone.Behavior,
                 tag = TAG_SETTINGS_CLEAR_SHARE_CACHE,
-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
                 enabled = cacheEnabled,
                 onClick = { showClearShareCacheDialog = true },
             )
@@ -659,7 +746,10 @@ fun SettingsScreen(
                             clearingShareCache = false
                         }
                         clearedFeedback = freed
-                        currentCacheStats = SharedImportsCacheStats(0, 0L)
+                        currentCacheStats = SharedImportsCacheStats(
+                            fileCount = (currentCacheStats.fileCount - freed.fileCount).coerceAtLeast(0),
+                            totalBytes = (currentCacheStats.totalBytes - freed.totalBytes).coerceAtLeast(0L),
+                        )
                     }
                 }
             },
@@ -1400,4 +1490,11 @@ private fun languageLabel(language: AppLanguage): Int = when (language) {
     AppLanguage.System -> R.string.settings_theme_system
     AppLanguage.Chinese -> R.string.language_chinese
     AppLanguage.English -> R.string.language_english
+}
+
+@Composable
+private fun diskCacheLimitLabel(limitMb: Int?): String = when {
+    limitMb == null -> stringResource(R.string.cache_limit_unlimited)
+    limitMb >= 1024 && limitMb % 1024 == 0 -> stringResource(R.string.cache_limit_gb, limitMb / 1024)
+    else -> stringResource(R.string.cache_limit_mb, limitMb)
 }

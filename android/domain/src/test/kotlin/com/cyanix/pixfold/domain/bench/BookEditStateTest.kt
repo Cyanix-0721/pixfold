@@ -3,6 +3,7 @@ package com.cyanix.pixfold.domain.bench
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -162,6 +163,29 @@ class BookEditStateTest {
         assertEquals(2, replacedIds.toSet().size)
         assertEquals(samePick.uri, replaced.workingPages[0].item.uri)
         assertEquals(samePick.uri, replaced.workingPages[1].item.uri)
+    }
+
+    @Test
+    fun `applyBookEditToVolume clears stale packedPageCount for archive repack`() {
+        val orig = samplePages("arch", (1..21).map { it.toString().padStart(3, '0') })
+        val added = samplePages("extra", listOf("022", "023"))
+        val draft = applyAddPages(initialBookEditDraft(orig), added, AddPagePlacement.AtEnd)
+        val col = ImageCollection(
+            id = "arch-1",
+            name = "Book",
+            rootDirName = "Book",
+            seriesKey = "",
+            seriesName = "",
+            images = emptyList(),
+        )
+        val archiveVolume = comicVolumesFrom(listOf(col), "ws", { true })
+            .single()
+            .copy(packedPageCount = 21, included = false)
+
+        val edited = applyBookEditToVolume(archiveVolume, draft)
+
+        assertEquals(23, edited.pageCount, "改书后 pageCount 必须反映编辑后的 23 页，而非旧 packedPageCount=21")
+        assertEquals(23, buildPackagePlans(listOf(edited)).single().pageCount)
     }
 
     private fun samplePages(prefix: String, names: List<String>): List<SourceItem> =

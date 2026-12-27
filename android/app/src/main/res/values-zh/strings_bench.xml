@@ -167,6 +167,8 @@
     </plurals>
     <string name="batch_cbz_update_progress">正在更新第 %1$d / %2$d 本：%3$s</string>
     <string name="batch_cbz_update_result_summary">完成：成功 %1$d 本 · 失败 %2$d 本</string>
+    <string name="batch_cbz_update_result_cancelled">已取消：成功 %1$d 本 · 已取消 %2$d 本</string>
+    <string name="batch_cbz_update_status_cancelled">已取消</string>
     <plurals name="batch_cbz_update_retry_failed">
         <item quantity="other">重试失败项 (%1$d)</item>
     </plurals>
@@ -224,6 +226,8 @@
     <string name="workbench_back_to_pages">回页面继续调整</string>
     <string name="workbench_archive_no_inplace_title">归档文件不支持原地整理</string>
     <string name="workbench_archive_no_inplace_body">原地改名仅适用于普通图片目录。请改用「打包成 CBZ」以安全重建或更新该归档。</string>
+    <string name="workbench_share_no_inplace_title">外部分享副本不支持原地整理</string>
+    <string name="workbench_share_no_inplace_body">分享导入的图片位于临时只读工作区，无法原地改名。请改用「打包成 CBZ」并选择另存目录导出。</string>
     <string name="workbench_cbz_summary_target">将写入 1 个文件：%1$s</string>
     <plurals name="workbench_cbz_summary_meta_changes">
         <item quantity="other">%1$d 个元数据字段已变更</item>
@@ -294,6 +298,7 @@
     <string name="activity_kind_update_meta">更新元数据</string>
     <string name="activity_counts_ok_skip">成功 %1$d · 跳过 %2$d</string>
     <string name="activity_counts_ok_fail">成功 %1$d · 失败 %2$d</string>
+    <string name="activity_counts_ok_cancelled">成功 %1$d · 已取消 %2$d</string>
     <string name="activity_action_view_report">看报告</string>
     <string name="activity_action_retry_short">重试 %1$d 项</string>
     <string name="activity_retry_failed_btn">重试 %1$d 个失败项</string>
@@ -302,6 +307,7 @@
     <string name="activity_undone_badge">已撤销 %1$d 项</string>
     <string name="activity_retrying">正在重试失败项…</string>
     <string name="activity_snackbar_done">%1$s完成：成功 %2$d · 失败 %3$d</string>
+    <string name="activity_snackbar_cancelled">%1$s已取消：成功 %2$d · 已取消 %3$d</string>
     <string name="activity_snackbar_view">查看报告</string>
     <string name="activity_snackbar_undo">撤销</string>
     <string name="activity_retry_unavailable">当前无法定位可重试目标，请返回书架重新执行。</string>

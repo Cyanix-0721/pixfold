@@ -582,23 +582,66 @@ private fun resolveZip64EntryFields(
         val dataEnd = dataStart + dataSize
         if (dataEnd > extraEnd) return null
         if (headerId == ZIP64_EXTRA_HEADER_ID) {
+            val needU = uncompressedSize == 0xFFFFFFFFL
+            val needC = compressedSize == 0xFFFFFFFFL
+            val needO = localHeaderOffset == 0xFFFFFFFFL
+            val needD = diskStart == 0xFFFF
+            val strictLen = (if (needU) 8 else 0) +
+                (if (needC) 8 else 0) +
+                (if (needO) 8 else 0) +
+                (if (needD) 4 else 0)
+
+            // 兼容旧版 PixFold（cbfd5e1 之前）与部分第三方写入器：即使仅 offset 溢出，
+            // 仍写满 [uncompressed(8), compressed(8), offset(8)(, disk(4))]。
+            // 只有与非哨兵 32 位字段完全一致时才采纳，否则拒绝，绝不把 size 当 offset。
+            if (dataSize > strictLen) {
+                if ((!needU || !needC) && needO && (dataSize == 24 || dataSize == 28)) {
+                    val candU = le64(cd, dataStart)
+                    val candC = le64(cd, dataStart + 8)
+                    val candO = le64(cd, dataStart + 16)
+                    if ((!needU && candU != uncompressedSize) || (!needC && candC != compressedSize)) {
+                        return null
+                    }
+                    if (needD) {
+                        if (dataSize != 28 || le32u(cd, dataStart + 24) != 0L) return null
+                    } else if (dataSize == 28 && le32u(cd, dataStart + 24) != diskStart.toLong()) {
+                        return null
+                    }
+                    return ResolvedZip64Entry(
+                        compressedSize = candC,
+                        uncompressedSize = candU,
+                        localHeaderOffset = candO,
+                    )
+                }
+                if (!needU && needC && !needO && !needD && dataSize == 16) {
+                    val candU = le64(cd, dataStart)
+                    if (candU != uncompressedSize) return null
+                    val candC = le64(cd, dataStart + 8)
+                    return ResolvedZip64Entry(
+                        compressedSize = candC,
+                        uncompressedSize = uncompressedSize,
+                        localHeaderOffset = localHeaderOffset,
+                    )
+                }
+            }
+
             var cursor = dataStart
-            if (resolvedUncompressed == 0xFFFFFFFFL) {
+            if (needU) {
                 if (cursor + 8 > dataEnd) return null
                 resolvedUncompressed = le64(cd, cursor)
                 cursor += 8
             }
-            if (resolvedCompressed == 0xFFFFFFFFL) {
+            if (needC) {
                 if (cursor + 8 > dataEnd) return null
                 resolvedCompressed = le64(cd, cursor)
                 cursor += 8
             }
-            if (resolvedOffset == 0xFFFFFFFFL) {
+            if (needO) {
                 if (cursor + 8 > dataEnd) return null
                 resolvedOffset = le64(cd, cursor)
                 cursor += 8
             }
-            if (diskStart == 0xFFFF) {
+            if (needD) {
                 if (cursor + 4 > dataEnd) return null
                 if (le32u(cd, cursor) != 0L) return null
             }

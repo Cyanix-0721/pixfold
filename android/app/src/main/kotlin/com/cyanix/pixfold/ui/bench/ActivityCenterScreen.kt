@@ -570,10 +570,13 @@ private fun ActivityRecordRow(
     selected: Boolean = false,
 ) {
     val kindLabel = activityKindLabel(record.kind)
-    val countsText = if (record.failedCount > 0) {
-        stringResource(R.string.activity_counts_ok_fail, record.succeededCount, record.failedCount)
-    } else {
-        stringResource(R.string.activity_counts_ok_skip, record.succeededCount, record.skippedCount)
+    val countsText = when {
+        record.failedCount > 0 ->
+            stringResource(R.string.activity_counts_ok_fail, record.succeededCount, record.failedCount)
+        record.cancelledCount > 0 ->
+            stringResource(R.string.activity_counts_ok_cancelled, record.succeededCount, record.cancelledCount)
+        else ->
+            stringResource(R.string.activity_counts_ok_skip, record.succeededCount, record.skippedCount)
     }
     val actionText = if (record.canRetryFailed) {
         stringResource(R.string.activity_action_retry_short, record.failedCount)

@@ -46,6 +46,7 @@ class PackProgressDialogTest {
         pageDone: Int? = 50,
         pageTotal: Int? = 100,
         volumeLabel: String? = null,
+        pagePhase: com.cyanix.pixfold.data.task.PagePhase = com.cyanix.pixfold.data.task.PagePhase.Writing,
     ) {
         rule.setContent {
             PixFoldTheme {
@@ -54,6 +55,7 @@ class PackProgressDialogTest {
                     pageDone = pageDone,
                     pageTotal = pageTotal,
                     volumeLabel = volumeLabel,
+                    pagePhase = pagePhase,
                     onCancel = {},
                 )
             }
@@ -164,7 +166,31 @@ class PackProgressDialogTest {
     fun `centre readout mixes the volume and page progress`() {
         render()
         rule.onNodeWithTag(TAG_PACK_PROGRESS_PERCENT)
-            .assertTextEquals("37%")
+            .assertTextEquals("41%")
+    }
+
+    @Test
+    fun `centre readout stays monotonic across checking and writing phases`() {
+        render(
+            progress = TaskProgress(total = 1, done = 0),
+            pageDone = 1599,
+            pageTotal = 1599,
+            pagePhase = com.cyanix.pixfold.data.task.PagePhase.Checking,
+        )
+        rule.onNodeWithTag(TAG_PACK_PROGRESS_PERCENT)
+            .assertTextEquals("30%")
+    }
+
+    @Test
+    fun `centre readout enters writing phase above checking weight`() {
+        render(
+            progress = TaskProgress(total = 1, done = 0),
+            pageDone = 145,
+            pageTotal = 1599,
+            pagePhase = com.cyanix.pixfold.data.task.PagePhase.Writing,
+        )
+        rule.onNodeWithTag(TAG_PACK_PROGRESS_PERCENT)
+            .assertTextEquals("36%")
     }
 
     @Test

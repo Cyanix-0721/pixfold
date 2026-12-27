@@ -110,6 +110,7 @@ fun executeRenamePlanReal(
                     label = op.proposal.image.fileName,
                     outcome = ExecOutcome.Failed,
                     reason = Msg(TextKey.RenameFailNoUri),
+                    intendedTarget = op.finalName.takeIf { it.isNotBlank() },
                 )
 
                 else -> {
@@ -132,6 +133,7 @@ fun executeRenamePlanReal(
                             // 失败行用**原名**做标签:此刻磁盘上还是旧名字,
                             // 用户要按旧名去文件管理器里找那张图。
                             reason = Msg(TextKey.RenameFailIo),
+                            intendedTarget = op.finalName.takeIf { it.isNotBlank() },
                         )
                     }
                 }

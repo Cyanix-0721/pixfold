@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,6 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.BatchCbzUpdateSessionController
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskRequest
+import com.cyanix.pixfold.data.task.PackTaskSettled
+import com.cyanix.pixfold.data.task.PackTaskState
+import com.cyanix.pixfold.data.task.TaskNotificationTarget
+import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
 import com.cyanix.pixfold.domain.bench.BatchMetaDraft
@@ -103,11 +111,13 @@ import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 import com.cyanix.pixfold.ui.library.PackExecutorPort
+import com.cyanix.pixfold.ui.library.PackLiveProgress
 import com.cyanix.pixfold.ui.library.PackPreflightPanel
 import com.cyanix.pixfold.ui.library.PackPreviewPage
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
 import com.cyanix.pixfold.ui.library.TAG_PACK_EXECUTION_ERROR
+import com.cyanix.pixfold.ui.library.executePackWithLiveProgress
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
 import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
 import com.cyanix.pixfold.ui.plan.TAG_REPORT_DONE
@@ -725,6 +735,9 @@ fun BatchCbzUpdatePanel(
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     sessionController: BatchCbzUpdateSessionController? = null,
     imeVisibleOverride: Boolean? = null,
+    workspaceTreeUri: String? = null,
+    workspaceRootName: String = "",
+    foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
 ) {
     val sheet = remember(selectedVolumes, probedById) {
         buildBatchCbzUpdateSheet(selectedVolumes, probedById)
@@ -756,13 +769,19 @@ fun BatchCbzUpdatePanel(
     val finishedOnce = sessionController?.finishedOnce ?: localFinishedOnce
 
     val failedEntries = remember(sheet.entries, outcomes) {
-        sheet.entries.filter { outcomes[it.volume.id] is CbzMetaUpdateOutcome.Failed }
+        sheet.entries.filter {
+            val outcome = outcomes[it.volume.id]
+            outcome is CbzMetaUpdateOutcome.Failed && outcome.reason != UpdateFailure.Cancelled
+        }
     }
     val succeededCount = remember(outcomes) {
         outcomes.values.count { it is CbzMetaUpdateOutcome.Updated }
     }
+    val cancelledCount = remember(outcomes) {
+        outcomes.values.count { it is CbzMetaUpdateOutcome.Failed && it.reason == UpdateFailure.Cancelled }
+    }
     val failedCount = remember(outcomes) {
-        outcomes.values.count { it is CbzMetaUpdateOutcome.Failed }
+        outcomes.values.count { it is CbzMetaUpdateOutcome.Failed && it.reason != UpdateFailure.Cancelled }
     }
 
     val dismissPanel: () -> Unit = {
@@ -770,19 +789,24 @@ fun BatchCbzUpdatePanel(
         onDismiss()
     }
 
+    val hasUpdateBackend = metaUpdater != null || (foregroundMetaEnqueuer != null && workspaceTreeUri != null)
+
     fun runBatch(targets: List<BatchCbzVolumeDiff>) {
-        val updater = metaUpdater ?: return
-        if (targets.isEmpty()) return
+        if (targets.isEmpty() || !hasUpdateBackend) return
         if (sessionController != null) {
             sessionController.start(
                 targets = targets,
-                metaUpdater = updater,
+                metaUpdater = metaUpdater,
                 onVolumeUpdated = onVolumeUpdated,
                 onWorkspaceMutated = onWorkspaceMutated,
                 onActivityRecorded = onActivityRecorded,
+                workspaceTreeUri = workspaceTreeUri,
+                workspaceRootName = workspaceRootName,
+                foregroundMetaEnqueuer = foregroundMetaEnqueuer,
             )
             return
         }
+        val updater = metaUpdater ?: return
         val token = CancellationToken()
         localCancelToken = token
         localCancelling = false
@@ -798,7 +822,12 @@ fun BatchCbzUpdatePanel(
             var anyUpdated = false
             try {
                 for ((idx, entry) in targets.withIndex()) {
-                    if (token.isCancelled) break
+                    if (token.isCancelled) {
+                        val cancelledMap = localOutcomes.toMutableMap()
+                        cancelledMap[entry.volume.id] = CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled)
+                        localOutcomes = cancelledMap
+                        continue
+                    }
                     localCurrentIndex = idx + 1
                     localCurrentName = entry.displayName
                     val result = withCancellationToken(token) {
@@ -860,11 +889,19 @@ fun BatchCbzUpdatePanel(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = if (finishedOnce) {
-                        stringResource(
-                            R.string.batch_cbz_update_result_summary,
-                            succeededCount,
-                            failedCount,
-                        )
+                        if (cancelledCount > 0 && failedCount == 0) {
+                            stringResource(
+                                R.string.batch_cbz_update_result_cancelled,
+                                succeededCount,
+                                cancelledCount,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.batch_cbz_update_result_summary,
+                                succeededCount,
+                                failedCount,
+                            )
+                        }
                     } else {
                         stringResource(
                             R.string.batch_cbz_update_summary,
@@ -882,7 +919,7 @@ fun BatchCbzUpdatePanel(
                 ) {
                     Text(
                         text = stringResource(
-                            if (metaUpdater == null) {
+                            if (!hasUpdateBackend) {
                                 R.string.batch_cbz_update_unavailable
                             } else {
                                 R.string.batch_cbz_update_warning
@@ -892,6 +929,24 @@ fun BatchCbzUpdatePanel(
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
+                }
+                val bannerError = when {
+                    sessionController?.busyError == true -> stringResource(R.string.pack_error_busy)
+                    else -> sessionController?.errorMessage
+                }
+                if (!bannerError.isNullOrBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = bannerError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                 }
                 if (running) {
                     Text(
@@ -988,7 +1043,7 @@ fun BatchCbzUpdatePanel(
         } else if (!running) {
             Button(
                 onClick = { runBatch(sheet.entries) },
-                enabled = metaUpdater != null && sheet.entries.isNotEmpty(),
+                enabled = hasUpdateBackend && sheet.entries.isNotEmpty(),
                 shapes = ButtonDefaults.shapes(),
                 modifier = btnMod
                     .heightIn(min = 48.dp)
@@ -1131,15 +1186,19 @@ private fun BatchCbzDiffCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (outcome != null) {
+                    val isCancelled = outcome is CbzMetaUpdateOutcome.Failed &&
+                        outcome.reason == UpdateFailure.Cancelled
                     Text(
-                        text = when (outcome) {
-                            is CbzMetaUpdateOutcome.Updated -> textOf(ExecOutcome.Succeeded.textKey)
-                            is CbzMetaUpdateOutcome.Failed -> textOf(ExecOutcome.Failed.textKey)
+                        text = when {
+                            outcome is CbzMetaUpdateOutcome.Updated -> textOf(ExecOutcome.Succeeded.textKey)
+                            isCancelled -> stringResource(R.string.batch_cbz_update_status_cancelled)
+                            else -> textOf(ExecOutcome.Failed.textKey)
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = when (outcome) {
-                            is CbzMetaUpdateOutcome.Updated -> MaterialTheme.colorScheme.primary
-                            is CbzMetaUpdateOutcome.Failed -> MaterialTheme.colorScheme.error
+                        color = when {
+                            outcome is CbzMetaUpdateOutcome.Updated -> MaterialTheme.colorScheme.primary
+                            isCancelled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
                         },
                     )
                 }
@@ -1177,7 +1236,10 @@ private fun BatchCbzDiffCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (outcome is CbzMetaUpdateOutcome.Failed && !outcome.detail.isNullOrBlank()) {
+            if (outcome is CbzMetaUpdateOutcome.Failed &&
+                outcome.reason != UpdateFailure.Cancelled &&
+                !outcome.detail.isNullOrBlank()
+            ) {
                 Text(
                     text = outcome.detail.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
@@ -1202,8 +1264,10 @@ fun BatchPackScreen(
     onWorkspaceMutated: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    foregroundPackLauncher: com.cyanix.pixfold.ui.library.ForegroundPackLauncher? = null,
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    probingArchives: Boolean = false,
 ) {
     var activeVolumeId by remember {
         mutableStateOf(volumes.firstOrNull()?.id.orEmpty())
@@ -1217,7 +1281,7 @@ fun BatchPackScreen(
     var packUndoMessage by remember { mutableStateOf<Msg?>(null) }
     var executing by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
-    val progressState = remember { mutableStateOf<TaskProgress?>(null) }
+    val liveProgressState = remember { mutableStateOf<PackLiveProgress?>(null) }
     var executionError by remember { mutableStateOf<String?>(null) }
     var cancelToken by remember { mutableStateOf<CancellationToken?>(null) }
     var preflight by remember { mutableStateOf<PackUiPreflight?>(null) }
@@ -1225,6 +1289,38 @@ fun BatchPackScreen(
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val currentExecutor by rememberUpdatedState(packExecutor)
+    val currentForegroundLauncher by rememberUpdatedState(foregroundPackLauncher)
+    val busState by PackTaskBus.state.collectAsState()
+    val fgRunning = (busState as? PackTaskState.Running)?.takeIf {
+        foregroundPackLauncher != null &&
+            it.ownerTag == foregroundPackLauncher.ownerTag &&
+            it.kind == ForegroundTaskKind.Pack
+    }
+
+    LaunchedEffect(busState, foregroundPackLauncher?.ownerTag) {
+        val owner = foregroundPackLauncher?.ownerTag ?: return@LaunchedEffect
+        val outcome = PackTaskBus.consumeResultFor(owner) ?: return@LaunchedEffect
+        when (outcome) {
+            is PackTaskSettled.Done -> {
+                packReport = outcome.report
+                reportEpoch++
+                onActivityRecorded(ActivityKind.Package, outcome.report)
+                onWorkspaceMutated()
+            }
+            is PackTaskSettled.Cancelled -> {
+                packReport = outcome.report
+                reportEpoch++
+                onActivityRecorded(ActivityKind.Package, outcome.report)
+                onWorkspaceMutated()
+            }
+            is PackTaskSettled.Rejected -> executionError = outcome.message
+            is PackTaskSettled.Error -> executionError = outcome.message
+            is PackTaskSettled.MetaUpdateDone -> Unit
+        }
+    }
+
+    val effectiveExecuting = executing || fgRunning != null
+    val effectiveCancelling = if (fgRunning != null) fgRunning.cancelling else cancelling
     val scopedState = remember(rootPath, volumes, activeVolumeId) {
         val resolvedActive = volumes.firstOrNull { it.id == activeVolumeId }?.id
             ?: volumes.firstOrNull()?.id.orEmpty()
@@ -1233,6 +1329,20 @@ fun BatchPackScreen(
             volumes = volumes,
             activeVolumeId = resolvedActive,
         )
+    }
+    val effectiveLiveProgressProvider: () -> PackLiveProgress? = {
+        if (fgRunning != null) {
+            PackLiveProgress(
+                progress = fgRunning.progress,
+                pageDone = fgRunning.pageDone,
+                pageTotal = fgRunning.pageTotal,
+                pagePhase = fgRunning.pagePhase,
+                volumeLabel = fgRunning.currentItemName
+                    ?: scopedState.activeVolume.dirPath.ifEmpty { scopedState.activeVolume.cbzFileName },
+            )
+        } else {
+            liveProgressState.value
+        }
     }
 
     LaunchedEffect(volumes, conflictPolicy, sourcePolicy) {
@@ -1261,8 +1371,28 @@ fun BatchPackScreen(
         confirmFlow = next
         if (done) {
             val plans = buildPackagePlans(volumes, conflictPolicy, sourcePolicy)
+            val fgLauncher = currentForegroundLauncher
             val executor = packExecutor
-            if (executor == null) {
+            if (fgLauncher != null) {
+                executionError = null
+                val request = PackTaskRequest(
+                    treeUri = fgLauncher.treeUri,
+                    rootDisplayName = fgLauncher.rootDisplayName,
+                    plans = plans,
+                    workspaceName = fgLauncher.workspaceName,
+                    ownerTag = fgLauncher.ownerTag,
+                    returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+                )
+                val accepted = try {
+                    fgLauncher.enqueue(request)
+                } catch (err: Exception) {
+                    executionError = err.message ?: resources.getString(R.string.pack_error_unknown)
+                    null
+                }
+                if (accepted == false) {
+                    executionError = resources.getString(R.string.pack_error_busy)
+                }
+            } else if (executor == null) {
                 val finished = executePackagePlans(plans)
                 packReport = finished
                 reportEpoch++
@@ -1272,21 +1402,21 @@ fun BatchPackScreen(
                 cancelToken = token
                 executing = true
                 cancelling = false
-                progressState.value = null
+                liveProgressState.value = null
                 executionError = null
                 scope.launch {
                     val outcome = try {
-                        withCancellationToken(token) {
-                            executor.execute(
-                                plans = plans,
-                                token = token,
-                                onProgress = { p -> progressState.value = p },
-                            )
-                        }
+                        executePackWithLiveProgress(
+                            executor = executor,
+                            plans = plans,
+                            token = token,
+                            onLiveProgress = { p -> liveProgressState.value = p },
+                        )
                     } finally {
                         executing = false
                         cancelling = false
                         cancelToken = null
+                        liveProgressState.value = null
                     }
                     when (outcome) {
                         is PackUiOutcome.Done -> {
@@ -1306,8 +1436,12 @@ fun BatchPackScreen(
     }
 
     val cancelExecutionAction: () -> Unit = {
-        cancelling = true
-        cancelToken?.cancel()
+        if (fgRunning != null) {
+            PackTaskBus.requestCancel()
+        } else {
+            cancelling = true
+            cancelToken?.cancel()
+        }
     }
 
     val currentReport = packReport
@@ -1380,6 +1514,13 @@ fun BatchPackScreen(
                                     )
                                 }
                             }
+                            if (probingArchives) {
+                                Text(
+                                    text = stringResource(R.string.workbench_archive_loading),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (preflight != null) {
                                 PackPreflightPanel(
                                     preflight = requireNotNull(preflight),
@@ -1406,7 +1547,7 @@ fun BatchPackScreen(
                         }
                     }
                 },
-                leftFooter = if (currentReport != null || !executing) {
+                leftFooter = if (currentReport != null || !effectiveExecuting) {
                     {
                         Row(
                             modifier = Modifier
@@ -1458,6 +1599,7 @@ fun BatchPackScreen(
                             } else {
                                 Button(
                                     onClick = startConfirmAction,
+                                    enabled = !probingArchives,
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1509,13 +1651,14 @@ fun BatchPackScreen(
                             onExecute = {},
                             showPlanSection = true,
                             onBack = onBack,
-                            executing = executing,
-                            progressProvider = { progressState.value },
+                            executing = effectiveExecuting,
+                            liveProgressProvider = effectiveLiveProgressProvider,
                             onCancelExecution = cancelExecutionAction,
-                            cancelling = cancelling,
+                            cancelling = effectiveCancelling,
                             executionError = executionError,
                             pagePreflight = preflight,
                             showVolumeSelector = true,
+                            confirmEnabled = !probingArchives,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1569,13 +1712,26 @@ fun BatchPackScreen(
                             onExecute = {},
                             showPlanSection = true,
                             onBack = onBack,
-                            executing = executing,
-                            progressProvider = { progressState.value },
+                            executing = effectiveExecuting,
+                            liveProgressProvider = effectiveLiveProgressProvider,
                             onCancelExecution = cancelExecutionAction,
-                            cancelling = cancelling,
+                            cancelling = effectiveCancelling,
                             executionError = executionError,
                             pagePreflight = preflight,
                             showVolumeSelector = true,
+                            confirmEnabled = !probingArchives,
+                            topHeaderContent = if (probingArchives) {
+                                {
+                                    Text(
+                                        text = stringResource(R.string.workbench_archive_loading),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),

@@ -227,5 +227,6 @@ fun applyBookEditToVolume(
             order = updatedPages,
         ),
         included = true,
+        packedPageCount = null,
     )
 }

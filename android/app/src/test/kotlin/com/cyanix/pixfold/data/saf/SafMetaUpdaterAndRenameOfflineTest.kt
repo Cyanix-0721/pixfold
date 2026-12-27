@@ -334,6 +334,43 @@ class SafMetaUpdaterAndRenameOfflineTest {
         assertFalse(undoActions.delete(uriPack), "重复删除已不存在的文档应返回 false 而非崩溃")
     }
 
+    @Test
+    fun `SafMetaUpdater updates sourceCbzFileName on disk even when output cbzFileName was edited`() {
+        val page1 = "page-1-source-name".toByteArray(Charsets.UTF_8)
+        val realFile = writeStoredCbz(
+            relPath = "SeriesA/RealOnDisk.cbz",
+            comicInfoXml = "<ComicInfo><Title>旧标题</Title></ComicInfo>",
+            pages = listOf("001.jpg" to page1),
+        )
+        val updater = SafMetaUpdater(
+            context = context,
+            treeUri = provider.treeUri,
+            spaceBytesOf = { 500L * 1024 * 1024 },
+            dirOfVolume = { it.outputDir },
+            now = { FIXED_TIME },
+        )
+        val vol = volume(seriesDir = "SeriesA", cbzFileName = "998855.cbz")
+            .copy(sourceCbzFileName = "RealOnDisk.cbz")
+        val newXml = "<ComicInfo><Title>按源文件名更新</Title></ComicInfo>"
+        val plan = CbzMetaUpdatePlan(
+            volumeId = vol.id,
+            comicInfoXml = newXml,
+            targetDisplayName = vol.existingCbzFileName,
+            entryCount = 2,
+        )
+
+        val preflight = assertIs<UpdatePreflight.Ready>(updater.preflight(plan, vol))
+        assertTrue(preflight.estimatedReadBytes!! > 0L)
+        val outcome = updater.update(plan, vol, shouldStop = { false }, onProgress = { _, _ -> })
+        assertIs<CbzMetaUpdateOutcome.Updated>(outcome)
+        assertFalse(provider.fileAt("SeriesA/998855.cbz").exists(), "不得创建或误改编辑后的输出名")
+        ZipFile(realFile).use { zip ->
+            val xml = zip.getInputStream(zip.getEntry(CbzWriter.COMIC_INFO_ENTRY))
+                .use { it.readBytes().toString(Charsets.UTF_8) }
+            assertEquals(newXml, xml)
+        }
+    }
+
     private companion object {
         const val FIXED_TIME = 1_700_000_000_000L
     }

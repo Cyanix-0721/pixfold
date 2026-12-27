@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.TestText
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.ShareSourceInfo
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.library.LibraryState
@@ -165,6 +166,57 @@ class S3DualEndpointsTest {
         rule.onNodeWithText(TestText.of(R.string.workbench_folder_back_to_rules)).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_NAMING_PAGE).assertIsDisplayed()
+    }
+
+    @Test
+    fun `share loose images and archive omit in-place label in header when organize to folder is guarded`() {
+        val shareFolder = sampleFolder()
+        val shareVolume = comicVolumesFrom(listOf(shareFolder), "MyWorkspace", { false }).single()
+        var currentCollection by mutableStateOf(shareFolder)
+        var currentVolume by mutableStateOf(shareVolume)
+        var currentShareSource by mutableStateOf<ShareSourceInfo?>(ShareSourceInfo("MiXplorer"))
+
+        rule.setContent {
+            PixFoldTheme {
+                CollectionWorkbenchScreen(
+                    collection = currentCollection,
+                    volume = currentVolume,
+                    rootPath = "MyWorkspace",
+                    organizeState = organizeStateOf(listOf(currentCollection)),
+                    onOrganizeStateChange = {},
+                    namingState = NamingState(NamingScheme(rootDirName = currentCollection.name)),
+                    onNamingStateChange = {},
+                    endpoint = DeliveryEndpoint.OrganizeToFolder,
+                    onEndpointChange = {},
+                    onVolumeChange = {},
+                    onBack = {},
+                    initialTab = WorkbenchTab.Delivery,
+                    shareSource = currentShareSource,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val headerInplace = " · ${TestText.of(R.string.workbench_header_folder_inplace)}"
+        rule.onNodeWithText(TestText.of(R.string.workbench_share_no_inplace_title)).assertIsDisplayed()
+        rule.onNode(
+            hasText(headerInplace, substring = true),
+        ).assertDoesNotExist()
+
+        // 切换到归档文件同样不应显示「原地整理」
+        val archiveCol = sampleZip()
+        val archiveVol = comicVolumesFrom(listOf(archiveCol), "MyWorkspace", { false }).single()
+        rule.runOnIdle {
+            currentShareSource = null
+            currentCollection = archiveCol
+            currentVolume = archiveVol
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText(TestText.of(R.string.workbench_archive_no_inplace_title)).assertIsDisplayed()
+        rule.onNode(
+            hasText(headerInplace, substring = true),
+        ).assertDoesNotExist()
     }
 
     @Test

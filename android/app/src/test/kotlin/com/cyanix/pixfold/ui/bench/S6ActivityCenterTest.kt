@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,9 +28,12 @@ import com.cyanix.pixfold.domain.bench.InMemoryActivityHistoryStore
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
 import com.cyanix.pixfold.domain.bench.MAX_ACTIVITY_RECORDS
 import com.cyanix.pixfold.domain.bench.appendActivityRecord
+import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
 import com.cyanix.pixfold.domain.bench.createActivityRecord
 import com.cyanix.pixfold.domain.bench.failedEntriesOf
 import com.cyanix.pixfold.domain.bench.markActivityUndone
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.plan.ExecEntry
@@ -311,11 +315,16 @@ class S6ActivityCenterTest {
             workspaceTreeUri = "content://tree/workspace-1",
             report = ExecutionReport(
                 kind = ExecKind.Rename,
-                entries = listOf(ExecEntry("e1", "a.jpg", ExecOutcome.Succeeded, createdPath = "001.jpg")),
+                entries = listOf(
+                    ExecEntry("e1", "a.jpg", ExecOutcome.Succeeded, createdPath = "001.jpg"),
+                    ExecEntry("e2", "b.jpg", ExecOutcome.Failed, reason = Msg(TextKey.RenameFailIo), intendedTarget = "002.jpg"),
+                ),
             ),
         )
         store.saveRecords(listOf(rec))
-        assertEquals("content://tree/workspace-1", store.loadRecords().single().workspaceTreeUri)
+        val roundTripped = store.loadRecords().single()
+        assertEquals("content://tree/workspace-1", roundTripped.workspaceTreeUri)
+        assertEquals("002.jpg", roundTripped.report.entries[1].intendedTarget)
 
         // 注入损坏 reasonArgs（type=int, value=not_an_int）→ reason 整体置 null 而非静默丢参
         val corruptJson = """
@@ -435,6 +444,39 @@ class S6ActivityCenterTest {
         rule.waitForIdle()
         rule.onAllNodesWithTag(TAG_ACTIVITY_DETAIL_ROOT).assertCountEquals(0)
         undoGate.complete(Msg(TextKey.UndoNothing))
+    }
+
+    @Test
+    fun `cancelled update metadata activity shows cancelled count and hides retry action`() {
+        val cancelled = createActivityRecord(
+            id = "r-cancelled-meta",
+            kind = ActivityKind.UpdateMetadata,
+            timestampEpochMs = 1_797_700_050_000L,
+            workspaceName = "test",
+            report = buildCbzUpdateReport(
+                listOf(Triple("cbz-big", "Big.cbz", CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled))),
+            ),
+        )
+
+        rule.setContent {
+            PixFoldTheme {
+                ActivityCenterScreen(
+                    records = listOf(cancelled),
+                    onBack = {},
+                    onUndoRecord = { _, _ -> Msg(TextKey.UndoNothing) },
+                    onRetryFailed = { null },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText(TestText.of(R.string.activity_counts_ok_cancelled, 0, 1)).assertIsDisplayed()
+        rule.onNodeWithText(TestText.of(R.string.activity_action_view_report)).assertIsDisplayed()
+        rule.onAllNodesWithText(TestText.of(R.string.activity_counts_ok_fail, 0, 1)).assertCountEquals(0)
+        rule.onAllNodesWithText(TestText.of(R.string.activity_action_retry_short, 1)).assertCountEquals(0)
+        rule.onNodeWithTag(activityRowTag("r-cancelled-meta")).performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(TAG_ACTIVITY_RETRY_FAILED).assertCountEquals(0)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.activityRule_backOrTopBar() {

@@ -848,4 +848,45 @@ class CbzMetaRewriterStrictAndZip64Test {
             }
         }
     }
+
+    @Test
+    fun `accepts legacy 24-byte Zip64 central extra with offset-only sentinel and rejects size mismatch`() {
+        val payload = "legacy-zip64-entry".toByteArray()
+        val local = rawLocalHeader("001.jpg".toByteArray(), payload)
+
+        fun legacyCentralExtra(usize: Long, csize: Long, offset: Long): ByteArray {
+            val data = ByteArrayOutputStream()
+            writeU64(data, usize)
+            writeU64(data, csize)
+            writeU64(data, offset)
+            val raw = data.toByteArray()
+            val out = ByteArrayOutputStream()
+            writeU16(out, 0x0001)
+            writeU16(out, raw.size)
+            out.write(raw)
+            return out.toByteArray()
+        }
+
+        val validSpec = CentralSpec(
+            name = "001.jpg".toByteArray(),
+            crc = crc32Of(payload),
+            compressedSize = payload.size.toLong(),
+            uncompressedSize = payload.size.toLong(),
+            localOffset = 0xFFFF_FFFFL,
+            diskStart = 0,
+            extra = legacyCentralExtra(payload.size.toLong(), payload.size.toLong(), 0L),
+        )
+        val valid = local + buildZip64Tail(listOf(validSpec), local.size.toLong())
+        val out = ByteArrayOutputStream()
+        assertEquals(2, CbzMetaRewriter.rewrite(valid.inputStream(), out, xml, time, null))
+        assertContentEquals(payload, readZipEntries(out.toByteArray()).getValue("001.jpg").second)
+
+        val badSpec = validSpec.copy(
+            extra = legacyCentralExtra(payload.size.toLong() + 1L, payload.size.toLong(), 0L),
+        )
+        val bad = local + buildZip64Tail(listOf(badSpec), local.size.toLong())
+        assertFailsWith<IOException> {
+            CbzMetaRewriter.rewrite(bad.inputStream(), ByteArrayOutputStream(), xml, time, null)
+        }
+    }
 }

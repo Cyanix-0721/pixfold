@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
 import com.cyanix.pixfold.data.task.PackTaskBus
 import com.cyanix.pixfold.data.task.PackTaskRequest
 import com.cyanix.pixfold.data.task.PackTaskService
@@ -359,6 +360,7 @@ fun LibrarySteps(
     // 正在执行时,计划区与底栏都换形态(见 PackPreviewPage 的 executing 参数)。
     var executing by remember(stateKey) { mutableStateOf(false) }
     var progress by remember(stateKey) { mutableStateOf<TaskProgress?>(null) }
+    val liveProgressState = remember(stateKey) { mutableStateOf<PackLiveProgress?>(null) }
     // 执行器故障(拿不到授权 / 输出目录不可写)。与「报告里的失败项」分开显示:
     // 后者是部分成功,前者是压根没跑起来。
     var executionError by remember(stateKey) { mutableStateOf<String?>(null) }
@@ -454,11 +456,13 @@ fun LibrarySteps(
         if (!backgroundPacking) return@LaunchedEffect
         PackTaskBus.state.collect { busState ->
             val settled = busState as? PackTaskState.Settled ?: return@collect
+            if (settled.kind != ForegroundTaskKind.Pack || settled.ownerTag != null) return@collect
             when (val outcome = settled.outcome) {
                 is PackTaskSettled.Done -> report = outcome.report
                 is PackTaskSettled.Cancelled -> report = outcome.report
                 is PackTaskSettled.Rejected -> executionError = outcome.message
                 is PackTaskSettled.Error -> executionError = outcome.message
+                is PackTaskSettled.MetaUpdateDone -> Unit
             }
             PackTaskBus.consumeResult()
         }
@@ -565,12 +569,12 @@ fun LibrarySteps(
         updateTotal = 0
         updateCancelling = false
         updateTarget = volume
-        updateVolumeName = volume.cbzFileName
+        updateVolumeName = volume.existingCbzFileName
         scope.launch {
             val plan = CbzMetaUpdatePlan(
                 volumeId = volume.id,
                 comicInfoXml = ComicInfo.build(volume),
-                targetDisplayName = volume.cbzFileName,
+                targetDisplayName = volume.existingCbzFileName,
                 entryCount = 0,
             )
             val pre = withContext(Dispatchers.IO) {
@@ -583,7 +587,7 @@ fun LibrarySteps(
             if (updateRequestGen.value != reqGen || updateTarget?.id != volume.id) return@launch
             if (pre is UpdatePreflight.TargetMissing) {
                 updateTarget = null
-                updateResult = CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.cbzFileName)
+                updateResult = CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.existingCbzFileName)
                 return@launch
             }
             updatePreflight = pre
@@ -615,7 +619,7 @@ fun LibrarySteps(
         val plan = CbzMetaUpdatePlan(
             volumeId = volume.id,
             comicInfoXml = ComicInfo.build(volume),
-            targetDisplayName = volume.cbzFileName,
+            targetDisplayName = volume.existingCbzFileName,
             entryCount = updateEntryCount ?: 0,
         )
         scope.launch {
@@ -952,22 +956,20 @@ fun LibrarySteps(
                                             executing = true
                                             cancelling = false
                                             progress = null
+                                            liveProgressState.value = null
                                             executionError = null
                                             scope.launch {
                                                 val outcome = try {
-                                                    withCancellationToken(token) {
-                                                        executor.execute(
-                                                            plans = plans,
-                                                            token = token,
-                                                            // 回调在 IO 线程上;快照状态本身线程安全,
-                                                            // 但为了让 Compose 观察到变化,写回主线程。
-                                                            onProgress = { p ->
-                                                                if (packRunGen.value == myGen) {
-                                                                    progress = p
-                                                                }
-                                                            },
-                                                        )
-                                                    }
+                                                    executePackWithLiveProgress(
+                                                        executor = executor,
+                                                        plans = plans,
+                                                        token = token,
+                                                        shouldEmit = { packRunGen.value == myGen },
+                                                        onLiveProgress = { p ->
+                                                            liveProgressState.value = p
+                                                            progress = p?.progress
+                                                        },
+                                                    )
                                                 } finally {
                                                     // 无论成功、被拒、异常还是取消,都必须复位 ——
                                                     // 留在 executing 会让底栏永远停在「取消」,
@@ -977,6 +979,7 @@ fun LibrarySteps(
                                                         cancelling = false
                                                         cancelToken = null
                                                         progress = null
+                                                        liveProgressState.value = null
                                                     }
                                                 }
                                                 if (packRunGen.value == myGen) {
@@ -1001,6 +1004,7 @@ fun LibrarySteps(
                                 executing = effectiveExecuting,
                                 showProgressDialog = !isBackgroundRunning,
                                 progress = if (backgroundPacking || isBackgroundRunning) null else progress,
+                                liveProgressProvider = if (backgroundPacking || isBackgroundRunning) null else ({ liveProgressState.value }),
                                 pageDone = null,
                                 pageTotal = null,
                                 volumeLabel = null,

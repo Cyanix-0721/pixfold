@@ -289,7 +289,9 @@ class ShelfBatchStateTest {
         assertEquals(1, sheet.changedVolumeCount)
         assertEquals(5, sheet.changedFieldRowCount)
         val entry = sheet.entries.single()
-        assertEquals("fallback.cbz", entry.displayName)
+        // #r8-7：工作流 C 实际更新磁盘源文件名，标题为空时的兜底显示名也应使用源文件名而非编辑后的输出名。
+        assertEquals("AllDiff.cbz", entry.displayName)
+        assertEquals("AllDiff.cbz", entry.plan.targetDisplayName)
         val byField = entry.fieldChanges.associateBy { it.field }
         assertEquals("OldT", byField.getValue(MetaField.Title).beforeText)
         assertEquals("", byField.getValue(MetaField.Title).afterText)
@@ -301,6 +303,31 @@ class ShelfBatchStateTest {
         assertEquals("2", byField.getValue(MetaField.Volume).afterText)
         assertEquals("en", byField.getValue(MetaField.Language).beforeText)
         assertEquals("zh", byField.getValue(MetaField.Language).afterText)
+    }
+
+    @Test
+    fun `buildBatchCbzUpdateSheet fills entryCount from probed entries or falls back to volume pageCount`() {
+        val cbzProbed = cbzCollection("cbz-p", "Probed")
+        val volProbed = comicVolumesFrom(listOf(cbzProbed), "Root", { true }).single()
+        val probed = mapOf(
+            cbzProbed.id to probeCollection(cbzProbed) {
+                ArchiveIndexResult(
+                    entries = listOf(
+                        ArchiveEntryInfo("001.jpg", 10L),
+                        ArchiveEntryInfo("002.jpg", 10L),
+                        ArchiveEntryInfo("003.jpg", 10L),
+                    ),
+                    hasComicInfo = true,
+                )
+            },
+        )
+        val sheetProbed = buildBatchCbzUpdateSheet(listOf(volProbed), probed)
+        assertEquals(3, sheetProbed.entries.single().plan.entryCount)
+
+        val cbzFallback = folderCollection("cbz-f", "Fallback")
+        val volFallback = comicVolumesFrom(listOf(cbzFallback), "Root", { true }).single()
+        val sheetFallback = buildBatchCbzUpdateSheet(listOf(volFallback), emptyMap())
+        assertEquals(volFallback.pageCount, sheetFallback.entries.single().plan.entryCount)
     }
 
     @Test

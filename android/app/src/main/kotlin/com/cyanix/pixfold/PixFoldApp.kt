@@ -47,9 +47,11 @@ import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
 import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
-import com.cyanix.pixfold.data.cleanupStaleSharedImports
-import com.cyanix.pixfold.data.clearAllSharedImports
-import com.cyanix.pixfold.data.measureSharedImportsCache
+import com.cyanix.pixfold.data.applyDiskCachePolicy
+import com.cyanix.pixfold.data.clearDiskCache
+import com.cyanix.pixfold.data.measureDiskCache
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskService
 import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.ActivityRecord
@@ -447,8 +449,21 @@ fun PixFoldApp(
         mutableStateOf<com.cyanix.pixfold.domain.task.PackTaskSnapshot?>(null)
     }
     LaunchedEffect(Unit) {
+        val protectedIds = resolveProtectedShareBatchIds(
+            staging = activeSession.shareImportController.staging,
+            activeBatchId = activeSession.shareImportController.activeBatchId,
+            activeSharePlan = activeSharePlan,
+            hasShareRouteOnBackStack = activeSharePlan != null,
+        )
         withContext(Dispatchers.IO) {
-            cleanupStaleSharedImports(context.cacheDir)
+            applyDiskCachePolicy(
+                cacheDir = context.cacheDir,
+                cleanOnLaunch = settings.cleanCacheOnLaunch,
+                limitMb = settings.diskCacheLimitMb,
+                isAppLaunch = true,
+                protectedShareBatchIds = protectedIds,
+                skipRepackStage = PackTaskBus.isRunning(),
+            )
         }
     }
     LaunchedEffect(Unit) {
@@ -813,6 +828,13 @@ fun PixFoldApp(
                                 },
                                 metaUpdater = resolvedMetaUpdater,
                                 batchCbzUpdateController = activeSession.batchCbzUpdateController,
+                                workspaceTreeUri = packTreeUri?.toString(),
+                                workspaceRootName = workspaceHandle?.displayName.orEmpty(),
+                                foregroundMetaEnqueuer = if (metaUpdater == null && packTreeUri != null) {
+                                    { req -> PackTaskService.enqueueMetaUpdate(context, req) }
+                                } else {
+                                    null
+                                },
                                 onWorkspaceMutated = refreshAfterMutation,
                                 onActivityRecorded = { kind, report ->
                                     val rec = createActivityRecord(
@@ -842,6 +864,7 @@ fun PixFoldApp(
                     BatchPackRouteContent(
                         context = context,
                         collectionIds = route.collectionIds,
+                        collections = collections,
                         readyWorkspaceHandle = readyWorkspaceHandle,
                         workspaceHandle = workspaceHandle,
                         packTreeUri = packTreeUri,
@@ -849,6 +872,7 @@ fun PixFoldApp(
                         baseVolumes = baseVolumes,
                         libraryVolumes = libraryVolumes,
                         activeSession = activeSession,
+                        resolvedArchiveIndexProbe = resolvedArchiveIndexProbe,
                         outputExistsProbe = outputExistsProbe,
                         existingComicInfoProbe = existingComicInfoProbe,
                         onRefreshAfterMutation = refreshAfterMutation,
@@ -1007,28 +1031,69 @@ fun PixFoldApp(
                             resolvedActivityStore.saveRecords(next)
                             activitySnackbarRecord = rec
                         },
-                        onBack = { backStack.popOne() },
+                        onBack = {
+                            if (activeSharePlan != null && backStack.none { it is ShareImportRoute }) {
+                                activeSharePlan = null
+                                shareVolumesById = emptyMap()
+                            }
+                            backStack.popOne()
+                        },
                     )
                 }
 
                 composable<SettingsRoute> {
                     var shareCacheStats by remember { mutableStateOf(SharedImportsCacheStats(0, 0L)) }
+                    val activeProtectedIds = {
+                        resolveProtectedShareBatchIds(
+                            staging = activeSession.shareImportController.staging,
+                            activeBatchId = activeSession.shareImportController.activeBatchId,
+                            activeSharePlan = activeSharePlan,
+                            hasShareRouteOnBackStack = backStack.any {
+                                it is ShareImportRoute || it is CollectionWorkbenchRoute
+                            },
+                        )
+                    }
                     LaunchedEffect(Unit) {
                         shareCacheStats = withContext(Dispatchers.IO) {
-                            measureSharedImportsCache(context.cacheDir)
+                            measureDiskCache(context.cacheDir)
                         }
                     }
                     DestinationSurface {
                         SettingsScreen(
                             settings = displayedSettings,
-                            onChange = updateSettings,
+                            onChange = { next ->
+                                val prev = settings
+                                val policyChanged = next.diskCacheLimitMb != prev.diskCacheLimitMb
+                                updateSettings(next)
+                                if (policyChanged) {
+                                    val protectedIds = activeProtectedIds()
+                                    appScope.launch {
+                                        shareCacheStats = withContext(Dispatchers.IO) {
+                                            applyDiskCachePolicy(
+                                                cacheDir = context.cacheDir,
+                                                cleanOnLaunch = next.cleanCacheOnLaunch,
+                                                limitMb = next.diskCacheLimitMb,
+                                                isAppLaunch = false,
+                                                protectedShareBatchIds = protectedIds,
+                                                skipRepackStage = PackTaskBus.isRunning(),
+                                            )
+                                            measureDiskCache(context.cacheDir)
+                                        }
+                                    }
+                                }
+                            },
                             onBack = { backStack.popOne() },
                             onOpenLicenses = { backStack.add(LicensesRoute) },
                             shareCacheStats = shareCacheStats,
                             onClearShareCache = {
+                                val protectedIds = activeProtectedIds()
                                 val (freed, updatedStats) = withContext(Dispatchers.IO) {
-                                    val cleared = clearAllSharedImports(context.cacheDir)
-                                    cleared to measureSharedImportsCache(context.cacheDir)
+                                    val cleared = clearDiskCache(
+                                        cacheDir = context.cacheDir,
+                                        protectedShareBatchIds = protectedIds,
+                                        skipRepackStage = PackTaskBus.isRunning(),
+                                    )
+                                    cleared to measureDiskCache(context.cacheDir)
                                 }
                                 shareCacheStats = updatedStats
                                 freed
@@ -1351,5 +1416,37 @@ private fun ApplyAppLanguage(language: AppLanguage) {
         if (manager.applicationLocales != want) {
             manager.setApplicationLocales(want)
         }
+    }
+}
+
+private fun extractShareBatchId(plan: ShareImportPlan?): String? {
+    val colId = when (plan) {
+        is ShareImportPlan.DirectArchiveWorkbench -> plan.collection.id
+        is ShareImportPlan.MultiArchivePicker -> plan.collections.firstOrNull()?.id
+        is ShareImportPlan.LooseImagesWorkbench -> plan.collection.id
+        is ShareImportPlan.UnsupportedPayload, null -> null
+    } ?: return null
+    val parts = colId.split(':')
+    return if (parts.size >= 3 && parts[0] == "share" && parts[1].isNotBlank()) parts[1] else null
+}
+
+/**
+ * 解析当前需要保护、禁止自动/手动清理的分享暂存批次 ID 集合（#r10-1）。
+ *
+ * - 仅在正在拷贝暂存（`staging == true`）时保护 `activeBatchId`；
+ * - 仅在导航栈仍停留在分享页或工作台时保护 `activeSharePlan` 对应的批次；
+ * - 退出分享回首页/设置后返回空集，确保用户手动「清理临时缓存」能真实释放空间。
+ */
+internal fun resolveProtectedShareBatchIds(
+    staging: Boolean,
+    activeBatchId: String?,
+    activeSharePlan: ShareImportPlan?,
+    hasShareRouteOnBackStack: Boolean,
+): Set<String> = buildSet {
+    if (staging) {
+        activeBatchId?.takeIf { it.isNotBlank() }?.let(::add)
+    }
+    if (hasShareRouteOnBackStack) {
+        extractShareBatchId(activeSharePlan)?.let(::add)
     }
 }

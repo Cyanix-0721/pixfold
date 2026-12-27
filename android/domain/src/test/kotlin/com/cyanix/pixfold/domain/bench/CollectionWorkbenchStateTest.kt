@@ -498,4 +498,47 @@ class CollectionWorkbenchStateTest {
         assertTrue(cbzSummary.hasOutputConflict)
         assertTrue(cbzSummary.isArchiveSource)
     }
+
+    @Test
+    fun `archive CBZ delivery summary uses edited pageCount instead of stale probedSource`() {
+        val orig = (1..21).map { imageItem("orig-$it", it.toString().padStart(3, '0'), collectionId = "arch-cbz") }
+        val added = (22..23).map { imageItem("add-$it", it.toString().padStart(3, '0'), collectionId = "arch-cbz") }
+        val cbz = ImageCollection(
+            id = "arch-cbz",
+            name = "Book",
+            rootDirName = "Book",
+            images = emptyList(),
+            packedCbz = cbzItem("arch-cbz"),
+        )
+        val probed = ProbedSource(
+            collectionId = cbz.id,
+            sourceKind = ProbedSourceKind.Cbz,
+            role = ProbedRole.Collection,
+            entries = orig,
+            coverItem = orig.first(),
+            pageCount = 21,
+            hasComicInfo = true,
+            probeFailed = false,
+        )
+        val baseVolume = sampleVolume(pages = emptyList()).copy(packedPageCount = 21, included = false)
+        val draft = applyAddPages(initialBookEditDraft(orig), added, AddPagePlacement.AtEnd)
+        val editedVolume = applyBookEditToVolume(baseVolume, draft)
+
+        val summary = summarizeCbzDelivery(cbz, editedVolume, probedSource = probed, hasBookEdits = true)
+
+        assertEquals(23, editedVolume.pageCount)
+        assertEquals(23, summary.pageCount, "改书新增 2 页后交付摘要页数应为 23，而非陈旧的 probedSource.pageCount=21")
+    }
+
+    @Test
+    fun `editing cbzFileName refreshes outputExists against existingOutputNames snapshot`() {
+        val base = sampleVolume(outputExists = true).copy(
+            cbzFileName = "Vol_01.cbz",
+            existingOutputNames = setOf("Vol_01.cbz"),
+        )
+        val renamed = setMetaValue(base, MetaField.CbzName, MetaValue.Text("998877.cbz"))
+        assertFalse(renamed.outputExists)
+        val clashAgain = setMetaValue(renamed, MetaField.CbzName, MetaValue.Text("vol_01.cbz"))
+        assertTrue(clashAgain.outputExists)
+    }
 }

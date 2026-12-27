@@ -54,8 +54,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.PackTaskRequest
+import com.cyanix.pixfold.data.task.PagePhase
 import com.cyanix.pixfold.domain.comic.includedVolumes
 import com.cyanix.pixfold.domain.comic.previewOf
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.library.selectVolume
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -63,10 +66,13 @@ import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.SourcePolicy
+import com.cyanix.pixfold.domain.plan.VolumePackPlan
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.plan.effectiveDangerActions
 import com.cyanix.pixfold.domain.plan.planCountsOf
+import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.task.TaskProgress
+import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.components.PackProgressDialog
 import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.components.PixFoldEmptyState
@@ -125,6 +131,93 @@ const val TAG_PACK_VOLUME_ALL = "pack-volume-all"
  * 冲突策略 / 源目录策略 / 危险动作开关 + 操作清单( describe() 契约) + 两次确认 + 执行。
  * 预览仍由 [previewOf] 驱动,与计划**同源**(同一份页序快照),不会互相矛盾。
  */
+/**
+ * 前台服务打包入队描述符（供图集工作台与书架批量打包复用 `PackTaskService`）。
+ */
+data class ForegroundPackLauncher(
+    val treeUri: String,
+    val rootDisplayName: String,
+    val workspaceName: String,
+    val ownerTag: String,
+    val enqueue: (PackTaskRequest) -> Boolean,
+)
+
+/** 进程内打包执行时的实时双层进度快照（含页级进度、阶段与卷名）。 */
+data class PackLiveProgress(
+    val progress: TaskProgress,
+    val pageDone: Int? = null,
+    val pageTotal: Int? = null,
+    val pagePhase: PagePhase = PagePhase.Writing,
+    val volumeLabel: String? = null,
+)
+
+/**
+ * 统一的进程内打包执行包装器：预先发射 `0 / total`，并转发卷级、探测页级与写入页级回调。
+ */
+internal suspend fun executePackWithLiveProgress(
+    executor: PackExecutorPort,
+    plans: List<VolumePackPlan>,
+    token: CancellationToken,
+    shouldEmit: () -> Boolean = { true },
+    onLiveProgress: (PackLiveProgress?) -> Unit,
+): PackUiOutcome {
+    fun labelOf(index: Int): String? =
+        plans.getOrNull(index)?.let { it.volume.dirPath.ifEmpty { it.outputDisplay } }
+
+    val lock = Any()
+    var current = PackLiveProgress(
+        progress = TaskProgress(total = plans.size),
+        pageDone = null,
+        pageTotal = plans.firstOrNull()?.pageCount?.takeIf { it > 0 },
+        pagePhase = PagePhase.Checking,
+        volumeLabel = labelOf(0),
+    )
+    if (shouldEmit()) onLiveProgress(current)
+    return withCancellationToken(token) {
+        executor.execute(
+            plans = plans,
+            token = token,
+            onProgress = { p ->
+                val snapshot = synchronized(lock) {
+                    current = PackLiveProgress(
+                        progress = p,
+                        pageDone = null,
+                        pageTotal = plans.getOrNull(p.processed)?.pageCount?.takeIf { it > 0 },
+                        pagePhase = PagePhase.Checking,
+                        volumeLabel = labelOf(p.processed),
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+            onPageChecked = { volIdx, checked, total ->
+                val snapshot = synchronized(lock) {
+                    current = current.copy(
+                        pageDone = checked,
+                        pageTotal = total,
+                        pagePhase = PagePhase.Checking,
+                        volumeLabel = labelOf(volIdx) ?: current.volumeLabel,
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+            onPageWritten = { volIdx, done, total ->
+                val snapshot = synchronized(lock) {
+                    current = current.copy(
+                        pageDone = done,
+                        pageTotal = total,
+                        pagePhase = PagePhase.Writing,
+                        volumeLabel = labelOf(volIdx) ?: current.volumeLabel,
+                    )
+                    current
+                }
+                if (shouldEmit()) onLiveProgress(snapshot)
+            },
+        )
+    }
+}
+
 @Composable
 fun PackPreviewPage(
     libraryState: LibraryState,
@@ -178,6 +271,10 @@ fun PackPreviewPage(
      */
     progressProvider: (() -> TaskProgress?)? = null,
     /**
+     * 进程内打包实时双层进度提供者（优先于 [progressProvider] / [progress] / [pageDone] / [pageTotal] / [volumeLabel]）。
+     */
+    liveProgressProvider: (() -> PackLiveProgress?)? = null,
+    /**
      * 当前卷已写页数（双层圆环**外环**）。`null` = 还不知道 —— 外环画不确定态。
      *
      * 为什么需要它：一卷 1600 页时，只有卷进度会让内圈从 0 直接跳到 100%，
@@ -227,6 +324,8 @@ fun PackPreviewPage(
     showPreflightAndError: Boolean = true,
     /** 可选的随列表滚动收起的顶部内容。 */
     topHeaderContent: (@Composable () -> Unit)? = null,
+    /** 底部确认按钮是否可点（批量打包读取归档页列表期间传 false，防止写出空 CBZ）。 */
+    confirmEnabled: Boolean = true,
 ) {
     LocalRecompositionObserver.current?.let { observe ->
         SideEffect { observe("PackPreviewPage") }
@@ -733,6 +832,7 @@ fun PackPreviewPage(
                 trailing = {
                     Button(
                         onClick = onStartConfirm,
+                        enabled = confirmEnabled,
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .testTag(TAG_PLAN_CONFIRM)
@@ -749,6 +849,7 @@ fun PackPreviewPage(
         PackProgressDialogHost(
             progress = progress,
             progressProvider = progressProvider,
+            liveProgressProvider = liveProgressProvider,
             pageDone = pageDone,
             pageTotal = pageTotal,
             onCancel = onCancelExecution,
@@ -775,20 +876,23 @@ fun PackPreviewPage(
 private fun PackProgressDialogHost(
     progress: TaskProgress?,
     progressProvider: (() -> TaskProgress?)?,
+    liveProgressProvider: (() -> PackLiveProgress?)?,
     pageDone: Int?,
     pageTotal: Int?,
     onCancel: () -> Unit,
     cancelling: Boolean,
     volumeLabel: String?,
 ) {
-    val currentProgress = progressProvider?.invoke() ?: progress ?: TaskProgress(total = 0)
+    val live = liveProgressProvider?.invoke()
+    val currentProgress = live?.progress ?: progressProvider?.invoke() ?: progress ?: TaskProgress(total = 0)
     PackProgressDialog(
         progress = currentProgress,
-        pageDone = pageDone,
-        pageTotal = pageTotal,
+        pageDone = live?.pageDone ?: pageDone,
+        pageTotal = live?.pageTotal ?: pageTotal,
         onCancel = onCancel,
         cancelling = cancelling,
-        volumeLabel = volumeLabel,
+        volumeLabel = live?.volumeLabel ?: volumeLabel,
+        pagePhase = live?.pagePhase ?: PagePhase.Writing,
     )
 }
 
@@ -800,7 +904,10 @@ const val TAG_DELETE_WARNING = "pack-delete-warning"
 
 @Composable
 private fun PackHeader(volume: ComicVolume, includedCount: Int, totalCount: Int) {
-    val outputText = stringResource(R.string.pack_output, "${volume.outputDir}/${volume.cbzFileName}") +
+    val outputText = stringResource(
+        R.string.pack_output,
+        "${volume.outputDir}/${normalizeCbzFileName(volume.cbzFileName)}",
+    ) +
         if (volume.outputExists) stringResource(R.string.pack_output_exists) else ""
     val languageText = stringResource(R.string.pack_language_iso, langLabel(volume))
     val includedText = pluralStringResource(R.plurals.pack_included_count, includedCount, includedCount, totalCount) +

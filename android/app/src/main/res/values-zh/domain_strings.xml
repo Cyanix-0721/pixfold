@@ -233,6 +233,7 @@
     <string name="domain_update_fail_read_failed">读写压缩包失败，可能已损坏或被别的应用占用——重试一次。</string>
     <!-- 中性表述：具体停在哪一步由 detail 说（原包可能还在，也可能已删、新包留在 .updating） -->
     <string name="domain_update_fail_replace_failed">新包没能替换到位。</string>
+    <string name="domain_update_cancelled">用户已取消（原文件未变动）</string>
 
     <!-- ============ 通用按钮：结果框（只陈述结局，不是「执行」） ============ -->
     <string name="domain_general_done">完成</string>

@@ -404,4 +404,191 @@ class ZipArchiveReaderTest {
             file.delete()
         }
     }
+
+    private class SparseVirtualFileChannel(
+        private val virtualSize: Long,
+        private val segments: Map<Long, ByteArray>,
+    ) : FileChannel() {
+        private var pos: Long = 0L
+
+        override fun read(dst: ByteBuffer, position: Long): Int {
+            if (position < 0L || position >= virtualSize) return -1
+            val maxRead = minOf(dst.remaining().toLong(), virtualSize - position).toInt()
+            if (maxRead <= 0) return 0
+            val tmp = ByteArray(maxRead) // zeros for holes
+            val end = position + maxRead.toLong()
+            for ((segStart, segBytes) in segments) {
+                val segEnd = segStart + segBytes.size.toLong()
+                val overlapStart = maxOf(position, segStart)
+                val overlapEnd = minOf(end, segEnd)
+                if (overlapStart < overlapEnd) {
+                    val srcOff = (overlapStart - segStart).toInt()
+                    val dstOff = (overlapStart - position).toInt()
+                    val len = (overlapEnd - overlapStart).toInt()
+                    System.arraycopy(segBytes, srcOff, tmp, dstOff, len)
+                }
+            }
+            dst.put(tmp)
+            return maxRead
+        }
+
+        override fun read(dst: ByteBuffer): Int = read(dst, pos).also { if (it > 0) pos += it }
+        override fun read(dsts: Array<out ByteBuffer>, offset: Int, length: Int): Long = throw UnsupportedOperationException()
+        override fun write(src: ByteBuffer): Int = throw UnsupportedOperationException()
+        override fun write(srcs: Array<out ByteBuffer>, offset: Int, length: Int): Long = throw UnsupportedOperationException()
+        override fun write(src: ByteBuffer, position: Long): Int = throw UnsupportedOperationException()
+        override fun position(): Long = pos
+        override fun position(newPosition: Long): FileChannel = apply { pos = newPosition }
+        override fun size(): Long = virtualSize
+        override fun truncate(size: Long): FileChannel = throw UnsupportedOperationException()
+        override fun force(metaData: Boolean) {}
+        override fun transferTo(position: Long, count: Long, target: java.nio.channels.WritableByteChannel): Long = throw UnsupportedOperationException()
+        override fun transferFrom(src: java.nio.channels.ReadableByteChannel, position: Long, count: Long): Long = throw UnsupportedOperationException()
+        override fun map(mode: MapMode, position: Long, size: Long): java.nio.MappedByteBuffer = throw UnsupportedOperationException()
+        override fun lock(position: Long, size: Long, shared: Boolean): java.nio.channels.FileLock = throw UnsupportedOperationException()
+        override fun tryLock(position: Long, size: Long, shared: Boolean): java.nio.channels.FileLock = throw UnsupportedOperationException()
+        override fun implCloseChannel() {}
+    }
+
+    private fun buildOver4GiBSparseArchive(
+        entryName: String,
+        payload: ByteArray,
+        entryOffset: Long,
+        virtualSize: Long,
+        centralExtra: ByteArray,
+    ): SparseVirtualFileChannel {
+        val nameBytes = entryName.toByteArray(Charsets.UTF_8)
+        val crc = CRC32().apply { update(payload) }.value.toInt()
+
+        val lfh = ByteArrayOutputStream()
+        fun ByteArrayOutputStream.le16(v: Int) {
+            write(v and 0xFF); write((v ushr 8) and 0xFF)
+        }
+        fun ByteArrayOutputStream.le32(v: Int) {
+            write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
+        }
+        fun ByteArrayOutputStream.le64(v: Long) {
+            write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array())
+        }
+
+        lfh.le32(0x04034b50)
+        lfh.le16(10)
+        lfh.le16(0x0800)
+        lfh.le16(ZIP_METHOD_STORED)
+        lfh.le16(0)
+        lfh.le16(0)
+        lfh.le32(crc)
+        lfh.le32(payload.size)
+        lfh.le32(payload.size)
+        lfh.le16(nameBytes.size)
+        lfh.le16(0)
+        lfh.write(nameBytes)
+        lfh.write(payload)
+
+        val cd = ByteArrayOutputStream()
+        cd.le32(0x02014b50)
+        cd.le16(45)
+        cd.le16(45)
+        cd.le16(0x0800)
+        cd.le16(ZIP_METHOD_STORED)
+        cd.le16(0)
+        cd.le16(0)
+        cd.le32(crc)
+        cd.le32(payload.size) // non-sentinel 32-bit compressed size
+        cd.le32(payload.size) // non-sentinel 32-bit uncompressed size
+        cd.le16(nameBytes.size)
+        cd.le16(centralExtra.size)
+        cd.le16(0)
+        cd.le16(0)
+        cd.le16(0)
+        cd.le32(0)
+        cd.le32(-1) // 0xFFFFFFFF -> localHeaderOffset in Zip64 extra
+        cd.write(nameBytes)
+        cd.write(centralExtra)
+        val cdBytes = cd.toByteArray()
+
+        val tailSize = 56 + 20 + 22
+        val cdOffset = virtualSize - tailSize.toLong() - cdBytes.size.toLong()
+        val z64Offset = virtualSize - tailSize.toLong()
+
+        val tail = ByteArrayOutputStream()
+        // Zip64 EOCD
+        tail.le32(0x06064b50)
+        tail.le64(44L)
+        tail.le16(45)
+        tail.le16(45)
+        tail.le32(0)
+        tail.le32(0)
+        tail.le64(1L)
+        tail.le64(1L)
+        tail.le64(cdBytes.size.toLong())
+        tail.le64(cdOffset)
+        // Zip64 locator
+        tail.le32(0x07064b50)
+        tail.le32(0)
+        tail.le64(z64Offset)
+        tail.le32(1)
+        // Classic EOCD
+        tail.le32(0x06054b50)
+        tail.le16(0)
+        tail.le16(0)
+        tail.le16(1)
+        tail.le16(1)
+        tail.le32(cdBytes.size)
+        tail.le32(-1)
+        tail.le16(0)
+
+        return SparseVirtualFileChannel(
+            virtualSize = virtualSize,
+            segments = mapOf(
+                entryOffset to lfh.toByteArray(),
+                cdOffset to cdBytes,
+                z64Offset to tail.toByteArray(),
+            ),
+        )
+    }
+
+    @Test
+    fun `reads entry past 4 GiB with legacy 24-byte and compact 8-byte Zip64 central extra and rejects mismatch`() {
+        val virtualSize = 5_078_975_334L
+        val entryOffset = 0x1_0000_0100L
+        val payload = "PAST-4GIB-PAGE-BYTES".toByteArray(Charsets.UTF_8)
+
+        val legacy24 = ByteBuffer.allocate(4 + 24).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0001)
+            putShort(24)
+            putLong(payload.size.toLong())
+            putLong(payload.size.toLong())
+            putLong(entryOffset)
+        }.array()
+        buildOver4GiBSparseArchive("1375.jpg", payload, entryOffset, virtualSize, legacy24).use { ch ->
+            val index = assertNotNull(readZipCentralDirectory(ch, virtualSize))
+            val entry = assertNotNull(index.findEntry("1375.jpg"))
+            assertEquals(entryOffset, entry.localHeaderOffset)
+            assertContentEquals(payload, readZipEntryBytes(ch, virtualSize, entry))
+        }
+
+        val compact8 = ByteBuffer.allocate(4 + 8).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0001)
+            putShort(8)
+            putLong(entryOffset)
+        }.array()
+        buildOver4GiBSparseArchive("1375.jpg", payload, entryOffset, virtualSize, compact8).use { ch ->
+            val index = assertNotNull(readZipCentralDirectory(ch, virtualSize))
+            val entry = assertNotNull(index.findEntry("1375.jpg"))
+            assertEquals(entryOffset, entry.localHeaderOffset)
+            assertContentEquals(payload, readZipEntryBytes(ch, virtualSize, entry))
+        }
+
+        val mismatched24 = ByteBuffer.allocate(4 + 24).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0001)
+            putShort(24)
+            putLong(payload.size.toLong() + 1L) // disagrees with 32-bit size!
+            putLong(payload.size.toLong())
+            putLong(entryOffset)
+        }.array()
+        buildOver4GiBSparseArchive("1375.jpg", payload, entryOffset, virtualSize, mismatched24).use { ch ->
+            assertNull(readZipCentralDirectory(ch, virtualSize))
+        }
+    }
 }

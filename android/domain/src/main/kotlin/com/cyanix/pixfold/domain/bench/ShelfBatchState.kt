@@ -338,12 +338,14 @@ fun buildBatchCbzUpdateSheet(
             changedVolumeCount++
             changedFieldRowCount += changes.size
         }
-        val targetName = volume.cbzFileName.ifEmpty { "${volume.id}.cbz" }
+        val targetName = volume.existingCbzFileName.ifEmpty { "${volume.id}.cbz" }
+        val entryCount = probedById[volume.id]?.entries?.size?.takeIf { it > 0 }
+            ?: volume.pageCount.coerceAtLeast(0)
         val plan = CbzMetaUpdatePlan(
             volumeId = volume.id,
             comicInfoXml = ComicInfo.build(volume),
             targetDisplayName = targetName,
-            entryCount = 0,
+            entryCount = entryCount,
         )
         BatchCbzVolumeDiff(
             volume = volume,

@@ -3,6 +3,7 @@ package com.cyanix.pixfold.ui.bench
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -37,6 +38,8 @@ import com.cyanix.pixfold.domain.source.WorkspaceEntry
 import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.ui.PixFoldUiTestDefaults
+import com.cyanix.pixfold.ui.organize.TAG_SORT_EMPTY
+import androidx.compose.ui.test.onAllNodesWithTag
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -178,6 +181,46 @@ class S8ShareImportTest {
         rule.onNodeWithTag(TAG_SHARE_BANNER).assertIsDisplayed()
         assertTrue(rule.onAllNodesWithText("相册", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("分享散图", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun looseImagesShare_renders_pages_without_sort_empty_and_defaults_delivery_to_cbz() {
+        val plan = buildShareImportPlan(
+            items = listOf(
+                SharedIncomingItem("file:///cache/a.jpg", "IMG_001.jpg", "image/jpeg", 500L),
+                SharedIncomingItem("file:///cache/b.png", "IMG_002.png", "image/png", 600L),
+            ),
+            sourceAppLabel = "MiXplorer",
+            batchId = "t3-r8-3",
+            looseCollectionName = "分享散图",
+        )
+
+        rule.setContent {
+            PixFoldApp(
+                store = InMemorySettingsStore(PixFoldSettings()),
+                workspaceSource = emptyWorkspaceSource,
+                incomingSharePlan = plan,
+            )
+        }
+        rule.waitForIdle()
+
+        rule.onAllNodesWithTag(TAG_SORT_EMPTY).assertCountEquals(0)
+        assertTrue(rule.onAllNodesWithText("IMG_001.jpg", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("IMG_002.png", substring = true).fetchSemanticsNodes().isNotEmpty())
+
+        rule.onNodeWithTag(TAG_WORKBENCH_TAB_DELIVERY).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_WORKBENCH_CBZ_SUMMARY).assertIsDisplayed()
+        rule.onAllNodesWithTag(TAG_WORKBENCH_FOLDER_SUMMARY).assertCountEquals(0)
+
+        // 手动切到「整理到文件夹」时，外部分享只读副本必须被拦截且不能显示原地改名按钮
+        rule.onNodeWithTag(TAG_WORKBENCH_ENDPOINT_FOLDER).performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(TAG_WORKBENCH_FOLDER_SUMMARY).assertCountEquals(0)
+        rule.onAllNodesWithTag(TAG_WORKBENCH_FOLDER_PLAN).assertCountEquals(0)
+        rule.onNodeWithText("改用打包成 CBZ").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_WORKBENCH_CBZ_SUMMARY).assertIsDisplayed()
     }
 
     @Test

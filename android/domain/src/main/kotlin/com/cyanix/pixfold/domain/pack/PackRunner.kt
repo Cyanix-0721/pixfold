@@ -194,6 +194,11 @@ private fun writeOne(
 ): PackRunOutcome {
     val cbzPlan = buildCbzWritePlan(plan.volume)
 
+    // ⓪ 拒绝零页卷：未加载归档页或空目录绝不能打开输出流写出只有 ComicInfo.xml 的空 CBZ（#r10-5）。
+    if (cbzPlan.pages.isEmpty()) {
+        return PackRunOutcome.Failed("该卷没有可打包的图片页")
+    }
+
     // ① 先探测:缺页就到此为止,输出文件根本不会被创建。
     //
     // 探测**只问能不能打开**,不读内容 —— 旧实现调 `bytesOf` 会把整页读进内存,

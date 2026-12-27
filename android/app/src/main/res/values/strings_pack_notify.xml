@@ -15,12 +15,26 @@
     <string name="pack_notify_title">Packaging comics</string>
     <!-- 服务刚起来、还没拿到第一批进度。刻意不用「0 / N」：那会让用户以为已经卡住了。 -->
     <string name="pack_notify_preparing">Preparing…</string>
-    <string name="pack_notify_counts">%1$d / %2$d</string>
+    <string name="pack_notify_counts">Packing %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_checking_single">Packing · Checking %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_checking_multi">Packing %1$d/%2$d · Checking %3$d/%4$d · %5$d%%</string>
+    <string name="pack_notify_writing_single">Packing · Writing %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_writing_multi">Packing %1$d/%2$d · Writing %3$d/%4$d · %5$d%%</string>
 
     <!-- 收尾三种。done 与 cancelled 都是「正常结束」，failed/rejected 才是问题。 -->
     <string name="pack_notify_done">Packaging finished</string>
+    <string name="pack_notify_done_single">Saved: %1$s</string>
     <string name="pack_notify_cancelled">Packaging cancelled</string>
     <string name="pack_notify_rejected">Cannot start packaging</string>
     <string name="pack_notify_failed">Packaging failed</string>
+
+    <string name="meta_update_notify_title">Updating metadata</string>
+    <string name="meta_update_notify_counts">Updating metadata %1$d/%2$d · %3$d%%</string>
+    <string name="meta_update_notify_single_pages">Updating metadata · Entry %1$d/%2$d · %3$d%%</string>
+    <string name="meta_update_notify_counts_pages">Updating metadata %1$d/%2$d · Entry %3$d/%4$d · %5$d%%</string>
+    <string name="meta_update_notify_done">Metadata update finished</string>
+    <string name="meta_update_notify_done_single">Updated: %1$s</string>
+    <string name="meta_update_notify_cancelled">Metadata update cancelled</string>
+    <string name="meta_update_notify_failed">Metadata update failed</string>
 
 </resources>

@@ -106,18 +106,19 @@ class SafMetaUpdater(
         shouldStop: () -> Boolean,
         onProgress: (done: Int, total: Int) -> Unit,
     ): CbzMetaUpdateOutcome {
+        val targetFileName = volume.existingCbzFileName
         val parentUri: Uri
         val target: Uri
         if (lookupParentAndTarget != null) {
             val resolved = lookupParentAndTarget.invoke(volume)
-                ?: return CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.cbzFileName)
+                ?: return CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, targetFileName)
             parentUri = resolved.first
             target = resolved.second
         } else {
             parentUri = safParentDocumentUri(resolver, treeUri, dirOfVolume(volume))
                 ?: return CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, "找不到输出目录")
-            target = safFindChild(resolver, treeUri, parentUri, volume.cbzFileName)
-                ?: return CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, volume.cbzFileName)
+            target = safFindChild(resolver, treeUri, parentUri, targetFileName)
+                ?: return CbzMetaUpdateOutcome.Failed(UpdateFailure.TargetMissing, targetFileName)
         }
 
         // 空间预检在这里再问一次（预检与执行之间有窗口期），但直接复用刚解析出的 target URI，
@@ -130,8 +131,8 @@ class SafMetaUpdater(
             )
         }
 
-        val backupName = volume.cbzFileName + BACKUP_SUFFIX
-        val tempName = volume.cbzFileName + TEMP_SUFFIX
+        val backupName = targetFileName + BACKUP_SUFFIX
+        val tempName = targetFileName + TEMP_SUFFIX
 
         // 上一轮崩溃可能留下同名的临时包/备份。临时包直接删（它本来就只是半成品）；
         // 备份**不删** —— 它可能是用户唯一的原包，宁可让这次改名失败也不要毁掉它。
@@ -208,7 +209,7 @@ class SafMetaUpdater(
         val replaced = replaceTarget(
             original = target,
             temp = tempUri,
-            targetName = volume.cbzFileName,
+            targetName = targetFileName,
             backupName = backupName,
             tempName = tempName,
             rename = { item, name -> renameDocument(resolver, item, name) },
@@ -222,7 +223,7 @@ class SafMetaUpdater(
                 if (replaced.viaFallback) {
                     // 只读包最常走这条：原包改不了名，只能删掉它再让新包占原名。
                     // 新包由 createDocument 新建，权限不继承原包的只读位 ⇒ 更新后即可读写。
-                    Log.i(TAG, "原包无法改名，已按「删除 + 改名」方式替换：${volume.cbzFileName}")
+                    Log.i(TAG, "原包无法改名，已按「删除 + 改名」方式替换：$targetFileName")
                 }
                 onTargetReplaced(target)
                 CbzMetaUpdateOutcome.Updated(entryCount, xmlBytes)
@@ -301,7 +302,7 @@ class SafMetaUpdater(
 
     private fun defaultFindTarget(volume: ComicVolume): Uri? {
         val parentUri = safParentDocumentUri(resolver, treeUri, dirOfVolume(volume)) ?: return null
-        return safFindChild(resolver, treeUri, parentUri, volume.cbzFileName)
+        return safFindChild(resolver, treeUri, parentUri, volume.existingCbzFileName)
     }
 
     private companion object {

@@ -32,7 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.data.task.PagePhase
+import com.cyanix.pixfold.domain.task.PackStepStage
 import com.cyanix.pixfold.domain.task.TaskProgress
+import com.cyanix.pixfold.domain.task.computeTwoPhaseVolumeFraction
 
 /** 打包进度弹窗本体。 */
 const val TAG_PACK_PROGRESS_DIALOG = "pack-progress-dialog"
@@ -240,8 +242,23 @@ fun PackProgressDialog(
                 // 直到整卷写完才跳到 25% —— 环在涨、数字不动，用户以为卡死
                 // （`User said (m17028)`：「内圈的百分比根据双层共同计算取值吧，
                 // 不如外圈没转完进度一直 0」）。
+                val displayPercent = if (pageDone != null && pageTotal != null && pageTotal > 0) {
+                    val stage = when (pagePhase) {
+                        PagePhase.Checking -> PackStepStage.Checking
+                        PagePhase.Writing -> PackStepStage.Writing
+                    }
+                    (computeTwoPhaseVolumeFraction(
+                        processedItems = progress.processed,
+                        totalItems = progress.total,
+                        stage = stage,
+                        stepDone = pageDone,
+                        stepTotal = pageTotal,
+                    ) * 100f).toInt().coerceIn(0, 100)
+                } else {
+                    progress.percent
+                }
                 Text(
-                    text = "${progress.percentWithPage(pageDone, pageTotal)}%",
+                    text = "$displayPercent%",
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag(TAG_PACK_PROGRESS_PERCENT),

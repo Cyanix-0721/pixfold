@@ -7,11 +7,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.R
@@ -33,6 +35,7 @@ import com.cyanix.pixfold.domain.source.ArchiveEntryInfo
 import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.domain.source.ArchiveIndexResult
 import com.cyanix.pixfold.domain.source.probeCollection
+import com.cyanix.pixfold.ui.library.TAG_PACK_LIST
 import com.cyanix.pixfold.ui.library.metaFieldTag
 import com.cyanix.pixfold.ui.plan.TAG_CONFIRM_OK
 import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
@@ -206,7 +209,7 @@ class S7BookEditTest {
                 hasComicInfo = true,
             )
         }
-        val volume = comicVolumesFrom(listOf(cbz), "test", { true }).single()
+        val volume = comicVolumesFrom(listOf(cbz), "test", { true }).single().copy(packedPageCount = 2)
         var endpoint by mutableStateOf(DeliveryEndpoint.PackToCbz)
         val extra = listOf(
             SourceItem("add-cbz", cbz.id, "", "003", "jpg", 100_000L, 1_734_800_000_000L, null, 40),
@@ -245,6 +248,24 @@ class S7BookEditTest {
 
         rule.onNodeWithTag(TAG_WORKBENCH_BOOK_DIFF_SUMMARY).assertIsDisplayed()
         rule.onNodeWithText(TestText.of(R.string.book_edit_delivery_diff, 3, 1, 0, 0)).assertIsDisplayed()
+        val threeImagesLabel = TestText.plural(R.plurals.shelf_image_count, 3, 3)
+        assertTrue(
+            rule.onAllNodes(hasText(threeImagesLabel, substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+            "交付页摘要应显示改书后的 $threeImagesLabel 而非陈旧的 2",
+        )
+        val threePlanLine = TestText.plural(R.plurals.domain_pack_pack_pages, 3, 3)
+        val twoPlanLine = TestText.plural(R.plurals.domain_pack_pack_pages, 2, 2)
+        rule.onNodeWithTag(TAG_PACK_LIST)
+            .performScrollToNode(hasText(threePlanLine, substring = true))
+        rule.onNodeWithText(threePlanLine, substring = true).assertIsDisplayed()
+        assertTrue(
+            rule.onAllNodes(hasText(twoPlanLine, substring = true))
+                .fetchSemanticsNodes()
+                .isEmpty(),
+            "打包计划不得残留陈旧页数: $twoPlanLine",
+        )
     }
 
     @Test

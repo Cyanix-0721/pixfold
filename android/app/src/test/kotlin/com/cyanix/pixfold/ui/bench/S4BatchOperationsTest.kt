@@ -22,13 +22,27 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import com.cyanix.pixfold.BatchCbzUpdateSessionController
 import com.cyanix.pixfold.PixFoldApp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.ReadyWorkspaceSource
 import com.cyanix.pixfold.TestText
+import com.cyanix.pixfold.mergeProbedArchivePagesForBatchPack
+import com.cyanix.pixfold.ui.plan.TAG_PLAN_CONFIRM
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskSettled
+import com.cyanix.pixfold.data.task.PackTaskState
+import com.cyanix.pixfold.data.task.TaskNotificationTarget
+import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BenchSection
+import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.plan.ExecutionReport
+import com.cyanix.pixfold.domain.task.CancellationToken
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import com.cyanix.pixfold.ui.components.TAG_WATERFALL_HANDLE
 import com.cyanix.pixfold.ui.library.packVolumeChipTag
 import com.cyanix.pixfold.domain.bench.CandidateDisposition
@@ -444,6 +458,206 @@ class S4BatchOperationsTest {
         val v2Node = rule.onNodeWithTag(packVolumeChipTag(v2Id)).fetchSemanticsNode()
         val selected = v2Node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Selected) { false }
         assertTrue(selected, "编辑卷属性后 BatchPackScreen 不得把 activeVolumeId 重置回第 1 卷")
+    }
+
+    @Test
+    fun `cancelling batch cbz update shows cancelled status instead of failure or retry`() {
+        val cbz1 = s4TestCbz("s4-c-1", "Series_01")
+        val volumes = comicVolumesFrom(listOf(cbz1), "test", { true })
+        val updater = object : CbzMetaUpdater {
+            override fun targetExists(volume: ComicVolume): Boolean = true
+            override fun preflight(plan: CbzMetaUpdatePlan, volume: ComicVolume): UpdatePreflight =
+                UpdatePreflight.Unknown
+            override fun update(
+                plan: CbzMetaUpdatePlan,
+                volume: ComicVolume,
+                shouldStop: () -> Boolean,
+                onProgress: (Int, Int) -> Unit,
+            ): CbzMetaUpdateOutcome = CbzMetaUpdateOutcome.Failed(reason = UpdateFailure.Cancelled)
+        }
+
+        rule.setContent {
+            PixFoldTheme {
+                BatchCbzUpdatePanel(
+                    selectedVolumes = volumes,
+                    metaUpdater = updater,
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_BATCH_CBZ_CONFIRM).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithTag(TAG_BATCH_CBZ_DONE).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithTag(TAG_BATCH_CBZ_RETRY).assertCountEquals(0)
+        rule.onAllNodesWithText(TestText.of(R.string.batch_cbz_update_result_summary, 0, 1))
+            .assertCountEquals(0)
+        rule.onNodeWithText(TestText.of(R.string.batch_cbz_update_result_cancelled, 0, 1))
+            .assertIsDisplayed()
+        rule.onNodeWithText(TestText.of(R.string.batch_cbz_update_status_cancelled))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `batch cbz update session controller with foregroundMetaEnqueuer mirrors bus progress, cancels, and consumes once`() {
+        PackTaskBus.resetForTest()
+        val cbz1 = s4TestCbz("s4-fg-1", "Series_01")
+        val cbz2 = s4TestCbz("s4-fg-2", "Series_02")
+        val volumes = comicVolumesFrom(listOf(cbz1, cbz2), "test", { true })
+        val targets = buildBatchCbzUpdateSheet(
+            volumes.map { it.copy(series = "NewSeries") },
+            emptyMap(),
+        ).entries
+        assertEquals(2, targets.size)
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = BatchCbzUpdateSessionController(scope = scope, ioDispatcher = Dispatchers.IO)
+        val updatedIds = Collections.synchronizedList(mutableListOf<String>())
+        val reports = Collections.synchronizedList(mutableListOf<ExecutionReport>())
+        var mutatedCount = 0
+        var capturedRequest: UpdateMetadataTaskRequest? = null
+        var activeToken: CancellationToken? = null
+        var allowEnqueue = false
+
+        try {
+            // 1. 忙碌拒收
+            controller.start(
+                targets = targets,
+                metaUpdater = null,
+                onVolumeUpdated = { updatedIds += it.id },
+                onWorkspaceMutated = { mutatedCount++ },
+                onActivityRecorded = { kind, report ->
+                    if (kind == ActivityKind.UpdateMetadata) reports += report
+                },
+                workspaceTreeUri = "content://test/tree",
+                workspaceRootName = "test",
+                foregroundMetaEnqueuer = { req ->
+                    capturedRequest = req
+                    if (!allowEnqueue) {
+                        false
+                    } else {
+                        activeToken = PackTaskBus.requestStartMetaUpdateToken(req)
+                        activeToken != null
+                    }
+                },
+            )
+            assertEquals(true, controller.busyError)
+            assertEquals(false, controller.running)
+            assertEquals(TaskNotificationTarget.ResumeCurrentScreen, capturedRequest?.returnTarget)
+
+            // 2. 正常入队并镜像总线
+            allowEnqueue = true
+            controller.start(
+                targets = targets,
+                metaUpdater = null,
+                onVolumeUpdated = { updatedIds += it.id },
+                onWorkspaceMutated = { mutatedCount++ },
+                onActivityRecorded = { kind, report ->
+                    if (kind == ActivityKind.UpdateMetadata) reports += report
+                },
+                workspaceTreeUri = "content://test/tree",
+                workspaceRootName = "test",
+                foregroundMetaEnqueuer = { req ->
+                    capturedRequest = req
+                    activeToken = PackTaskBus.requestStartMetaUpdateToken(req)
+                    activeToken != null
+                },
+            )
+            assertEquals(false, controller.busyError)
+            assertTrue(controller.running)
+            val token = activeToken!!
+
+            val partialOutcomes = mapOf(cbz1.id to CbzMetaUpdateOutcome.Updated(2, 100))
+            rule.runOnIdle {
+                PackTaskBus.publishMetaProgress(
+                    doneCount = 1,
+                    totalCount = 2,
+                    currentItemName = targets[1].displayName,
+                    entryDone = 5,
+                    entryTotal = 10,
+                    latestOutcomes = partialOutcomes,
+                )
+            }
+            rule.waitUntil(timeoutMillis = 3_000) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                controller.currentIndex == 1 && updatedIds.contains(cbz1.id)
+            }
+
+            controller.cancel()
+            assertTrue(controller.cancelling)
+            assertTrue(token.isCancelled)
+
+            val allOutcomes = mapOf(
+                cbz1.id to CbzMetaUpdateOutcome.Updated(2, 100),
+                cbz2.id to CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled),
+            )
+            rule.runOnIdle {
+                PackTaskBus.settle(
+                    PackTaskSettled.MetaUpdateDone(outcomes = allOutcomes, cancelled = true),
+                    token,
+                )
+            }
+            rule.waitUntil(timeoutMillis = 3_000) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                !controller.running && controller.finishedOnce
+            }
+            assertEquals(1, reports.size)
+            assertEquals(1, mutatedCount)
+            assertEquals(PackTaskState.Idle, PackTaskBus.state.value)
+        } finally {
+            controller.close()
+            scope.cancel()
+            PackTaskBus.resetForTest()
+        }
+    }
+
+    @Test
+    fun `mergeProbedArchivePagesForBatchPack populates pages for unloaded archives`() {
+        val cbz = s4TestCbz("s4-probe-cbz", "Vol_01")
+        val rawVol = comicVolumesFrom(listOf(cbz), "test", { false }).single().copy(included = true)
+        assertEquals(0, rawVol.pages.size)
+        val probed = mapOf(
+            cbz.id to probeCollection(cbz) {
+                ArchiveIndexResult(
+                    entries = listOf(
+                        ArchiveEntryInfo("001.jpg", 100L),
+                        ArchiveEntryInfo("002.jpg", 120L),
+                    ),
+                    hasComicInfo = false,
+                )
+            },
+        )
+        val merged = mergeProbedArchivePagesForBatchPack(
+            volumes = listOf(rawVol),
+            collectionsById = mapOf(cbz.id to cbz),
+            probedById = probed,
+        ).single()
+        assertEquals(2, merged.pages.size)
+        assertEquals(2, merged.pageCount)
+    }
+
+    @Test
+    fun `batch pack screen disables confirm and shows probing hint while archives load`() {
+        val cbz = s4TestCbz("s4-wait-cbz", "Vol_02")
+        val vol = comicVolumesFrom(listOf(cbz), "test", { false }).single().copy(included = true)
+        rule.setContent {
+            PixFoldTheme {
+                BatchPackScreen(
+                    volumes = listOf(vol),
+                    rootPath = "test",
+                    packExecutor = null,
+                    probingArchives = true,
+                    onVolumesChange = {},
+                    onWorkspaceMutated = {},
+                    onBack = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_PLAN_CONFIRM).assertIsNotEnabled()
+        rule.onNodeWithText(TestText.of(R.string.workbench_archive_loading)).assertIsDisplayed()
     }
 }
 

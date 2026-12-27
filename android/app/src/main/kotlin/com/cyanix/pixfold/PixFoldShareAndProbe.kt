@@ -16,6 +16,7 @@ import com.cyanix.pixfold.data.ShareStagingProgress
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.outputDirRelOf
 import com.cyanix.pixfold.data.stageSharedRequestToCache
+import com.cyanix.pixfold.data.task.PackTaskBus
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.SharedIncomingItem
@@ -56,13 +57,13 @@ class ShareImportSessionController(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val dialogDelayMillis: Long = DEFAULT_SHARE_DIALOG_DELAY_MILLIS,
-    private val stager: (
+    private val stager: ((
         context: Context,
         request: RawShareRequest,
         batchId: String,
         isCancelled: () -> Boolean,
         onProgress: (ShareStagingProgress) -> Unit,
-    ) -> List<SharedIncomingItem> = ::stageSharedRequestToCache,
+    ) -> List<SharedIncomingItem>)? = null,
 ) {
     var staging: Boolean by mutableStateOf(false)
         private set
@@ -73,6 +74,13 @@ class ShareImportSessionController(
     var progress: ShareStagingProgress? by mutableStateOf(null)
         private set
     var completedPlan: ShareImportPlan? by mutableStateOf(null)
+        private set
+    /**
+     * 当前正在暂存或最近一次提交的分享批次 ID。
+     * 在 `submit()` 启动协程**之前**同步写入，确保冷启动 `OnLaunch` 清理不会误删当次分享。
+     */
+    @Volatile
+    var activeBatchId: String? = null
         private set
 
     private var generation: Long = 0L
@@ -85,6 +93,8 @@ class ShareImportSessionController(
         context: Context,
         request: RawShareRequest,
         looseCollectionName: String,
+        cleanOnLaunch: Boolean = true,
+        limitMb: Int? = null,
     ) {
         val appContext = context.applicationContext ?: context
         activeCancelled?.set(true)
@@ -92,6 +102,8 @@ class ShareImportSessionController(
         activeJob?.cancel()
 
         val myGen = ++generation
+        val batchId = UUID.randomUUID().toString()
+        activeBatchId = batchId
         val cancelled = AtomicBoolean(false)
         activeCancelled = cancelled
 
@@ -117,21 +129,36 @@ class ShareImportSessionController(
             }
         }
 
+        val customStager = stager
         activeJob = scope.launch {
             try {
-                val batchId = UUID.randomUUID().toString()
                 val staged = withContext(ioDispatcher) {
-                    stager(
-                        appContext,
-                        request,
-                        batchId,
-                        { cancelled.get() || !coroutineContext.isActive },
-                    ) { snap ->
+                    val onProg: (ShareStagingProgress) -> Unit = { snap ->
                         scope.launch {
                             if (generation == myGen && !cancelled.get()) {
                                 progress = snap
                             }
                         }
+                    }
+                    if (customStager != null) {
+                        customStager(
+                            appContext,
+                            request,
+                            batchId,
+                            { cancelled.get() || !coroutineContext.isActive },
+                            onProg,
+                        )
+                    } else {
+                        stageSharedRequestToCache(
+                            context = appContext,
+                            request = request,
+                            batchId = batchId,
+                            isCancelled = { cancelled.get() || !coroutineContext.isActive },
+                            onProgress = onProg,
+                            cleanOnLaunch = cleanOnLaunch,
+                            limitMb = limitMb,
+                            skipRepackStage = PackTaskBus.isRunning(),
+                        )
                     }
                 }
                 if (generation != myGen || cancelled.get() || !isActive) return@launch
@@ -180,6 +207,7 @@ class ShareImportSessionController(
         cancelling = false
         progress = null
         completedPlan = null
+        activeBatchId = null
     }
 }
 
@@ -312,6 +340,7 @@ internal fun ShareImportLaunchedEffect(
             }
             is ShareImportPlan.LooseImagesWorkbench -> {
                 val col = resolvedPlan.collection
+                activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
                 onPendingWorkbenchTabChange(WorkbenchTab.Pages)
                 val route = CollectionWorkbenchRoute(col.id)
                 if (backStack.lastOrNull() != route) {

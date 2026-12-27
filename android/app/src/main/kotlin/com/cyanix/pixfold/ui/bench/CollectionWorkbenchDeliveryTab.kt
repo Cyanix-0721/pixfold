@@ -91,10 +91,12 @@ import com.cyanix.pixfold.domain.task.TaskProgress
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.ui.components.TaskProgressBar
 import com.cyanix.pixfold.ui.library.PackExecutorPort
+import com.cyanix.pixfold.ui.library.PackLiveProgress
 import com.cyanix.pixfold.ui.library.PackPreflightPanel
 import com.cyanix.pixfold.ui.library.PackPreviewPage
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
+import com.cyanix.pixfold.ui.library.executePackWithLiveProgress
 import com.cyanix.pixfold.ui.library.TAG_PACK_EXCLUDED
 import com.cyanix.pixfold.ui.library.TAG_PACK_EXECUTION_ERROR
 import com.cyanix.pixfold.ui.library.TAG_PACK_PENDING
@@ -189,8 +191,8 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
     onPackExecutingChange: (Boolean) -> Unit,
     packCancelling: Boolean,
     onPackCancellingChange: (Boolean) -> Unit,
-    packProgressProvider: () -> TaskProgress?,
-    onPackProgressChange: (TaskProgress?) -> Unit,
+    packLiveProgressProvider: () -> PackLiveProgress?,
+    onPackLiveProgressChange: (PackLiveProgress?) -> Unit,
     packError: String?,
     onPackErrorChange: (String?) -> Unit,
     packCancelToken: CancellationToken?,
@@ -199,6 +201,8 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
     renameActions: RenameActions?,
     undoActions: UndoActions?,
     packExecutor: PackExecutorPort?,
+    onStartPack: (List<com.cyanix.pixfold.domain.plan.VolumePackPlan>) -> Unit,
+    onCancelPack: () -> Unit,
     shareSource: ShareSourceInfo?,
     onPickSaveDestination: (() -> Unit)?,
     onOpenInFileManager: (() -> Boolean)?,
@@ -241,24 +245,39 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
     ) {
         when (endpoint) {
             DeliveryEndpoint.OrganizeToFolder -> {
-                if (collection.isArchive) {
+                if (collection.isArchive || shareSource != null) {
                     endpointSwitch()
+                    val isArchiveBlocked = collection.isArchive
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         QuietSection(
-                            modifier = Modifier.testTag(TAG_WORKBENCH_ARCHIVE_NO_INPLACE),
+                            modifier = Modifier.testTag(
+                                if (isArchiveBlocked) TAG_WORKBENCH_ARCHIVE_NO_INPLACE else TAG_WORKBENCH_SHARE_NO_INPLACE,
+                            ),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
-                                    text = stringResource(R.string.workbench_archive_no_inplace_title),
+                                    text = stringResource(
+                                        if (isArchiveBlocked) {
+                                            R.string.workbench_archive_no_inplace_title
+                                        } else {
+                                            R.string.workbench_share_no_inplace_title
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.titleMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = stringResource(R.string.workbench_archive_no_inplace_body),
+                                    text = stringResource(
+                                        if (isArchiveBlocked) {
+                                            R.string.workbench_archive_no_inplace_body
+                                        } else {
+                                            R.string.workbench_share_no_inplace_body
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -539,45 +558,7 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
                                     packConflictPolicy,
                                     packSourcePolicy,
                                 )
-                                val executor = packExecutor
-                                if (executor == null) {
-                                    val finished = executePackagePlans(plans)
-                                    onPackReportChange(finished)
-                                    onActivityRecorded(ActivityKind.Package, finished)
-                                } else {
-                                    val token = CancellationToken()
-                                    onPackCancelTokenChange(token)
-                                    onPackExecutingChange(true)
-                                    onPackCancellingChange(false)
-                                    onPackProgressChange(null)
-                                    onPackErrorChange(null)
-                                    scope.launch {
-                                        val outcome = try {
-                                            withCancellationToken(token) {
-                                                executor.execute(
-                                                    plans = plans,
-                                                    token = token,
-                                                    onProgress = onPackProgressChange,
-                                                )
-                                            }
-                                        } finally {
-                                            onPackExecutingChange(false)
-                                            onPackCancellingChange(false)
-                                            onPackCancelTokenChange(null)
-                                        }
-                                        when (outcome) {
-                                            is PackUiOutcome.Done -> {
-                                                onPackReportChange(outcome.report)
-                                                onActivityRecorded(ActivityKind.Package, outcome.report)
-                                                onWorkspaceMutated()
-                                            }
-                                            is PackUiOutcome.Rejected -> {
-                                                onPackErrorChange(workbenchRejectionText(resources, outcome))
-                                            }
-                                            is PackUiOutcome.Error -> onPackErrorChange(outcome.message)
-                                        }
-                                    }
-                                }
+                                onStartPack(plans)
                             }
                         },
                         onCancelConfirm = { onPackConfirmFlowChange(packConfirmFlow.cancel()) },
@@ -585,11 +566,8 @@ internal fun ColumnScope.WorkbenchDeliveryTabContent(
                         showPlanSection = true,
                         onBack = null,
                         executing = packExecuting,
-                        progressProvider = packProgressProvider,
-                        onCancelExecution = {
-                            onPackCancellingChange(true)
-                            packCancelToken?.cancel()
-                        },
+                        liveProgressProvider = packLiveProgressProvider,
+                        onCancelExecution = onCancelPack,
                         cancelling = packCancelling,
                         executionError = packError,
                         pagePreflight = packPreflight,
@@ -955,28 +933,32 @@ internal fun buildWorkbenchSummary(
     probedSource: ProbedSource?,
     endpoint: DeliveryEndpoint,
     folderSummary: FolderDeliverySummary,
+    editedPageCount: Int? = null,
+    shareSource: ShareSourceInfo? = null,
 ): String {
     val parts = ArrayList<String>(4)
     if (collection.isArchive) {
         parts += stringResource(
             if (collection.isPackedCbz) R.string.bench_source_cbz else R.string.bench_source_zip,
         )
-        val count = probedSource?.pageCount ?: volume?.packedPageCount ?: 0
+        val count = editedPageCount ?: probedSource?.pageCount ?: volume?.packedPageCount ?: 0
         if (count > 0) {
             parts += pluralStringResource(R.plurals.shelf_image_count, count, count)
         }
     } else {
-        val count = collection.images.size
+        val count = editedPageCount ?: collection.images.size
         parts += pluralStringResource(R.plurals.shelf_image_count, count, count)
     }
     if (endpoint == DeliveryEndpoint.OrganizeToFolder) {
-        parts += stringResource(R.string.workbench_header_folder_inplace)
-        if (!collection.isArchive && folderSummary.conflictOrSkipCount > 0) {
-            parts += pluralStringResource(
-                R.plurals.workbench_header_rename_conflicts,
-                folderSummary.conflictOrSkipCount,
-                folderSummary.conflictOrSkipCount,
-            )
+        if (!collection.isArchive && shareSource == null) {
+            parts += stringResource(R.string.workbench_header_folder_inplace)
+            if (folderSummary.conflictOrSkipCount > 0) {
+                parts += pluralStringResource(
+                    R.plurals.workbench_header_rename_conflicts,
+                    folderSummary.conflictOrSkipCount,
+                    folderSummary.conflictOrSkipCount,
+                )
+            }
         }
         return parts.joinToString(" · ")
     }
@@ -990,7 +972,7 @@ internal fun buildWorkbenchSummary(
     return parts.joinToString(" · ")
 }
 
-private fun workbenchRejectionText(
+internal fun workbenchRejectionText(
     resources: android.content.res.Resources,
     outcome: PackUiOutcome.Rejected,
 ): String {
@@ -1090,9 +1072,15 @@ internal fun WorkbenchDeliveryTwoPaneLeftControls(
 
         when (endpoint) {
             DeliveryEndpoint.OrganizeToFolder -> {
-                if (collection.isArchive) {
+                if (collection.isArchive || shareSource != null) {
                     Text(
-                        text = stringResource(R.string.workbench_archive_no_inplace_title),
+                        text = stringResource(
+                            if (collection.isArchive) {
+                                R.string.workbench_archive_no_inplace_title
+                            } else {
+                                R.string.workbench_share_no_inplace_title
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1290,6 +1278,7 @@ internal fun WorkbenchDeliveryTwoPaneFooter(
     onDonePackReport: () -> Unit,
     packExecuting: Boolean,
     onStartPackConfirm: () -> Unit,
+    shareSource: ShareSourceInfo? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1299,7 +1288,7 @@ internal fun WorkbenchDeliveryTwoPaneFooter(
     ) {
         when (endpoint) {
             DeliveryEndpoint.OrganizeToFolder -> {
-                if (collection.isArchive) return@Column
+                if (collection.isArchive || shareSource != null) return@Column
                 if (renameReport != null) {
                     val undoLabel = stringResource(R.string.report_undo)
                     val doneLabel = stringResource(R.string.report_done)
@@ -1491,8 +1480,8 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
     onPackExecutingChange: (Boolean) -> Unit,
     packCancelling: Boolean,
     onPackCancellingChange: (Boolean) -> Unit,
-    packProgressProvider: () -> TaskProgress?,
-    onPackProgressChange: (TaskProgress?) -> Unit,
+    packLiveProgressProvider: () -> PackLiveProgress?,
+    onPackLiveProgressChange: (PackLiveProgress?) -> Unit,
     packError: String?,
     onPackErrorChange: (String?) -> Unit,
     packCancelToken: CancellationToken?,
@@ -1500,6 +1489,9 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
     packPreflight: PackUiPreflight?,
     renameActions: RenameActions?,
     packExecutor: PackExecutorPort?,
+    onStartPack: (List<com.cyanix.pixfold.domain.plan.VolumePackPlan>) -> Unit,
+    onCancelPack: () -> Unit,
+    shareSource: ShareSourceInfo? = null,
     onWorkspaceMutated: () -> Unit,
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
     onRequestRenameUndoScope: (UndoScope) -> Unit,
@@ -1508,7 +1500,8 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
 ) {
     when (endpoint) {
         DeliveryEndpoint.OrganizeToFolder -> {
-            if (collection.isArchive) {
+            if (collection.isArchive || shareSource != null) {
+                val isArchiveBlocked = collection.isArchive
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1518,16 +1511,30 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
                     QuietSection(
                         modifier = Modifier
                             .widthIn(max = 560.dp)
-                            .testTag(TAG_WORKBENCH_ARCHIVE_NO_INPLACE),
+                            .testTag(
+                                if (isArchiveBlocked) TAG_WORKBENCH_ARCHIVE_NO_INPLACE else TAG_WORKBENCH_SHARE_NO_INPLACE,
+                            ),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = stringResource(R.string.workbench_archive_no_inplace_title),
+                                text = stringResource(
+                                    if (isArchiveBlocked) {
+                                        R.string.workbench_archive_no_inplace_title
+                                    } else {
+                                        R.string.workbench_share_no_inplace_title
+                                    },
+                                ),
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = stringResource(R.string.workbench_archive_no_inplace_body),
+                                text = stringResource(
+                                    if (isArchiveBlocked) {
+                                        R.string.workbench_archive_no_inplace_body
+                                    } else {
+                                        R.string.workbench_share_no_inplace_body
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1696,45 +1703,7 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
                         if (done) {
                             val targetVol = effectiveVolume ?: return@PackPreviewPage
                             val plans = buildPackagePlans(listOf(targetVol), packConflictPolicy, packSourcePolicy)
-                            val executor = packExecutor
-                            if (executor == null) {
-                                val finished = executePackagePlans(plans)
-                                onPackReportChange(finished)
-                                onActivityRecorded(ActivityKind.Package, finished)
-                            } else {
-                                val token = CancellationToken()
-                                onPackCancelTokenChange(token)
-                                onPackExecutingChange(true)
-                                onPackCancellingChange(false)
-                                onPackProgressChange(null)
-                                onPackErrorChange(null)
-                                scope.launch {
-                                    val outcome = try {
-                                        withCancellationToken(token) {
-                                            executor.execute(
-                                                plans = plans,
-                                                token = token,
-                                                onProgress = onPackProgressChange,
-                                            )
-                                        }
-                                    } finally {
-                                        onPackExecutingChange(false)
-                                        onPackCancellingChange(false)
-                                        onPackCancelTokenChange(null)
-                                    }
-                                    when (outcome) {
-                                        is PackUiOutcome.Done -> {
-                                            onPackReportChange(outcome.report)
-                                            onActivityRecorded(ActivityKind.Package, outcome.report)
-                                            onWorkspaceMutated()
-                                        }
-                                        is PackUiOutcome.Rejected -> {
-                                            onPackErrorChange(workbenchRejectionText(resources, outcome))
-                                        }
-                                        is PackUiOutcome.Error -> onPackErrorChange(outcome.message)
-                                    }
-                                }
-                            }
+                            onStartPack(plans)
                         }
                     },
                     onCancelConfirm = { onPackConfirmFlowChange(packConfirmFlow.cancel()) },
@@ -1742,11 +1711,8 @@ internal fun WorkbenchDeliveryTwoPaneRightContent(
                     showPlanSection = true,
                     onBack = null,
                     executing = packExecuting,
-                    progressProvider = packProgressProvider,
-                    onCancelExecution = {
-                        onPackCancellingChange(true)
-                        packCancelToken?.cancel()
-                    },
+                    liveProgressProvider = packLiveProgressProvider,
+                    onCancelExecution = onCancelPack,
                     cancelling = packCancelling,
                     executionError = packError,
                     pagePreflight = packPreflight,

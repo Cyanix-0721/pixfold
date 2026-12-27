@@ -16,6 +16,12 @@ import com.cyanix.pixfold.data.coil.ImageLoaderCoilImageFetcher
 import com.cyanix.pixfold.data.saf.AndroidSafSource
 import com.cyanix.pixfold.data.saf.SafArchiveIndexProbe
 import com.cyanix.pixfold.data.saf.SafArchiveReader
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskSettled
+import com.cyanix.pixfold.data.task.PackTaskState
+import com.cyanix.pixfold.data.task.TaskNotificationTarget
+import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
@@ -84,9 +90,15 @@ class BatchCbzUpdateSessionController(
         private set
     var finishedOnce: Boolean by mutableStateOf(false)
         private set
+    var busyError: Boolean by mutableStateOf(false)
+        private set
+    var errorMessage: String? by mutableStateOf(null)
+        private set
 
     private var activeToken: CancellationToken? = null
     private var activeJob: Job? = null
+    private var foregroundBacked: Boolean = false
+    private val emittedUpdatedIds = HashSet<String>()
     private var latestOnVolumeUpdated: (ComicVolume) -> Unit = {}
     private var latestOnWorkspaceMutated: () -> Unit = {}
     private var latestOnActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> }
@@ -105,13 +117,43 @@ class BatchCbzUpdateSessionController(
     /** 启动批量更新；若已有任务在途或目标列表为空则忽略。 */
     fun start(
         targets: List<BatchCbzVolumeDiff>,
-        metaUpdater: CbzMetaUpdater,
+        metaUpdater: CbzMetaUpdater?,
         onVolumeUpdated: (ComicVolume) -> Unit,
         onWorkspaceMutated: () -> Unit,
         onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit,
+        workspaceTreeUri: String? = null,
+        workspaceRootName: String = "",
+        foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
     ) {
         if (running || targets.isEmpty()) return
         updateCallbacks(onVolumeUpdated, onWorkspaceMutated, onActivityRecorded)
+        busyError = false
+        errorMessage = null
+
+        if (foregroundMetaEnqueuer != null && workspaceTreeUri != null) {
+            val request = UpdateMetadataTaskRequest(
+                treeUri = workspaceTreeUri,
+                rootDisplayName = workspaceRootName,
+                targets = targets,
+                workspaceName = workspaceRootName,
+                ownerTag = FOREGROUND_OWNER_TAG,
+                returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+            )
+            val accepted = runCatching { foregroundMetaEnqueuer(request) }.getOrElse { err ->
+                errorMessage = err.message ?: err::class.simpleName
+                return
+            }
+            if (!accepted) {
+                busyError = true
+                return
+            }
+            startObservingForeground(targets)
+            return
+        }
+
+        val updater = metaUpdater ?: return
+        foregroundBacked = false
+        emittedUpdatedIds.clear()
         val token = CancellationToken()
         activeToken = token
         cancelling = false
@@ -127,13 +169,18 @@ class BatchCbzUpdateSessionController(
             var anyUpdated = false
             try {
                 for ((idx, entry) in targets.withIndex()) {
-                    if (token.isCancelled) break
+                    if (token.isCancelled) {
+                        val cancelledMap = outcomes.toMutableMap()
+                        cancelledMap[entry.volume.id] = CbzMetaUpdateOutcome.Failed(UpdateFailure.Cancelled)
+                        outcomes = cancelledMap
+                        continue
+                    }
                     currentIndex = idx + 1
                     currentName = entry.displayName
                     val result = withCancellationToken(token) {
                         withContext(ioDispatcher) {
                             runCatching {
-                                metaUpdater.update(
+                                updater.update(
                                     plan = entry.plan,
                                     volume = entry.volume,
                                     shouldStop = { token.isCancelled },
@@ -176,11 +223,106 @@ class BatchCbzUpdateSessionController(
         }
     }
 
+    private fun startObservingForeground(targets: List<BatchCbzVolumeDiff>) {
+        val targetById = targets.associateBy { it.volume.id }
+        foregroundBacked = true
+        emittedUpdatedIds.clear()
+        running = true
+        cancelling = false
+        finishedOnce = false
+        currentIndex = 0
+        currentTotal = targets.size
+        currentName = targets.first().displayName
+        val baseOutcomes = outcomes.toMutableMap()
+        targets.forEach { baseOutcomes.remove(it.volume.id) }
+        outcomes = baseOutcomes
+
+        activeJob = scope.launch {
+            var anyUpdated = false
+            PackTaskBus.state.collect { busState ->
+                when (busState) {
+                    is PackTaskState.Running -> {
+                        if (busState.ownerTag != FOREGROUND_OWNER_TAG ||
+                            busState.kind != ForegroundTaskKind.UpdateMetadata
+                        ) {
+                            return@collect
+                        }
+                        cancelling = busState.cancelling
+                        currentIndex = busState.progress.processed
+                        currentTotal = busState.progress.total
+                        busState.currentItemName?.let { currentName = it }
+                        if (busState.metaOutcomes.isNotEmpty()) {
+                            val merged = outcomes.toMutableMap()
+                            merged.putAll(busState.metaOutcomes)
+                            outcomes = merged
+                            busState.metaOutcomes.forEach { (id, outcome) ->
+                                if (outcome is CbzMetaUpdateOutcome.Updated && emittedUpdatedIds.add(id)) {
+                                    anyUpdated = true
+                                    targetById[id]?.let { entry ->
+                                        latestOnVolumeUpdated(
+                                            withComicInfoValues(entry.volume, entry.plan.comicInfoXml),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is PackTaskState.Settled -> {
+                        if (busState.ownerTag != FOREGROUND_OWNER_TAG) return@collect
+                        val settled = PackTaskBus.consumeResultFor(FOREGROUND_OWNER_TAG) ?: return@collect
+                        when (settled) {
+                            is PackTaskSettled.MetaUpdateDone -> {
+                                val merged = outcomes.toMutableMap()
+                                merged.putAll(settled.outcomes)
+                                outcomes = merged
+                                settled.outcomes.forEach { (id, outcome) ->
+                                    if (outcome is CbzMetaUpdateOutcome.Updated && emittedUpdatedIds.add(id)) {
+                                        anyUpdated = true
+                                        targetById[id]?.let { entry ->
+                                            latestOnVolumeUpdated(
+                                                withComicInfoValues(entry.volume, entry.plan.comicInfoXml),
+                                            )
+                                        }
+                                    }
+                                }
+                                finishedOnce = true
+                                val reportEntries = targets.mapNotNull { e ->
+                                    val outcome = outcomes[e.volume.id] ?: return@mapNotNull null
+                                    Triple(e.volume.id, e.displayName, outcome)
+                                }
+                                if (reportEntries.isNotEmpty()) {
+                                    latestOnActivityRecorded(
+                                        ActivityKind.UpdateMetadata,
+                                        buildCbzUpdateReport(reportEntries),
+                                    )
+                                }
+                                if (anyUpdated) latestOnWorkspaceMutated()
+                            }
+                            is PackTaskSettled.Error -> errorMessage = settled.message
+                            is PackTaskSettled.Rejected -> errorMessage = settled.message
+                            is PackTaskSettled.Done, is PackTaskSettled.Cancelled -> Unit
+                        }
+                        running = false
+                        cancelling = false
+                        foregroundBacked = false
+                        activeJob = null
+                        throw CancellationException("foreground observation completed")
+                    }
+                    PackTaskState.Idle -> Unit
+                }
+            }
+        }
+    }
+
     /** 请求取消当前在途更新。 */
     fun cancel() {
         if (!running) return
         cancelling = true
-        activeToken?.cancel()
+        if (foregroundBacked) {
+            PackTaskBus.requestCancel()
+        } else {
+            activeToken?.cancel()
+        }
     }
 
     /** 在非运行态清空本轮进度与结果（供关闭面板时复位）。 */
@@ -192,19 +334,29 @@ class BatchCbzUpdateSessionController(
         currentName = ""
         outcomes = emptyMap()
         finishedOnce = false
+        busyError = false
+        errorMessage = null
+        emittedUpdatedIds.clear()
     }
 
     /** 会话销毁时取消在途任务并释放回调引用。 */
     fun close() {
-        activeToken?.cancel()
+        if (!foregroundBacked) {
+            activeToken?.cancel()
+        }
         activeJob?.cancel()
         activeToken = null
         activeJob = null
+        foregroundBacked = false
         running = false
         cancelling = false
         latestOnVolumeUpdated = {}
         latestOnWorkspaceMutated = {}
         latestOnActivityRecorded = { _, _ -> }
+    }
+
+    companion object {
+        internal const val FOREGROUND_OWNER_TAG = "batch_meta_update"
     }
 }
 

@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.ForegroundTaskKind
+import com.cyanix.pixfold.data.task.PackTaskBus
+import com.cyanix.pixfold.data.task.PackTaskRequest
+import com.cyanix.pixfold.data.task.PackTaskSettled
+import com.cyanix.pixfold.data.task.PackTaskState
+import com.cyanix.pixfold.data.task.TaskNotificationTarget
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BookEditDraft
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
@@ -102,6 +109,7 @@ import com.cyanix.pixfold.domain.plan.buildConfirmSequence
 import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
 import com.cyanix.pixfold.domain.plan.effectiveDangerActions
+import com.cyanix.pixfold.domain.plan.executePackagePlans
 import com.cyanix.pixfold.domain.plan.generalSummaryLines
 import com.cyanix.pixfold.domain.plan.organizeDangerActions
 import com.cyanix.pixfold.domain.plan.performUndo
@@ -120,8 +128,12 @@ import com.cyanix.pixfold.ui.components.LocalPixFoldAnimatedVisibilityScope
 import com.cyanix.pixfold.ui.components.PixFoldPaneNavItem
 import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
+import com.cyanix.pixfold.ui.library.ForegroundPackLauncher
 import com.cyanix.pixfold.ui.library.PackExecutorPort
+import com.cyanix.pixfold.ui.library.PackLiveProgress
+import com.cyanix.pixfold.ui.library.PackUiOutcome
 import com.cyanix.pixfold.ui.library.PackUiPreflight
+import com.cyanix.pixfold.ui.library.executePackWithLiveProgress
 import com.cyanix.pixfold.ui.organize.SortRuleEditor
 import com.cyanix.pixfold.ui.organize.ViewMode
 import com.cyanix.pixfold.ui.plan.UndoScopeDialog
@@ -150,6 +162,7 @@ const val TAG_WORKBENCH_MISSING_COMICINFO_BANNER = "workbench-missing-comicinfo-
 const val TAG_WORKBENCH_GO_FILL_METADATA = "workbench-go-fill-metadata"
 const val TAG_WORKBENCH_ARCHIVE_NO_INPLACE = "workbench-archive-no-inplace"
 const val TAG_WORKBENCH_ARCHIVE_SWITCH_TO_CBZ = "workbench-archive-switch-to-cbz"
+const val TAG_WORKBENCH_SHARE_NO_INPLACE = "workbench-share-no-inplace"
 const val TAG_WORKBENCH_FOLDER_SUMMARY = "workbench-folder-summary"
 const val TAG_WORKBENCH_FOLDER_RESULT_BANNER = "workbench-folder-result-banner"
 const val TAG_WORKBENCH_OPEN_FILE_MANAGER = "workbench-open-file-manager"
@@ -201,6 +214,7 @@ fun CollectionWorkbenchScreen(
     renameActions: RenameActions? = null,
     undoActions: UndoActions? = null,
     packExecutor: PackExecutorPort? = null,
+    foregroundPackLauncher: ForegroundPackLauncher? = null,
     probedSource: ProbedSource? = null,
     isProbingArchive: Boolean = false,
     onResetCollection: () -> Unit = {},
@@ -269,7 +283,7 @@ fun CollectionWorkbenchScreen(
     var packUndoMessage by remember(colId) { mutableStateOf<Msg?>(null) }
     var packExecuting by remember(colId) { mutableStateOf(false) }
     var packCancelling by remember(colId) { mutableStateOf(false) }
-    val packProgressState = remember(colId) { mutableStateOf<TaskProgress?>(null) }
+    val packLiveProgressState = remember(colId) { mutableStateOf<PackLiveProgress?>(null) }
     var packError by remember(colId) { mutableStateOf<String?>(null) }
     var packCancelToken by remember(colId) { mutableStateOf<CancellationToken?>(null) }
     var packPreflight by remember(colId) { mutableStateOf<PackUiPreflight?>(null) }
@@ -278,6 +292,33 @@ fun CollectionWorkbenchScreen(
     val resources = LocalResources.current
     val context = LocalContext.current
     val currentPackExecutor by rememberUpdatedState(packExecutor)
+    val currentForegroundLauncher by rememberUpdatedState(foregroundPackLauncher)
+    val busState by PackTaskBus.state.collectAsState()
+    val fgPackRunning = (busState as? PackTaskState.Running)?.takeIf {
+        foregroundPackLauncher != null &&
+            it.ownerTag == foregroundPackLauncher.ownerTag &&
+            it.kind == ForegroundTaskKind.Pack
+    }
+
+    LaunchedEffect(busState, foregroundPackLauncher?.ownerTag) {
+        val owner = foregroundPackLauncher?.ownerTag ?: return@LaunchedEffect
+        val outcome = PackTaskBus.consumeResultFor(owner) ?: return@LaunchedEffect
+        when (outcome) {
+            is PackTaskSettled.Done -> {
+                packReport = outcome.report
+                onActivityRecorded(ActivityKind.Package, outcome.report)
+                onWorkspaceMutated()
+            }
+            is PackTaskSettled.Cancelled -> {
+                packReport = outcome.report
+                onActivityRecorded(ActivityKind.Package, outcome.report)
+                onWorkspaceMutated()
+            }
+            is PackTaskSettled.Rejected -> packError = outcome.message
+            is PackTaskSettled.Error -> packError = outcome.message
+            is PackTaskSettled.MetaUpdateDone -> Unit
+        }
+    }
 
     // S7 改书草稿与弹层状态（抽出纯函数避免超长 Composable 内 FIR safe-call DFA 爆炸）
     val baseBookPages = remember(collection, probedSource) {
@@ -346,7 +387,7 @@ fun CollectionWorkbenchScreen(
             onVolumeChange(updated)
         }
     }
-    val effectiveVolume = remember(volume, collection, baseBookPages, bookEditDraft) {
+    val effectiveVolume = remember(volume, collection, baseBookPages, bookEditDraft, shareSource, organizeState) {
         volume?.let { base ->
             when {
                 bookEditDraft.hasChanges -> applyBookEditToVolume(base, bookEditDraft)
@@ -359,6 +400,15 @@ fun CollectionWorkbenchScreen(
                     ),
                     included = true,
                 )
+                shareSource != null && collection != null && !collection.isArchive -> {
+                    val looseOrder = organizeState.orders[collection.id]
+                        ?: pageOrderOf(collection.images, organizeState.batchRule)
+                    base.copy(
+                        pages = looseOrder.order,
+                        pageOrder = looseOrder,
+                        included = looseOrder.order.isNotEmpty(),
+                    )
+                }
                 else -> base.copy(included = base.pages.isNotEmpty())
             }
         }
@@ -392,6 +442,94 @@ fun CollectionWorkbenchScreen(
         val plans = buildPackagePlans(listOf(targetVolume), packConflictPolicy, packSourcePolicy)
         packPreflight = runCatching { executor.preflight(plans) }.getOrElse { err ->
             PackUiPreflight.Unavailable(err.message ?: err::class.simpleName ?: "")
+        }
+    }
+
+    val effectivePackExecuting = packExecuting || fgPackRunning != null
+    val effectivePackCancelling = if (fgPackRunning != null) fgPackRunning.cancelling else packCancelling
+    val effectivePackLiveProgressProvider: () -> PackLiveProgress? = {
+        if (fgPackRunning != null) {
+            PackLiveProgress(
+                progress = fgPackRunning.progress,
+                pageDone = fgPackRunning.pageDone,
+                pageTotal = fgPackRunning.pageTotal,
+                pagePhase = fgPackRunning.pagePhase,
+                volumeLabel = fgPackRunning.currentItemName
+                    ?: effectiveVolume?.dirPath?.ifEmpty { effectiveVolume.cbzFileName },
+            )
+        } else {
+            packLiveProgressState.value
+        }
+    }
+
+    val startPackExecution: (List<com.cyanix.pixfold.domain.plan.VolumePackPlan>) -> Unit = { plans ->
+        val fgLauncher = currentForegroundLauncher
+        val executor = currentPackExecutor
+        if (fgLauncher != null) {
+            packError = null
+            val request = PackTaskRequest(
+                treeUri = fgLauncher.treeUri,
+                rootDisplayName = fgLauncher.rootDisplayName,
+                plans = plans,
+                workspaceName = fgLauncher.workspaceName,
+                ownerTag = fgLauncher.ownerTag,
+                returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+            )
+            val accepted = try {
+                fgLauncher.enqueue(request)
+            } catch (err: Exception) {
+                packError = err.message ?: resources.getString(R.string.pack_error_unknown)
+                null
+            }
+            if (accepted == false) {
+                packError = resources.getString(R.string.pack_error_busy)
+            }
+        } else if (executor == null) {
+            val finished = executePackagePlans(plans)
+            packReport = finished
+            onActivityRecorded(ActivityKind.Package, finished)
+        } else {
+            val token = CancellationToken()
+            packCancelToken = token
+            packExecuting = true
+            packCancelling = false
+            packLiveProgressState.value = null
+            packError = null
+            scope.launch {
+                val outcome = try {
+                    executePackWithLiveProgress(
+                        executor = executor,
+                        plans = plans,
+                        token = token,
+                        onLiveProgress = { p -> packLiveProgressState.value = p },
+                    )
+                } finally {
+                    packExecuting = false
+                    packCancelling = false
+                    packCancelToken = null
+                    packLiveProgressState.value = null
+                }
+                when (outcome) {
+                    is PackUiOutcome.Done -> {
+                        packReport = outcome.report
+                        onActivityRecorded(ActivityKind.Package, outcome.report)
+                        onWorkspaceMutated()
+                    }
+                    is PackUiOutcome.Rejected -> {
+                        packError = workbenchRejectionText(resources, outcome)
+                    }
+                    is PackUiOutcome.Error -> packError = outcome.message
+                }
+            }
+        }
+    }
+
+    val cancelPackExecution: () -> Unit = {
+        if (fgPackRunning != null) {
+            PackTaskBus.requestCancel()
+        } else {
+            packCancelling = true
+            packCancelToken?.cancel()
         }
     }
 
@@ -457,6 +595,13 @@ fun CollectionWorkbenchScreen(
         }
         val pageOrderState = organizeState.orders[collection.id]
             ?: pageOrderOf(collection.images, organizeState.batchRule)
+        val effectiveOrganizeState = remember(organizeState, collection.id, pageOrderState) {
+            if (collection.id in organizeState.orders) {
+                organizeState
+            } else {
+                organizeState.copy(orders = organizeState.orders + (collection.id to pageOrderState))
+            }
+        }
         val pageOrder = if (isArchive) {
             archiveReadOnlyCollection?.let { archiveOrganizeState?.orders?.get(it.id)?.order } ?: archiveEntries
         } else {
@@ -467,8 +612,10 @@ fun CollectionWorkbenchScreen(
         val folderSummary = remember(collection, pageOrderState, namingState, rootPath) {
             summarizeFolderDelivery(collection, pageOrderState, namingState, rootPath)
         }
-        val cbzSummary = remember(collection, effectiveVolume, probedSource) {
-            effectiveVolume?.let { summarizeCbzDelivery(collection, it, probedSource) }
+        val cbzSummary = remember(collection, effectiveVolume, probedSource, bookEditDraft.hasChanges) {
+            effectiveVolume?.let {
+                summarizeCbzDelivery(collection, it, probedSource, hasBookEdits = bookEditDraft.hasChanges)
+            }
         }
         val summaryLine = buildWorkbenchSummary(
             collection = collection,
@@ -477,6 +624,8 @@ fun CollectionWorkbenchScreen(
             probedSource = probedSource,
             endpoint = endpoint,
             folderSummary = folderSummary,
+            editedPageCount = bookEditDraft.workingPages.size.takeIf { bookEditDraft.hasChanges },
+            shareSource = shareSource,
         )
         val backCd = stringResource(R.string.workbench_back_cd)
         val moreCd = stringResource(R.string.workbench_more_cd)
@@ -704,7 +853,7 @@ fun CollectionWorkbenchScreen(
                                 val showTwoPaneFooter = (activeTab == WorkbenchTab.Pages &&
                                     bookEditMode && (!collection.isArchive || probedSource != null)) ||
                                     (activeTab == WorkbenchTab.Delivery &&
-                                        !(endpoint == DeliveryEndpoint.OrganizeToFolder && collection.isArchive))
+                                        !(endpoint == DeliveryEndpoint.OrganizeToFolder && (collection.isArchive || shareSource != null)))
                                 PixFoldTwoPaneScaffold(
                                     contentInsets = contentInsets,
                                     header = { compactHeader() },
@@ -768,7 +917,7 @@ fun CollectionWorkbenchScreen(
                                                     probedSource = probedSource,
                                                     archiveReadOnlyCollection = archiveReadOnlyCollection,
                                                     archiveOrganizeState = archiveOrganizeState,
-                                                    organizeState = organizeState,
+                                                    organizeState = effectiveOrganizeState,
                                                     onOrganizeStateChange = onOrganizeStateChange,
                                                     pageOrderState = pageOrderState,
                                                     bookEditMode = bookEditMode,
@@ -804,7 +953,7 @@ fun CollectionWorkbenchScreen(
                                                     rootPath = rootPath,
                                                     endpoint = endpoint,
                                                     onEndpointChange = onEndpointChange,
-                                                    organizeState = organizeState,
+                                                    organizeState = effectiveOrganizeState,
                                                     onOrganizeStateChange = onOrganizeStateChange,
                                                     namingState = namingState,
                                                     onNamingStateChange = onNamingStateChange,
@@ -893,6 +1042,7 @@ fun CollectionWorkbenchScreen(
                                                     },
                                                     packExecuting = packExecuting,
                                                     onStartPackConfirm = startCbzPackConfirm,
+                                                    shareSource = shareSource,
                                                 )
                                             }
                                         }
@@ -907,7 +1057,7 @@ fun CollectionWorkbenchScreen(
                                                 isProbingArchive = isProbingArchive,
                                                 archiveReadOnlyCollection = archiveReadOnlyCollection,
                                                 archiveOrganizeState = archiveOrganizeState,
-                                                organizeState = organizeState,
+                                                organizeState = effectiveOrganizeState,
                                                 onOrganizeStateChange = onOrganizeStateChange,
                                                 pageOrderState = pageOrderState,
                                                 bookEditMode = bookEditMode,
@@ -949,7 +1099,7 @@ fun CollectionWorkbenchScreen(
                                                 collection = collection,
                                                 endpoint = endpoint,
                                                 onEndpointChange = onEndpointChange,
-                                                organizeState = organizeState,
+                                                organizeState = effectiveOrganizeState,
                                                 namingState = namingState,
                                                 onNamingStateChange = onNamingStateChange,
                                                 pageOrderState = pageOrderState,
@@ -992,12 +1142,12 @@ fun CollectionWorkbenchScreen(
                                                 onPackReportChange = { packReport = it },
                                                 packUndoMessage = packUndoMessage,
                                                 onPackUndoMessageChange = { packUndoMessage = it },
-                                                packExecuting = packExecuting,
+                                                packExecuting = effectivePackExecuting,
                                                 onPackExecutingChange = { packExecuting = it },
-                                                packCancelling = packCancelling,
+                                                packCancelling = effectivePackCancelling,
                                                 onPackCancellingChange = { packCancelling = it },
-                                                packProgressProvider = { packProgressState.value },
-                                                onPackProgressChange = { packProgressState.value = it },
+                                                packLiveProgressProvider = effectivePackLiveProgressProvider,
+                                                onPackLiveProgressChange = { packLiveProgressState.value = it },
                                                 packError = packError,
                                                 onPackErrorChange = { packError = it },
                                                 packCancelToken = packCancelToken,
@@ -1005,6 +1155,9 @@ fun CollectionWorkbenchScreen(
                                                 packPreflight = packPreflight,
                                                 renameActions = renameActions,
                                                 packExecutor = packExecutor,
+                                                onStartPack = startPackExecution,
+                                                onCancelPack = cancelPackExecution,
+                                                shareSource = shareSource,
                                                 onWorkspaceMutated = onWorkspaceMutated,
                                                 onActivityRecorded = onActivityRecorded,
                                                 onRequestRenameUndoScope = runRenameUndo,
@@ -1155,7 +1308,7 @@ fun CollectionWorkbenchScreen(
                                 isProbingArchive = isProbingArchive,
                                 archiveReadOnlyCollection = archiveReadOnlyCollection,
                                 archiveOrganizeState = archiveOrganizeState,
-                                organizeState = organizeState,
+                                organizeState = effectiveOrganizeState,
                                 onOrganizeStateChange = onOrganizeStateChange,
                                 pageOrderState = pageOrderState,
                                 bookEditMode = bookEditMode,
@@ -1209,7 +1362,7 @@ fun CollectionWorkbenchScreen(
                                 rootPath = rootPath,
                                 endpoint = endpoint,
                                 onEndpointChange = onEndpointChange,
-                                organizeState = organizeState,
+                                organizeState = effectiveOrganizeState,
                                 onOrganizeStateChange = onOrganizeStateChange,
                                 namingState = namingState,
                                 onNamingStateChange = onNamingStateChange,
@@ -1258,12 +1411,12 @@ fun CollectionWorkbenchScreen(
                                 onPackReportChange = { packReport = it },
                                 packUndoMessage = packUndoMessage,
                                 onPackUndoMessageChange = { packUndoMessage = it },
-                                packExecuting = packExecuting,
+                                packExecuting = effectivePackExecuting,
                                 onPackExecutingChange = { packExecuting = it },
-                                packCancelling = packCancelling,
+                                packCancelling = effectivePackCancelling,
                                 onPackCancellingChange = { packCancelling = it },
-                                packProgressProvider = { packProgressState.value },
-                                onPackProgressChange = { packProgressState.value = it },
+                                packLiveProgressProvider = effectivePackLiveProgressProvider,
+                                onPackLiveProgressChange = { packLiveProgressState.value = it },
                                 packError = packError,
                                 onPackErrorChange = { packError = it },
                                 packCancelToken = packCancelToken,
@@ -1272,6 +1425,8 @@ fun CollectionWorkbenchScreen(
                                 renameActions = renameActions,
                                 undoActions = undoActions,
                                 packExecutor = packExecutor,
+                                onStartPack = startPackExecution,
+                                onCancelPack = cancelPackExecution,
                                 shareSource = shareSource,
                                 onPickSaveDestination = onPickSaveDestination,
                                 onOpenInFileManager = onOpenInFileManager,

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -123,6 +124,8 @@ class SettingsScreenTest {
             TAG_SETTINGS_COLUMNS_LANDSCAPE,
             TAG_SETTINGS_PREDICTIVE_BACK,
             TAG_SETTINGS_REFRESH_RATE,
+            TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN,
+            TAG_SETTINGS_DISK_CACHE_LIMIT,
             TAG_SETTINGS_CLEAR_SHARE_CACHE,
             TAG_SETTINGS_VERSION,
             TAG_SETTINGS_REPO,
@@ -589,5 +592,146 @@ class SettingsScreenTest {
             .fetchSemanticsNodes()
             .isNotEmpty()
             .let { assertTrue(it, "清理完成后应展示释放反馈文案: $expectedText") }
+    }
+
+    @Test
+    fun `clear cache row subtitle omits redundant auto clean duration`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val emptyDesc = appContext.getString(R.string.settings_clear_share_cache_empty)
+        val populatedDesc = appContext.getString(
+            R.string.settings_clear_share_cache_desc,
+            appContext.resources.getQuantityString(R.plurals.settings_share_cache_files, 3, 3),
+            "5.0 MB",
+        )
+        listOf(emptyDesc, populatedDesc).forEach { desc ->
+            assertFalse(desc.contains("24h", ignoreCase = true), "副标题不应重复 auto clean 时长: $desc")
+            assertFalse(desc.contains("24 小时"), "副标题不应重复 auto clean 时长: $desc")
+            assertFalse(desc.contains("after 24h", ignoreCase = true), "副标题不应重复 auto clean 时长: $desc")
+        }
+    }
+
+    @Test
+    fun `toggling clean on launch and choosing size limit updates settings and reset restores defaults`() {
+        show(
+            PixFoldSettings(
+                cleanCacheOnLaunch = true,
+                diskCacheLimitMb = null,
+            ),
+        )
+
+        tap(TAG_SETTINGS_DISK_CACHE_AUTO_CLEAN)
+        assertEquals(false, latest.cleanCacheOnLaunch)
+
+        // DiskCacheLimitPresets.optionsMb = [null, 256, 512, 1024, 2048, 5120] -> index 3 = 1024 MB (1 GB)
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 3)
+        assertEquals(1024, latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 0)
+        assertNull(latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_DISK_CACHE_LIMIT)
+        chooseOption(TAG_SETTINGS_DISK_CACHE_LIMIT, 2)
+        assertEquals(false, latest.cleanCacheOnLaunch)
+        assertEquals(512, latest.diskCacheLimitMb)
+
+        tap(TAG_SETTINGS_RESET)
+        rule.onNodeWithTag(TAG_SETTINGS_RESET_CONFIRM).performClick()
+        rule.waitForIdle()
+        assertEquals(true, latest.cleanCacheOnLaunch)
+        assertNull(latest.diskCacheLimitMb)
+    }
+
+    @Test
+    fun `battery optimization row shows live status and invokes callback on click`() {
+        var requested = 0
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        var ignored by mutableStateOf(false)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    isBatteryOptimizationIgnored = ignored,
+                    onRequestBatteryOptimization = { requested++ },
+                    deviceManufacturer = "OnePlus",
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_BATTERY_OPTIMIZATION).performScrollTo()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_battery_optimization_restricted),
+            useUnmergedTree = true,
+        ).assertExists()
+
+        rule.onNodeWithTag(TAG_SETTINGS_BATTERY_OPTIMIZATION).performClick()
+        rule.waitForIdle()
+        assertEquals(1, requested)
+
+        ignored = true
+        rule.waitForIdle()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_battery_optimization_ignored),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
+
+    @Test
+    fun `dont kill my app row shows vendor label for known manufacturer and generic fallback otherwise`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        var manufacturer by mutableStateOf("OnePlus")
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    deviceManufacturer = manufacturer,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_DONT_KILL_MY_APP).performScrollTo()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_dont_kill_my_app_vendor_desc, "OnePlus"),
+            useUnmergedTree = true,
+        ).assertExists()
+
+        manufacturer = "UnknownVendor"
+        rule.waitForIdle()
+        rule.onNodeWithText(
+            appContext.getString(R.string.settings_dont_kill_my_app_generic_desc),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
+
+    @Test
+    fun `manual clear returning zero freed keeps remaining cache count enabled instead of showing empty`() {
+        val initial = SharedImportsCacheStats(fileCount = 3, totalBytes = 2L * 1024L * 1024L)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    shareCacheStats = initial,
+                    onClearShareCache = { SharedImportsCacheStats(0, 0L) },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM).performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsEnabled()
     }
 }

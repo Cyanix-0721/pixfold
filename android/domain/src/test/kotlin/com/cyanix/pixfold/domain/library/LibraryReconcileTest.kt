@@ -437,4 +437,35 @@ class LibraryReconcileTest {
 
         assertEquals("系列A/第01卷", after.activeVolumeId)
     }
+
+    @Test
+    fun `reconcileLibrary preserves outputExists false when cbzFileName edited to unique name`() {
+        val before = library("系列A/第01卷")
+        val editedUnique = setMetaValue(
+            before.volumes.single(),
+            MetaField.CbzName,
+            MetaValue.Text("998877.cbz"),
+        )
+        val dirty = before.copy(volumes = listOf(editedUnique))
+        val freshWithSnapshot = rescan("系列A/第01卷").map {
+            it.copy(
+                outputExists = true,
+                existingOutputNames = setOf("Vol_01.cbz"),
+            )
+        }
+
+        val afterUnique = reconcileLibrary(dirty, freshWithSnapshot).volumes.single()
+        assertEquals(false, afterUnique.outputExists, "用户已改为唯一名 998877.cbz 时不得被旧文件名的 outputExists=true 覆盖")
+        assertEquals(setOf("Vol_01.cbz"), afterUnique.existingOutputNames)
+
+        val editedClash = setMetaValue(afterUnique, MetaField.CbzName, MetaValue.Text("vol_01.cbz"))
+        val afterClash = reconcileLibrary(before.copy(volumes = listOf(editedClash)), freshWithSnapshot).volumes.single()
+        assertEquals(true, afterClash.outputExists)
+
+        val editedDir = setMetaValue(afterClash, MetaField.OutputDir, MetaValue.Text("OtherDir"))
+            .copy(outputExists = false, existingOutputNames = null)
+        val afterDir = reconcileLibrary(before.copy(volumes = listOf(editedDir)), freshWithSnapshot).volumes.single()
+        assertEquals(false, afterDir.outputExists, "用户改过输出目录时不得沿用原目录的探测结果")
+        assertNull(afterDir.existingOutputNames)
+    }
 }

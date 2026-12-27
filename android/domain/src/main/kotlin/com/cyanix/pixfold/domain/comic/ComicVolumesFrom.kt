@@ -125,7 +125,7 @@ fun comicVolumesFrom(
         seriesDir = collection.seriesName,
     )
     // outputExists 需要拿到「输出名」才知道问谁，故在两段之后补。
-    volume.copy(outputExists = outputExists.exists(volume))
+    applyOutputProbe(volume, outputExists)
 }
 
 
@@ -177,9 +177,10 @@ private fun archiveVolumeOf(
     val targetCbzName = if (collection.isPackedCbz) archive.fileName else volume.cbzFileName
     val withName = volume.copy(
         cbzFileName = targetCbzName,
+        sourceCbzFileName = if (collection.isPackedCbz) archive.fileName else null,
         included = collection.images.isNotEmpty(),
     )
-    return withName.copy(outputExists = outputExists.exists(withName))
+    return applyOutputProbe(withName, outputExists)
 }
 /**
  * 输出目录 = 卷目录的**父目录**(相对工作区根时用根显示名兜底)。
@@ -331,11 +332,24 @@ fun interface OutputExistsProbe {
     fun exists(volume: ComicVolume): Boolean
 }
 
-/** 用 [OutputExistsProbe] 批量标注 `outputExists`。 */
+/**
+ * 可选扩展端口：返回输出目录下的全部文件名集合（供冲突自动递增与编辑文件名即时刷新复用）。
+ */
+interface OutputDirectoryFilesProbe {
+    fun existingFileNames(volume: ComicVolume): Set<String>?
+}
+
+private fun applyOutputProbe(volume: ComicVolume, probe: OutputExistsProbe): ComicVolume {
+    val names = (probe as? OutputDirectoryFilesProbe)?.existingFileNames(volume)
+    val exists = names?.any { it.equals(volume.cbzFileName, ignoreCase = true) } ?: probe.exists(volume)
+    return volume.copy(outputExists = exists, existingOutputNames = names)
+}
+
+/** 用 [OutputExistsProbe] 批量标注 `outputExists`（若实现 [OutputDirectoryFilesProbe] 一并写入目录文件名快照）。 */
 fun markOutputExists(
     volumes: List<ComicVolume>,
     probe: OutputExistsProbe,
-): List<ComicVolume> = volumes.map { it.copy(outputExists = probe.exists(it)) }
+): List<ComicVolume> = volumes.map { applyOutputProbe(it, probe) }
 
 /**
  * 真实扫描文档里一页都取不到的集合**不该进打包链** —— 空卷打出来的 CBZ 只有

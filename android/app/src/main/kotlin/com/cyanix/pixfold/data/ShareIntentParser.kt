@@ -193,11 +193,21 @@ fun stageSharedRequestToCache(
     batchId: String = UUID.randomUUID().toString(),
     isCancelled: () -> Boolean = { false },
     onProgress: (ShareStagingProgress) -> Unit = {},
+    cleanOnLaunch: Boolean = true,
+    limitMb: Int? = null,
+    skipRepackStage: Boolean = false,
 ): List<SharedIncomingItem> {
     if (isCancelled()) return emptyList()
     val appContext = context.applicationContext ?: context
     val resolver = appContext.contentResolver
-    cleanupStaleSharedImports(appContext.cacheDir)
+    applyDiskCachePolicy(
+        cacheDir = appContext.cacheDir,
+        cleanOnLaunch = cleanOnLaunch,
+        limitMb = limitMb,
+        isAppLaunch = false,
+        protectedShareBatchIds = setOf(batchId),
+        skipRepackStage = skipRepackStage,
+    )
 
     val batchDir = File(appContext.cacheDir, "$SHARED_IMPORTS_DIR/$batchId")
     if (!batchDir.exists() && !batchDir.mkdirs()) {
@@ -320,6 +330,14 @@ fun stageSharedRequestToCache(
         runCatching { batchDir.deleteRecursively() }
         throw e
     }
+    applyDiskCachePolicy(
+        cacheDir = appContext.cacheDir,
+        cleanOnLaunch = cleanOnLaunch,
+        limitMb = limitMb,
+        isAppLaunch = false,
+        protectedShareBatchIds = setOf(batchId),
+        skipRepackStage = skipRepackStage,
+    )
     return result
 }
 

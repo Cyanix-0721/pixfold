@@ -18,7 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -30,6 +34,7 @@ import com.cyanix.pixfold.data.saf.SafPackExecutor
 import com.cyanix.pixfold.data.saf.SafRenameActions
 import com.cyanix.pixfold.data.saf.SafUndoActions
 import com.cyanix.pixfold.data.saf.openWorkspaceInFileManager
+import com.cyanix.pixfold.data.task.PackTaskService
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
@@ -38,6 +43,7 @@ import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
+import com.cyanix.pixfold.domain.bench.buildRetryRenameOps
 import com.cyanix.pixfold.domain.bench.failedEntriesOf
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
@@ -59,8 +65,10 @@ import com.cyanix.pixfold.domain.plan.performUndo
 import com.cyanix.pixfold.domain.plan.performUndoReal
 import com.cyanix.pixfold.domain.plan.undoRecordOf
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
+import com.cyanix.pixfold.domain.sort.PageOrderState
 import com.cyanix.pixfold.domain.sort.pageOrderOf
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
+import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.source.WorkspaceHandle
 import com.cyanix.pixfold.domain.task.CancellationToken
 import com.cyanix.pixfold.domain.text.Msg
@@ -84,10 +92,31 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
+internal fun mergeProbedArchivePagesForBatchPack(
+    volumes: List<ComicVolume>,
+    collectionsById: Map<String, ImageCollection>,
+    probedById: Map<String, ProbedSource>,
+): List<ComicVolume> = volumes.map { vol ->
+    val col = collectionsById[vol.id]
+    if (col?.isArchive != true) return@map vol
+    val entries = probedById[vol.id]?.entries.orEmpty()
+    if (entries.isEmpty()) return@map vol
+    vol.copy(
+        pages = entries,
+        pageOrder = PageOrderState(
+            images = entries,
+            rule = vol.pageOrder.rule,
+            order = entries,
+        ),
+        included = true,
+    )
+}
+
 @Composable
 internal fun BatchPackRouteContent(
     context: Context,
     collectionIds: List<String>,
+    collections: List<ImageCollection>,
     readyWorkspaceHandle: WorkspaceHandle?,
     workspaceHandle: WorkspaceHandle?,
     packTreeUri: Uri?,
@@ -95,6 +124,7 @@ internal fun BatchPackRouteContent(
     baseVolumes: List<ComicVolume>,
     libraryVolumes: List<ComicVolume>,
     activeSession: PixFoldSession,
+    resolvedArchiveIndexProbe: ArchiveIndexProbe,
     outputExistsProbe: OutputExistsProbe?,
     existingComicInfoProbe: ExistingComicInfoProbe?,
     onRefreshAfterMutation: () -> Unit,
@@ -129,9 +159,32 @@ internal fun BatchPackRouteContent(
     DisposableEffect(volumeLoader) {
         onDispose { volumeLoader.cancelProbe() }
     }
-    val targetVolumes = remember(libraryVolumes, collectionIds) {
+    val archiveProbeLoader = activeSession.archiveProbeLoader
+    val collectionsById = remember(collections) { collections.associateBy { it.id } }
+    val selectedArchiveCollections = remember(collectionIds, collectionsById) {
+        collectionIds.mapNotNull { collectionsById[it]?.takeIf { col -> col.isArchive } }
+    }
+    LaunchedEffect(readyWorkspaceHandle?.treeUri, selectedArchiveCollections, resolvedArchiveIndexProbe) {
+        val handle = readyWorkspaceHandle ?: return@LaunchedEffect
+        if (selectedArchiveCollections.isEmpty()) return@LaunchedEffect
+        archiveProbeLoader.syncWorkspace(handle.treeUri)
+        for (col in selectedArchiveCollections) {
+            archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+        }
+    }
+    val probingArchives = selectedArchiveCollections.any { col ->
+        val probed = archiveProbeLoader.probedByCollectionId[col.id]
+        archiveProbeLoader.isProbing(col.id) || (probed == null && readyWorkspaceHandle != null)
+    }
+    val targetVolumes = remember(
+        libraryVolumes,
+        collectionIds,
+        collectionsById,
+        archiveProbeLoader.probedByCollectionId,
+    ) {
         val byId = libraryVolumes.associateBy { it.id }
-        collectionIds.mapNotNull { byId[it]?.copy(included = true) }
+        val base = collectionIds.mapNotNull { byId[it]?.copy(included = true) }
+        mergeProbedArchivePagesForBatchPack(base, collectionsById, archiveProbeLoader.probedByCollectionId)
     }
     val batchPackExecutor = remember(packTreeUri, workspaceHandle?.displayName) {
         packTreeUri?.let { uri ->
@@ -142,11 +195,25 @@ internal fun BatchPackRouteContent(
             )
         }
     }
+    val batchForegroundLauncher = remember(packTreeUri, workspaceHandle?.displayName) {
+        packTreeUri?.let { uri ->
+            val rootName = workspaceHandle?.displayName.orEmpty()
+            com.cyanix.pixfold.ui.library.ForegroundPackLauncher(
+                treeUri = uri.toString(),
+                rootDisplayName = rootName,
+                workspaceName = rootName,
+                ownerTag = "batch_pack",
+                enqueue = { req -> PackTaskService.enqueue(context, req) },
+            )
+        }
+    }
     DestinationSurface {
         BatchPackScreen(
             volumes = targetVolumes,
             rootPath = libraryRootPath,
             packExecutor = batchPackExecutor,
+            foregroundPackLauncher = batchForegroundLauncher,
+            probingArchives = probingArchives,
             onVolumesChange = { edited ->
                 val byId = edited.associateBy { it.id }
                 volumeLoader.applyUserEdit(
@@ -270,7 +337,11 @@ internal fun ActivityRouteContent(
                             orders,
                             activeSession.namingState,
                         )
-                        val retryOps = plan.ops.filter { it.id in failedIds }
+                        val retryOps = buildRetryRenameOps(
+                            collections = organizeCollections,
+                            failedEntries = failedEntriesOf(target),
+                            fallbackOps = plan.ops,
+                        )
                         if (retryOps.isEmpty()) {
                             null
                         } else if (currentTreeUri != null) {
@@ -401,9 +472,11 @@ internal fun ShareImportRouteContent(
                             currentPlan.collection.takeIf { it.id == colId }
                         is ShareImportPlan.UnsupportedPayload -> null
                     }
-                    if (col != null && col.isArchive) {
+                    if (col != null) {
                         activeSession.setEndpoint(col.id, DeliveryEndpoint.PackToCbz)
-                        activeSession.archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        if (col.isArchive) {
+                            activeSession.archiveProbeLoader.probeSingle(col, resolvedArchiveIndexProbe)
+                        }
                     }
                     onOpenCollection(colId)
                 },
@@ -516,6 +589,9 @@ internal fun CollectionWorkbenchRouteContent(
     } else {
         workspaceHandle?.displayName.orEmpty()
     }
+    var sharePackEpoch by remember(collectionId) { mutableIntStateOf(0) }
+    val latestShareVolumes by rememberUpdatedState(shareVolumesById)
+    val latestLibraryVolumes by rememberUpdatedState(libraryVolumes)
     LaunchedEffect(
         isSharedTarget,
         targetPackTreeUri,
@@ -523,10 +599,11 @@ internal fun CollectionWorkbenchRouteContent(
         activeSharePlan,
         outputExistsProbe,
         existingComicInfoProbe,
+        sharePackEpoch,
     ) {
         if (!isSharedTarget) return@LaunchedEffect
         val uri = targetPackTreeUri ?: return@LaunchedEffect
-        val snapshot = shareVolumesById.values.toList()
+        val snapshot = latestShareVolumes.values.toList()
         if (snapshot.isEmpty()) return@LaunchedEffect
         val probed = withContext(probeDispatcher) {
             probeVolumesWithSaf(
@@ -541,10 +618,11 @@ internal fun CollectionWorkbenchRouteContent(
         if (!coroutineContext.isActive) return@LaunchedEffect
         val probedById = probed.associateBy { it.id }
         onShareVolumesChange(
-            shareVolumesById.mapValues { (id, current) ->
+            latestShareVolumes.mapValues { (id, current) ->
                 val p = probedById[id] ?: return@mapValues current
                 current.copy(
                     outputExists = p.outputExists,
+                    existingOutputNames = p.existingOutputNames,
                     packedPageCount = p.packedPageCount ?: current.packedPageCount,
                     titleSug = p.titleSug,
                     seriesSug = p.seriesSug,
@@ -554,6 +632,55 @@ internal fun CollectionWorkbenchRouteContent(
                 )
             },
         )
+    }
+    LaunchedEffect(
+        targetVolume?.id,
+        targetVolume?.cbzFileName,
+        targetVolume?.outputDir,
+        targetPackTreeUri,
+        targetRootLabel,
+        outputExistsProbe,
+    ) {
+        val vol = targetVolume ?: return@LaunchedEffect
+        val uri = targetPackTreeUri ?: return@LaunchedEffect
+        if (vol.existingOutputNames != null && outputExistsProbe == null) return@LaunchedEffect
+        val probed = withContext(probeDispatcher) {
+            markOutputExistsWithSaf(
+                context = context,
+                treeUri = uri,
+                rootDisplayName = targetRootLabel,
+                volumes = listOf(vol),
+                outputExistsProbe = outputExistsProbe,
+            ).singleOrNull()
+        } ?: return@LaunchedEffect
+        if (!coroutineContext.isActive) return@LaunchedEffect
+        if (isSharedTarget) {
+            val current = latestShareVolumes[vol.id] ?: return@LaunchedEffect
+            if (current.cbzFileName != vol.cbzFileName || current.outputDir != vol.outputDir) return@LaunchedEffect
+            if (current.outputExists == probed.outputExists && current.existingOutputNames == probed.existingOutputNames) return@LaunchedEffect
+            onShareVolumesChange(
+                latestShareVolumes + (vol.id to current.copy(
+                    outputExists = probed.outputExists,
+                    existingOutputNames = probed.existingOutputNames,
+                )),
+            )
+        } else {
+            val current = latestLibraryVolumes.firstOrNull { it.id == vol.id } ?: return@LaunchedEffect
+            if (current.cbzFileName != vol.cbzFileName || current.outputDir != vol.outputDir) return@LaunchedEffect
+            if (current.outputExists == probed.outputExists && current.existingOutputNames == probed.existingOutputNames) return@LaunchedEffect
+            volumeLoader.applyUserEdit(
+                latestLibraryVolumes.map {
+                    if (it.id == vol.id) {
+                        it.copy(
+                            outputExists = probed.outputExists,
+                            existingOutputNames = probed.existingOutputNames,
+                        )
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
     }
     val renameActions = remember(isSharedTarget, packTreeUri) {
         if (isSharedTarget) null else packTreeUri?.let { SafRenameActions(context) }
@@ -567,6 +694,17 @@ internal fun CollectionWorkbenchRouteContent(
                 context = context,
                 treeUri = uri,
                 rootDisplayName = targetRootLabel,
+            )
+        }
+    }
+    val workbenchForegroundLauncher = remember(targetPackTreeUri, targetRootLabel, collectionId) {
+        targetPackTreeUri?.let { uri ->
+            com.cyanix.pixfold.ui.library.ForegroundPackLauncher(
+                treeUri = uri.toString(),
+                rootDisplayName = targetRootLabel,
+                workspaceName = targetRootLabel,
+                ownerTag = "workbench:$collectionId",
+                enqueue = { req -> PackTaskService.enqueue(context, req) },
             )
         }
     }
@@ -605,6 +743,7 @@ internal fun CollectionWorkbenchRouteContent(
             renameActions = renameActions,
             undoActions = undoActions,
             packExecutor = workbenchPackExecutor,
+            foregroundPackLauncher = workbenchForegroundLauncher,
             probedSource = targetProbedSource,
             isProbingArchive = isProbingTargetArchive,
             onResetCollection = {
@@ -632,6 +771,9 @@ internal fun CollectionWorkbenchRouteContent(
                 if (!isSharedTarget) onRefreshAfterMutation()
             },
             onActivityRecorded = { kind, report ->
+                if (isSharedTarget && kind == ActivityKind.Package) {
+                    sharePackEpoch++
+                }
                 onRecordActivity(
                     kind,
                     report,
@@ -682,12 +824,21 @@ internal fun ActivityCompletionSnackbar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = stringResource(
-                        R.string.activity_snackbar_done,
-                        activityKindLabel(snackRec.kind),
-                        snackRec.succeededCount,
-                        snackRec.failedCount,
-                    ),
+                    text = if (snackRec.isCancelledRun) {
+                        stringResource(
+                            R.string.activity_snackbar_cancelled,
+                            activityKindLabel(snackRec.kind),
+                            snackRec.succeededCount,
+                            snackRec.cancelledCount,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.activity_snackbar_done,
+                            activityKindLabel(snackRec.kind),
+                            snackRec.succeededCount,
+                            snackRec.failedCount,
+                        )
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

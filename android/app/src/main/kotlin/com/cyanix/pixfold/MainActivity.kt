@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
+import com.cyanix.pixfold.data.SharedPrefsSettingsStore
 import com.cyanix.pixfold.data.clearShareIntentExtras
 import com.cyanix.pixfold.data.extractShareRequest
 import com.cyanix.pixfold.data.resolveAppLabel
@@ -83,10 +84,13 @@ class MainActivity : ComponentActivity() {
             packageLabelOf = { pkg -> resolveAppLabel(this, pkg) },
         ) ?: return
         // 直接提交给应用级会话控制器，避免复制大文件期间旋转屏幕取消协程并丢失本次分享（#r6-2）。
+        val currentSettings = SharedPrefsSettingsStore(applicationContext).load()
         sessionViewModel.session.shareImportController.submit(
             context = applicationContext,
             request = parsed,
             looseCollectionName = getString(R.string.share_loose_collection_name),
+            cleanOnLaunch = currentSettings.cleanCacheOnLaunch,
+            limitMb = currentSettings.diskCacheLimitMb,
         )
         clearShareIntentExtras(current)
     }

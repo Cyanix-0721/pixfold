@@ -1,7 +1,12 @@
 package com.cyanix.pixfold.domain.comic
 
+import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
+import com.cyanix.pixfold.domain.library.LibraryState
+import com.cyanix.pixfold.domain.library.reconcileLibrary
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.MetaField
+import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.model.SourceItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -174,5 +179,28 @@ class PackedCbzVolumeTest {
         assertEquals(0, calls)
         assertEquals(15, result[0].packedPageCount)
         assertEquals(null, result[1].packedPageCount)
+    }
+
+    @Test
+    fun `packed cbz keeps immutable sourceCbzFileName after editing cbzFileName across batch update and reconcile`() {
+        val fresh = comicVolumesFrom(listOf(packed), "test", OutputExistsProbe { false }).single()
+        assertEquals("子産み島2&3.cbz", fresh.sourceCbzFileName)
+        assertEquals("子産み島2&3.cbz", fresh.existingCbzFileName)
+
+        val edited = setMetaValue(fresh, MetaField.CbzName, MetaValue.Text("998855.cbz"))
+        assertEquals("998855.cbz", edited.cbzFileName)
+        assertEquals("子産み島2&3.cbz", edited.sourceCbzFileName)
+        assertEquals("子産み島2&3.cbz", edited.existingCbzFileName)
+
+        val sheet = buildBatchCbzUpdateSheet(listOf(edited))
+        assertEquals("子産み島2&3.cbz", sheet.entries.single().plan.targetDisplayName)
+
+        val reconciled = reconcileLibrary(
+            previous = LibraryState(rootPath = "test", volumes = listOf(edited), activeVolumeId = edited.id),
+            scanned = listOf(fresh),
+        ).volumes.single()
+        assertEquals("998855.cbz", reconciled.cbzFileName)
+        assertEquals("子産み島2&3.cbz", reconciled.sourceCbzFileName)
+        assertEquals("子産み島2&3.cbz", reconciled.existingCbzFileName)
     }
 }

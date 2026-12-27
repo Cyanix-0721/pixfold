@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.BatchCbzUpdateSessionController
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BenchSection
 import com.cyanix.pixfold.domain.bench.ShelfBatchCapabilities
@@ -140,6 +141,9 @@ fun WorkspaceBenchScreen(
     onOpenBatchRename: (List<String>) -> Unit = {},
     metaUpdater: CbzMetaUpdater? = null,
     batchCbzUpdateController: BatchCbzUpdateSessionController? = null,
+    workspaceTreeUri: String? = null,
+    workspaceRootName: String = "",
+    foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, com.cyanix.pixfold.domain.plan.ExecutionReport) -> Unit = { _, _ -> },
     /** 仅用于单测/预览直达书架多选态。 */
@@ -624,6 +628,9 @@ fun WorkspaceBenchScreen(
                     probedById = probedByCollectionId,
                     metaUpdater = metaUpdater,
                     sessionController = batchCbzUpdateController,
+                    workspaceTreeUri = workspaceTreeUri,
+                    workspaceRootName = workspaceRootName,
+                    foregroundMetaEnqueuer = foregroundMetaEnqueuer,
                     onVolumeUpdated = { updated -> onBatchVolumesUpdated(listOf(updated)) },
                     onWorkspaceMutated = onWorkspaceMutated,
                     onActivityRecorded = onActivityRecorded,

@@ -411,4 +411,22 @@ class PackRunnerTest {
         assertEquals("IOException", failed.detail)
         assertEquals(1, report.processedCount)
     }
+
+    @Test
+    fun `零页卷必须在开流前拒写并返回 Failed`() {
+        val emptyPlan = plan("empty_archive", pages = 0)
+        val sink = RecordingSink()
+        val report = runPackPlans(
+            plans = listOf(emptyPlan),
+            bytes = bytesSource(),
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = now,
+        )
+        assertEquals(emptyList(), sink.opened, "0 页卷绝不能打开输出流写出空 CBZ")
+        val failed = assertIs<PackRunOutcome.Failed>(report.entries.single().outcome)
+        assertTrue(failed.detail.contains("没有可打包"), "应返回可读错误原因，实际：${failed.detail}")
+        assertEquals(1, report.failedCount)
+        assertEquals(0, report.writtenCount)
+    }
 }

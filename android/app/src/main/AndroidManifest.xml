@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!--
       D2b「后台任务与进度」：打包任务跑在前台服务里（见 <service> 的注释）。
 
@@ -34,6 +35,14 @@
       能正常显示实时活动即是反证。
     -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!--
+      用户主动在「设置 → 行为 → 忽略电池优化」点击时弹系统原生一键确认窗（仅按需触发，
+      不首次启动弹窗打扰），用于减少大体积 CBZ 后台打包被国产 ROM 限频/强杀。
+      自用与 GitHub Release 分发，按规约显式压制 Play 向 BatteryLife 告警。
+    -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
     <!--
       android:enableOnBackInvokedCallback="true" —— 启用 Android 13+ 的预测性返回
       (predictive back)。targetSdk 33+ 默认即为 true,这里**显式声明**以表明意图:

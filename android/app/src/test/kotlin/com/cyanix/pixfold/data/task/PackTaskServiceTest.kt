@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.cyanix.pixfold.MainActivity
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
 import com.cyanix.pixfold.domain.plan.ExecEntry
 import com.cyanix.pixfold.domain.plan.ExecKind
 import com.cyanix.pixfold.domain.plan.ExecOutcome
@@ -490,5 +491,358 @@ class PackTaskServiceTest {
 
         assertTrue("旧服务销毁不得误杀新一轮 Running 任务", PackTaskBus.isRunning())
         PackTaskBus.resetForTest()
+    }
+
+    @Test
+    fun `single volume checking and writing pages update live notification monotonically with promoted flag`() {
+        PackTaskBus.resetForTest()
+        val service = startedService()
+        val progress = TaskProgress(total = 1, done = 0)
+        val fileName = "子産み島2&3_unzip (1).cbz"
+
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 0,
+            pageTotal = 1000,
+            phase = PagePhase.Checking,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1000L,
+            targetFileName = fileName,
+        )
+        val n0 = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertNotNull(n0)
+        assertTrue(n0.extras.getBoolean(android.app.Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+        assertEquals(fileName, n0.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        assertEquals(
+            context.getString(R.string.pack_notify_checking_single, 0, 1000, 0),
+            n0.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+        assertEquals("0%", n0.shortCriticalText)
+        assertTrue(n0.actions == null || n0.actions.isEmpty())
+
+        // < 2% 且 < 250ms：节流跳过
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 10,
+            pageTotal = 1000,
+            phase = PagePhase.Checking,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1050L,
+            targetFileName = fileName,
+        )
+        val nThrottled = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals(
+            context.getString(R.string.pack_notify_checking_single, 0, 1000, 0),
+            nThrottled.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+
+        // >= 2%：即使在 250ms 内也刷新
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 250,
+            pageTotal = 1000,
+            phase = PagePhase.Checking,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1080L,
+            targetFileName = fileName,
+        )
+        val n25 = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals("7%", n25.shortCriticalText)
+        assertEquals(
+            context.getString(R.string.pack_notify_checking_single, 250, 1000, 7),
+            n25.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+
+        // >= 250ms：即使增量 < 2% 也刷新，并切换为单卷写入文案
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 260,
+            pageTotal = 1000,
+            phase = PagePhase.Writing,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1400L,
+            targetFileName = fileName,
+        )
+        val n26 = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals("48%", n26.shortCriticalText)
+        assertEquals(
+            context.getString(R.string.pack_notify_writing_single, 260, 1000, 48),
+            n26.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+
+        // 多卷写入文案：1-based（2/2）+ 超长文件名中间省略保留 .cbz
+        val longName = "[超长作者名称] 非常非常长的漫画系列合集 第02卷 (1).cbz"
+        service.emitPackPageNotificationForTest(
+            progress = TaskProgress(total = 2, done = 1),
+            pageDone = 50,
+            pageTotal = 100,
+            phase = PagePhase.Writing,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1500L,
+            targetFileName = longName,
+        )
+        val nMulti = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        val multiTitle = nMulti.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+        assertTrue(multiTitle.length <= 24 && multiTitle.contains("…") && multiTitle.endsWith(".cbz"))
+        assertEquals("82%", nMulti.shortCriticalText)
+        assertEquals(
+            context.getString(R.string.pack_notify_writing_multi, 2, 2, 50, 100, 82),
+            nMulti.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+
+        // 缺省文件名回退默认标题
+        service.emitPackPageNotificationForTest(
+            progress = TaskProgress(total = 2, done = 1),
+            pageDone = 80,
+            pageTotal = 100,
+            phase = PagePhase.Writing,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1800L,
+            targetFileName = null,
+        )
+        val nFallback = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals(
+            context.getString(R.string.pack_notify_title),
+            nFallback.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
+        )
+    }
+
+    @Test
+    fun `resume current screen notifications omit EXTRA_OPEN_LIBRARY_PACK and keep single top`() {
+        val service = startedService()
+        service.updateNotificationForTest(0.5f, "1 / 2", TaskNotificationTarget.ResumeCurrentScreen)
+        val progressIntent = shadowOf(
+            shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID).contentIntent,
+        ).savedIntent
+        assertTrue(!progressIntent.hasExtra(MainActivity.EXTRA_OPEN_LIBRARY_PACK))
+        assertTrue((progressIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+
+        service.notifyFinal(
+            android.R.string.ok,
+            "done",
+            TaskNotificationTarget.ResumeCurrentScreen,
+        )
+        val finalIntent = shadowOf(
+            shadowOf(manager).getNotification(PackTaskService.FINAL_NOTIFICATION_ID).contentIntent,
+        ).savedIntent
+        assertTrue(!finalIntent.hasExtra(MainActivity.EXTRA_OPEN_LIBRARY_PACK))
+        assertTrue((finalIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+    }
+
+    @Test
+    fun `pack and update metadata share single busy slot and takePendingTask consumes once`() {
+        PackTaskBus.resetForTest()
+        val packReq = PackTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            plans = emptyList(),
+            workspaceName = "root",
+            ownerTag = "workbench:c1",
+            returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+        )
+        val metaReq = UpdateMetadataTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            targets = emptyList(),
+            workspaceName = "root",
+            ownerTag = "batch_meta_update",
+            returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+        )
+
+        assertNotNull(PackTaskBus.requestStartToken(packReq))
+        assertNull("Pack 运行期间必须拒绝 UpdateMetadata", PackTaskBus.requestStartMetaUpdateToken(metaReq))
+        assertTrue(PackTaskBus.takePendingTask() is PendingForegroundTask.Pack)
+        assertNull(PackTaskBus.takePendingTask())
+
+        PackTaskBus.resetForTest()
+        assertNotNull(PackTaskBus.requestStartMetaUpdateToken(metaReq))
+        assertNull("UpdateMetadata 运行期间必须拒绝 Pack", PackTaskBus.requestStartToken(packReq))
+        assertEquals(ForegroundTaskKind.UpdateMetadata, (PackTaskBus.state.value as PackTaskState.Running).kind)
+        assertTrue(PackTaskBus.takePendingTask() is PendingForegroundTask.MetaUpdate)
+        assertNull(PackTaskBus.takePendingTask())
+        PackTaskBus.resetForTest()
+    }
+
+    @Test
+    fun `update metadata notifications show progress title, counts, and cancelled final title`() {
+        val service = startedService()
+        service.emitMetaProgressNotificationForTest(
+            doneVolumes = 1,
+            totalVolumes = 3,
+            entryDone = 5,
+            entryTotal = 10,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 2000L,
+            targetFileName = "vol2.cbz",
+        )
+        val runningNotif = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertNotNull(runningNotif)
+        assertTrue(runningNotif.extras.getBoolean(android.app.Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+        assertEquals(
+            "vol2.cbz",
+            runningNotif.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
+        )
+        assertEquals(
+            context.getString(R.string.meta_update_notify_counts_pages, 2, 3, 5, 10, 50),
+            runningNotif.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+        assertEquals("50%", runningNotif.shortCriticalText)
+        assertTrue(runningNotif.actions == null || runningNotif.actions.isEmpty())
+        val runningIntent = shadowOf(runningNotif.contentIntent).savedIntent
+        assertTrue(!runningIntent.hasExtra(MainActivity.EXTRA_OPEN_LIBRARY_PACK))
+
+        service.notifyFinal(
+            R.string.meta_update_notify_cancelled,
+            "1 / 3",
+            TaskNotificationTarget.ResumeCurrentScreen,
+        )
+        assertNull(shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID))
+        val finalNotif = shadowOf(manager).getNotification(PackTaskService.FINAL_NOTIFICATION_ID)
+        assertEquals(
+            context.getString(R.string.meta_update_notify_cancelled),
+            finalNotif.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
+        )
+    }
+
+    @Test
+    fun `consumeResultFor consumes once and only for matching ownerTag`() {
+        PackTaskBus.resetForTest()
+        val packReq = PackTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            plans = emptyList(),
+            workspaceName = "root",
+            ownerTag = "workbench:a",
+            returnTarget = TaskNotificationTarget.ResumeCurrentScreen,
+        )
+        val token = PackTaskBus.requestStartToken(packReq)!!
+        val outcome = PackTaskSettled.MetaUpdateDone(
+            outcomes = mapOf("v1" to CbzMetaUpdateOutcome.Updated(2, 100)),
+            cancelled = false,
+        )
+        PackTaskBus.settle(outcome, token)
+
+        assertNull("不同 ownerTag 不得抢消费结果", PackTaskBus.consumeResultFor("workbench:b"))
+        assertTrue(PackTaskBus.state.value is PackTaskState.Settled)
+        assertEquals(outcome, PackTaskBus.consumeResultFor("workbench:a"))
+        assertEquals(PackTaskState.Idle, PackTaskBus.state.value)
+        assertNull("同一结果不得被消费两次", PackTaskBus.consumeResultFor("workbench:a"))
+    }
+
+    @Test
+    fun `enqueueMetaUpdate rolls back PackTaskBus when startForegroundService throws`() {
+        PackTaskBus.resetForTest()
+        val failingContext = object : ContextWrapper(context) {
+            override fun startForegroundService(service: Intent?): ComponentName? {
+                throw SecurityException("background FGS start disallowed")
+            }
+        }
+        val metaReq = UpdateMetadataTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            targets = emptyList(),
+            workspaceName = "root",
+        )
+        var thrown: Throwable? = null
+        try {
+            PackTaskService.enqueueMetaUpdate(failingContext, metaReq)
+        } catch (t: Throwable) {
+            thrown = t
+        }
+        assertTrue(thrown is SecurityException)
+        assertEquals(PackTaskState.Idle, PackTaskBus.state.value)
+        assertNull(PackTaskBus.takePendingTask())
+    }
+
+    @Test
+    fun `starting a new task cancels stale final notification and pack progress stays monotonic`() {
+        val service = startedService()
+        service.notifyFinal(
+            R.string.pack_notify_done,
+            "old done",
+            TaskNotificationTarget.ResumeCurrentScreen,
+        )
+        assertNotNull(shadowOf(manager).getNotification(PackTaskService.FINAL_NOTIFICATION_ID))
+
+        service.clearStaleFinalNotificationForTest()
+        assertNull(shadowOf(manager).getNotification(PackTaskService.FINAL_NOTIFICATION_ID))
+
+        val progress = TaskProgress(total = 1, done = 0)
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 1599,
+            pageTotal = 1599,
+            phase = PagePhase.Checking,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1000L,
+        )
+        val afterCheck = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals("30%", afterCheck.shortCriticalText)
+
+        service.emitPackPageNotificationForTest(
+            progress = progress,
+            pageDone = 145,
+            pageTotal = 1599,
+            phase = PagePhase.Writing,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 1500L,
+        )
+        val afterWrite = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals("36%", afterWrite.shortCriticalText)
+    }
+
+    @Test
+    fun `meta update single volume with entryTotal shows non-zero percentage`() {
+        val service = startedService()
+        service.emitMetaProgressNotificationForTest(
+            doneVolumes = 0,
+            totalVolumes = 1,
+            entryDone = 400,
+            entryTotal = 1599,
+            target = TaskNotificationTarget.ResumeCurrentScreen,
+            nowMillis = 2000L,
+            targetFileName = "vol1.cbz",
+        )
+        val runningNotif = shadowOf(manager).getNotification(PackTaskService.NOTIFICATION_ID)
+        assertEquals("25%", runningNotif.shortCriticalText)
+        assertEquals(
+            "vol1.cbz",
+            runningNotif.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
+        )
+        assertEquals(
+            context.getString(R.string.meta_update_notify_single_pages, 400, 1599, 25),
+            runningNotif.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+    }
+
+    @Test
+    fun `single volume completed pack and meta summaries include saved filename`() {
+        val service = startedService()
+        val singlePackReport = ExecutionReport(
+            entries = listOf(
+                ExecEntry("a", "a.cbz", ExecOutcome.Succeeded, createdPath = "test2/sample (1).cbz"),
+            ),
+            kind = ExecKind.Package,
+        )
+        val packReq = PackTaskRequest(
+            treeUri = "content://test/tree/root",
+            rootDisplayName = "root",
+            plans = emptyList(),
+            workspaceName = "test2",
+        )
+        assertEquals(
+            context.getString(R.string.pack_notify_done_single, "sample (1).cbz"),
+            service.summaryText(singlePackReport, packReq),
+        )
+        assertEquals(
+            context.getString(R.string.meta_update_notify_done_single, "sample (1).cbz"),
+            service.metaSummaryTextForTest(
+                succeeded = 1,
+                skippedOrCancelled = 0,
+                failed = 0,
+                workspaceName = "test2",
+                singleTargetFileName = "sample (1).cbz",
+            ),
+        )
     }
 }

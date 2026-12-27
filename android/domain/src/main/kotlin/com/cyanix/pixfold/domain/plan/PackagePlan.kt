@@ -1,9 +1,11 @@
 package com.cyanix.pixfold.domain.plan
 
 import com.cyanix.pixfold.domain.comic.langIso
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.domain.text.TextKey
+import java.util.Locale
 
 /**
  * 工作流 B 的**打包计划**(规格 §9.1,验收第 15 项)。
@@ -113,13 +115,22 @@ fun outputDisplayOf(
     cbzFileName: String,
     policy: OutputConflictPolicy,
     outputExists: Boolean,
+    existingOutputNames: Set<String>? = null,
 ): String {
     if (!outputExists || policy != OutputConflictPolicy.Rename) return cbzFileName
+    val occupied = existingOutputNames
+        ?.mapTo(HashSet(existingOutputNames.size)) { it.lowercase(Locale.ROOT) }
+        ?: emptySet()
     val dot = cbzFileName.lastIndexOf('.')
-    return if (dot <= 0) {
-        "$cbzFileName (1)"
-    } else {
-        cbzFileName.substring(0, dot) + " (1)" + cbzFileName.substring(dot)
+    var suffix = 1
+    while (true) {
+        val candidate = if (dot <= 0) {
+            "$cbzFileName ($suffix)"
+        } else {
+            cbzFileName.substring(0, dot) + " ($suffix)" + cbzFileName.substring(dot)
+        }
+        if (candidate.lowercase(Locale.ROOT) !in occupied) return candidate
+        suffix++
     }
 }
 
@@ -136,14 +147,15 @@ fun buildPackagePlans(
     conflictPolicy: OutputConflictPolicy = OutputConflictPolicy.Rename,
     sourcePolicy: SourcePolicy = SourcePolicy.Keep,
 ): List<VolumePackPlan> = volumes.filter { it.included }.map { v ->
+    val normalizedName = normalizeCbzFileName(v.cbzFileName)
     val skipped = v.outputExists && conflictPolicy == OutputConflictPolicy.Skip
     VolumePackPlan(
         volume = v,
-        outputDisplay = outputDisplayOf(v.cbzFileName, conflictPolicy, v.outputExists),
+        outputDisplay = outputDisplayOf(normalizedName, conflictPolicy, v.outputExists, v.existingOutputNames),
         pageCount = v.pageCount,
         skipped = skipped,
         skipReason = if (skipped) {
-            Msg(TextKey.PackSkipOutputExists, listOf("${v.outputDir}/${v.cbzFileName}"))
+            Msg(TextKey.PackSkipOutputExists, listOf("${v.outputDir}/$normalizedName"))
         } else {
             null
         },

@@ -1,12 +1,21 @@
 package com.cyanix.pixfold.domain.bench
 
+import com.cyanix.pixfold.domain.model.ImageCollection
+import com.cyanix.pixfold.domain.model.NameProposal
+import com.cyanix.pixfold.domain.model.ProposalWarning
+import com.cyanix.pixfold.domain.model.ProposalWarningType
+import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.naming.OpStatus
+import com.cyanix.pixfold.domain.naming.RenameOp
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
+import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.plan.ExecEntry
 import com.cyanix.pixfold.domain.plan.ExecKind
 import com.cyanix.pixfold.domain.plan.ExecOutcome
 import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.domain.text.TextKey
+import java.util.Locale
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -55,6 +64,15 @@ data class ActivityRecord(
     val succeededCount: Int get() = report.succeededCount
     val skippedCount: Int get() = report.skippedCount
     val failedCount: Int get() = report.failedCount
+
+    val cancelledCount: Int
+        get() = report.entries.count { entry ->
+            entry.outcome == ExecOutcome.Skipped &&
+                (entry.reason?.key == TextKey.UpdateCancelled || entry.reason?.key == TextKey.PackFailNotStarted)
+        }
+
+    val isCancelledRun: Boolean
+        get() = cancelledCount > 0 && failedCount == 0
 }
 
 /** 按本地自然日分组后的活动列表。 */
@@ -169,9 +187,80 @@ fun failedEntriesOf(record: ActivityRecord): List<ExecEntry> =
     record.report.entries.filter { it.outcome == ExecOutcome.Failed }
 
 /**
+ * 构建重命名失败项的重试操作列表：优先沿用失败当时记录的 [ExecEntry.intendedTarget]，
+ * 避免目录中已改名成功的文件与未改名文件重排后从 `001` 重新编号。
+ * 若目标名在同目录已存在或与本批重试目标撞车，则标记为 [OpStatus.Skipped] 防止 SAF 自动追加 ` (1)`。
+ */
+fun buildRetryRenameOps(
+    collections: List<ImageCollection>,
+    failedEntries: List<ExecEntry>,
+    fallbackOps: List<RenameOp>,
+): List<RenameOp> {
+    val itemById = HashMap<String, Pair<ImageCollection, SourceItem>>()
+    for (col in collections) {
+        for (item in col.images) {
+            itemById[item.id] = col to item
+        }
+    }
+    val fallbackById = fallbackOps.associateBy { it.id }
+    val claimedLowerByCol = HashMap<String, MutableSet<String>>()
+    val result = ArrayList<RenameOp>(failedEntries.size)
+    for (entry in failedEntries) {
+        val (col, item) = itemById[entry.id] ?: continue
+        val target = entry.intendedTarget?.takeIf { it.isNotBlank() }
+        if (target != null) {
+            val targetLower = target.lowercase(Locale.ROOT)
+            val siblingCollision = col.images.any {
+                it.id != item.id && it.fileName.equals(target, ignoreCase = true)
+            }
+            val batchClaimed = claimedLowerByCol.getOrPut(col.id) { HashSet() }
+            val duplicate = siblingCollision || targetLower in batchClaimed
+            if (duplicate) {
+                val warnMsg = Msg(TextKey.WarnDuplicate, listOf(2, target))
+                result += RenameOp(
+                    proposal = NameProposal(
+                        image = item,
+                        proposedName = target,
+                        overrideName = target,
+                        warnings = listOf(ProposalWarning(ProposalWarningType.Duplicate, warnMsg)),
+                    ),
+                    status = OpStatus.Skipped,
+                    reason = warnMsg,
+                )
+            } else {
+                batchClaimed += targetLower
+                result += RenameOp(
+                    proposal = NameProposal(
+                        image = item,
+                        proposedName = target,
+                        overrideName = target,
+                    ),
+                    status = OpStatus.Ok,
+                    reason = null,
+                )
+            }
+        } else {
+            fallbackById[entry.id]?.let { result += it }
+        }
+    }
+    return result
+}
+
+private fun updateFailureTextKey(reason: UpdateFailure): TextKey = when (reason) {
+    UpdateFailure.TargetMissing -> TextKey.UpdateFailTargetMissing
+    UpdateFailure.PermissionLost -> TextKey.UpdateFailPermissionLost
+    UpdateFailure.NoSpace -> TextKey.UpdateFailNoSpace
+    UpdateFailure.NotAZip -> TextKey.UpdateFailNotAZip
+    UpdateFailure.ReadFailed -> TextKey.UpdateFailReadFailed
+    UpdateFailure.ReplaceFailed -> TextKey.UpdateFailReplaceFailed
+    UpdateFailure.Cancelled -> TextKey.UpdateCancelled
+}
+
+/**
  * 将批量更新 CBZ 元数据结果列表转换为统一 [ExecutionReport]（供活动中心与报告页复用）。
  *
- * 严格遵循 `ExecEntry` 不变式：`Succeeded` 必带非空 `createdPath`；`Failed` 必为 `null`。
+ * 严格遵循 `ExecEntry` 不变式：`Succeeded` 必带非空 `createdPath`；`Skipped`/`Failed` 必为 `null`。
+ * 用户主动取消（[UpdateFailure.Cancelled]）记为 `Skipped` + [TextKey.UpdateCancelled]，不计入失败或可重试项。
  */
 fun buildCbzUpdateReport(
     entries: List<Triple<String, String, CbzMetaUpdateOutcome>>,
@@ -186,12 +275,21 @@ fun buildCbzUpdateReport(
                 createdPath = label,
             )
 
-            is CbzMetaUpdateOutcome.Failed -> ExecEntry(
-                id = id,
-                label = label,
-                outcome = ExecOutcome.Failed,
-                reason = Msg(TextKey.OutcomeFailed),
-            )
+            is CbzMetaUpdateOutcome.Failed -> if (outcome.reason == UpdateFailure.Cancelled) {
+                ExecEntry(
+                    id = id,
+                    label = label,
+                    outcome = ExecOutcome.Skipped,
+                    reason = Msg(TextKey.UpdateCancelled),
+                )
+            } else {
+                ExecEntry(
+                    id = id,
+                    label = label,
+                    outcome = ExecOutcome.Failed,
+                    reason = Msg(updateFailureTextKey(outcome.reason)),
+                )
+            }
         }
     },
 )

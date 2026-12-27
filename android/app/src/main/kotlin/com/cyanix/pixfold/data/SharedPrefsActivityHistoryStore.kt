@@ -137,6 +137,7 @@ class SharedPrefsActivityHistoryStore(
         val createdPath: String? = null,
         val originalPath: String? = null,
         val uri: String? = null,
+        val intendedTarget: String? = null,
     ) {
         fun toDomain(): ExecEntry? = runCatching {
             val resolvedOutcome = ExecOutcome.entries.firstOrNull { it.name == outcome } ?: return null
@@ -157,6 +158,7 @@ class SharedPrefsActivityHistoryStore(
                 createdPath = createdPath,
                 originalPath = originalPath,
                 uri = uri,
+                intendedTarget = intendedTarget,
             )
         }.getOrNull()
 
@@ -170,6 +172,7 @@ class SharedPrefsActivityHistoryStore(
                 createdPath = entry.createdPath,
                 originalPath = entry.originalPath,
                 uri = entry.uri,
+                intendedTarget = entry.intendedTarget,
             )
         }
     }

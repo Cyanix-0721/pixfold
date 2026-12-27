@@ -7,8 +7,11 @@ import com.cyanix.pixfold.domain.comic.ComicInfo
 import com.cyanix.pixfold.domain.comic.ComicInfoData
 import com.cyanix.pixfold.domain.comic.comicVolumeOf
 import com.cyanix.pixfold.domain.comic.pageByteSourceOf
+import com.cyanix.pixfold.domain.comic.setMetaValue
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.LangChoice
+import com.cyanix.pixfold.domain.model.MetaField
+import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.model.Suggestion
 import com.cyanix.pixfold.domain.pack.CbzWriter
@@ -603,6 +606,77 @@ class SafPackPlatformOfflineTest {
             val imageEntry = zip.entries().toList().first { !it.name.equals("ComicInfo.xml", ignoreCase = true) }
             assertContentEquals(originalPage2, zip.getInputStream(imageEntry).readBytes())
         }
+    }
+
+    @Test
+    fun `rename_policy_skips_occupied_numbered_slots_and_writes_next_available_cbz`() {
+        provider.mkdirs("SeriesA")
+        val origBytes = jpegBytes("orig-0")
+        val oneBytes = jpegBytes("orig-1")
+        provider.writeFile("SeriesA/Vol_01.cbz", origBytes)
+        provider.writeFile("SeriesA/Vol_01 (1).cbz", oneBytes)
+
+        val pageBytesData = jpegBytes("page-content")
+        provider.writeFile("SeriesA/src/001.jpg", pageBytesData)
+        val pageUri = provider.documentUriFor("SeriesA/src/001.jpg").toString()
+        val page = sourceItemOf(uri = pageUri, baseName = "001", sizeBytes = pageBytesData.size.toLong())
+        val vol = buildVolume(
+            id = "Vol_01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol_01.cbz",
+            pages = listOf(page),
+        )
+
+        val session = SafVolumeProbeSession(context, provider.treeUri) { it.outputDir }
+        val probed = session.probe(listOf(vol)).single()
+        assertTrue(probed.outputExists)
+
+        val plan = buildPackagePlans(listOf(probed), OutputConflictPolicy.Rename).single()
+        assertEquals("Vol_01 (2).cbz", plan.outputDisplay)
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { it.volume.outputDir }
+        val report = runPackPlans(
+            plans = listOf(plan),
+            bytes = pageByteSourceOf(mapOf(page.id to pageUri), SafPageBytes(context)),
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = FIXED_TIME,
+        )
+        assertIs<PackRunOutcome.Written>(report.entries.single().outcome)
+        assertTrue(provider.fileAt("SeriesA/Vol_01 (2).cbz").exists())
+        assertContentEquals(origBytes, provider.fileAt("SeriesA/Vol_01.cbz").readBytes())
+        assertContentEquals(oneBytes, provider.fileAt("SeriesA/Vol_01 (1).cbz").readBytes())
+    }
+
+    @Test
+    fun `editing_cbz_name_after_saf_probe_clears_output_exists_and_uses_exact_name`() {
+        provider.mkdirs("SeriesA")
+        provider.writeFile("SeriesA/Vol_01.cbz", jpegBytes("existing"))
+        val page = sourceItemOf(uri = "content://x/001.jpg", baseName = "001", sizeBytes = 10L)
+        val vol = buildVolume(
+            id = "Vol_01",
+            seriesDir = "SeriesA",
+            cbzFileName = "Vol_01.cbz",
+            pages = listOf(page),
+        )
+
+        val probed = SafVolumeProbeSession(context, provider.treeUri) { it.outputDir }
+            .probe(listOf(vol))
+            .single()
+        assertTrue(probed.outputExists)
+
+        val renamed = setMetaValue(probed, MetaField.CbzName, MetaValue.Text("998877.cbz"))
+        assertFalse(renamed.outputExists, "改为唯一文件名后 outputExists 必须清零")
+        assertEquals(
+            "998877.cbz",
+            buildPackagePlans(listOf(renamed), OutputConflictPolicy.Rename).single().outputDisplay,
+        )
+
+        val backToExisting = setMetaValue(renamed, MetaField.CbzName, MetaValue.Text("vol_01.cbz"))
+        assertTrue(backToExisting.outputExists, "大小写不敏感匹配已有文件时 outputExists 必须恢复 true")
+
+        val changedDir = setMetaValue(backToExisting, MetaField.OutputDir, MetaValue.Text("other_dir"))
+        assertFalse(changedDir.outputExists, "切换输出目录后旧目录的 outputExists 必须清除")
     }
 
     private fun writeRawStoredZip(target: File, entries: List<Pair<String, ByteArray>>) {

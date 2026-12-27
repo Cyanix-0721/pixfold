@@ -9,7 +9,9 @@ import android.util.Log
 import androidx.core.net.toUri
 import com.cyanix.pixfold.domain.comic.ComicInfoData
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
+import com.cyanix.pixfold.domain.comic.OutputDirectoryFilesProbe
 import com.cyanix.pixfold.domain.comic.OutputExistsProbe
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.comic.PackedPageCountProbe
 import com.cyanix.pixfold.domain.comic.PageBytes
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
@@ -270,7 +272,7 @@ class SafOutputExistsProbe(
 
     override fun exists(volume: ComicVolume): Boolean {
         val parentUri = safParentDocumentUri(resolver, treeUri, dirOfVolume(volume)) ?: return false
-        return safFindChild(resolver, treeUri, parentUri, volume.cbzFileName) != null
+        return safFindChild(resolver, treeUri, parentUri, normalizeCbzFileName(volume.cbzFileName)) != null
     }
 }
 
@@ -436,7 +438,7 @@ class SafExistingComicInfoProbe(
 
     override fun read(volume: ComicVolume): ComicInfoData? {
         val parentUri = safParentDocumentUri(resolver, treeUri, dirOfVolume(volume)) ?: return null
-        val cbzUri = safFindChild(resolver, treeUri, parentUri, volume.cbzFileName) ?: return null
+        val cbzUri = safFindChild(resolver, treeUri, parentUri, volume.existingCbzFileName) ?: return null
         return readComicInfoFromSafUri(resolver, cbzUri)
     }
 }
@@ -470,7 +472,7 @@ class SafVolumeProbeSession internal constructor(
     private val dirOfVolume: (ComicVolume) -> String,
     /** 读「已打包 CBZ 的图片张数」（2026-12-16）；默认 null = 不探。 */
     private val readPageCountFromUri: (Uri) -> Int? = { null },
-) : OutputExistsProbe, ExistingComicInfoProbe, PackedPageCountProbe {
+) : OutputExistsProbe, OutputDirectoryFilesProbe, ExistingComicInfoProbe, PackedPageCountProbe {
 
     constructor(
         context: Context,
@@ -503,13 +505,26 @@ class SafVolumeProbeSession internal constructor(
     private val childrenCache = HashMap<String, DirSnapshot?>()
     private val dirIdCache = HashMap<String, String?>()
 
-    /** 在缓存的目录快照中查找该卷的已有 CBZ URI（不存在或同名是目录则返回 null）。 */
-    internal fun findExistingCbzUri(volume: ComicVolume): Uri? {
+    /** 在缓存的目录快照中按指定文件名查找 URI（不存在或同名是目录则返回 null）。 */
+    private fun findFileByName(volume: ComicVolume, fileName: String): Uri? {
         val dirDocId = resolveDirDocId(dirOfVolume(volume)) ?: return null
-        return childrenOf(dirDocId)?.files?.get(volume.cbzFileName)
+        val files = childrenOf(dirDocId)?.files ?: return null
+        return files[fileName]
+            ?: files.entries.firstOrNull { it.key.equals(fileName, ignoreCase = true) }?.value
     }
 
-    override fun exists(volume: ComicVolume): Boolean = findExistingCbzUri(volume) != null
+    /** 在缓存的目录快照中查找该卷的已有源 CBZ URI（#r8-7：忽略用户改过的输出名）。 */
+    internal fun findExistingCbzUri(volume: ComicVolume): Uri? =
+        findFileByName(volume, volume.existingCbzFileName)
+
+    override fun existingFileNames(volume: ComicVolume): Set<String>? {
+        val dirDocId = resolveDirDocId(dirOfVolume(volume)) ?: return emptySet()
+        return childrenOf(dirDocId)?.files?.keys?.toSet()
+    }
+
+    /** 打包输出冲突探测：按规范化后的输出名判定（#r10-2）。 */
+    override fun exists(volume: ComicVolume): Boolean =
+        findFileByName(volume, normalizeCbzFileName(volume.cbzFileName)) != null
 
     override fun read(volume: ComicVolume): ComicInfoData? {
         val cbzUri = findExistingCbzUri(volume) ?: return null

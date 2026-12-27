@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.domain.bench
 
+import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.comic.unchangedFromSuggestion
 import com.cyanix.pixfold.domain.comic.useSuggestion
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -175,12 +176,19 @@ fun summarizeCbzDelivery(
     collection: ImageCollection,
     volume: ComicVolume,
     probedSource: ProbedSource? = null,
+    hasBookEdits: Boolean = false,
 ): CbzDeliverySummary {
     val dir = volume.outputDir.trimEnd('/')
-    val outputPath = if (dir.isEmpty()) volume.cbzFileName else "$dir/${volume.cbzFileName}"
+    val cbzName = normalizeCbzFileName(volume.cbzFileName)
+    val outputPath = if (dir.isEmpty()) cbzName else "$dir/$cbzName"
+    val effectivePageCount = if (hasBookEdits) {
+        volume.pageOrder.order.size
+    } else {
+        probedSource?.pageCount ?: volume.pageCount
+    }
     return CbzDeliverySummary(
         outputPath = outputPath,
-        pageCount = probedSource?.pageCount ?: volume.pageCount,
+        pageCount = effectivePageCount,
         changedMetaFieldCount = changedComicInfoFieldCount(volume),
         pendingIssueCount = volume.pendingIssues.size,
         hasOutputConflict = volume.outputExists,
