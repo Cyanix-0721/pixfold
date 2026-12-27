@@ -25,6 +25,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.channels.FileChannel
@@ -63,11 +64,15 @@ class SafCbzOutputSink(
     private val dirOfVolume: (VolumePackPlan) -> String,
 ) : CbzOutputSink {
 
-    private val resolver: ContentResolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val resolver: ContentResolver = appContext.contentResolver
 
     override fun openFor(plan: VolumePackPlan): OutputStream? {
         // 每次新卷开始前先清空上一卷留下的目标引用：否则若本卷在 createDocument 阶段抛异常，
         // catch 里的 cleanupLastOpened() 会误删上一卷已经成功写出的 CBZ！
+        pendingStageFile?.let { runCatching { it.delete() } }
+        pendingStageFile = null
+        pendingOverwriteTarget = null
         lastOpenedUri = null
         lastOpenedPlanOutput = null
 
@@ -84,6 +89,20 @@ class SafCbzOutputSink(
             if (!plan.overwritesExisting) {
                 Log.w(TAG, "目标文件已存在且计划未授权覆盖，拒绝静默覆盖: $displayName")
                 return null
+            }
+            if (planReadsArchive(plan)) {
+                return try {
+                    val stageDir = File(appContext.cacheDir, REPACK_STAGE_DIR).apply { mkdirs() }
+                    val stageFile = File.createTempFile(REPACK_STAGE_PREFIX, ".cbz", stageDir)
+                    pendingStageFile = stageFile
+                    pendingOverwriteTarget = existing
+                    lastOpenedPlanOutput = plan.outputPath
+                    FileOutputStream(stageFile)
+                } catch (e: Exception) {
+                    Log.w(TAG, "创建归档重打包暂存文件失败: $displayName", e)
+                    cleanupPendingStage()
+                    null
+                }
             }
             return try {
                 resolver.openOutputStream(existing, "wt")
@@ -130,10 +149,45 @@ class SafCbzOutputSink(
         }
     }
 
+    override fun commitFor(plan: VolumePackPlan): Boolean {
+        val stageFile = pendingStageFile ?: return true
+        val targetUri = pendingOverwriteTarget ?: return false
+        if (lastOpenedPlanOutput != plan.outputPath) return false
+        return try {
+            val out = resolver.openOutputStream(targetUri, "wt")
+            if (out == null) {
+                Log.w(TAG, "提交暂存覆盖失败（openOutputStream 返回 null）: ${plan.outputDisplay}")
+                false
+            } else {
+                out.use { dst ->
+                    FileInputStream(stageFile).use { src ->
+                        val buffer = ByteArray(REPACK_COMMIT_BUFFER_BYTES)
+                        while (true) {
+                            val read = src.read(buffer)
+                            if (read <= 0) break
+                            dst.write(buffer, 0, read)
+                        }
+                    }
+                }
+                true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "提交暂存覆盖失败: ${plan.outputDisplay}", e)
+            false
+        } finally {
+            cleanupPendingStage()
+        }
+    }
+
     override fun discardFor(plan: VolumePackPlan) {
         // 契约:幂等、不抛。调用方已经在处理写入失败的原始异常,
         // 这里再抛会把根因盖掉。仅当最近打开的目标确实属于本计划时才删除，绝不误删别的卷。
         if (lastOpenedPlanOutput != plan.outputPath) return
+        if (pendingStageFile != null) {
+            // 原地重打包失败只删临时暂存文件，绝不删原归档文件。
+            cleanupPendingStage()
+            return
+        }
         cleanupLastOpened()
     }
 
@@ -142,8 +196,27 @@ class SafCbzOutputSink(
     /** 最近一次 `openFor` 打开的目标(用于失败清理)。 */
     private var lastOpenedUri: Uri? = null
 
-    /** 与 [lastOpenedUri] 对应的计划输出路径，防止误删先前已成功的卷。 */
+    /** 原地覆盖读源归档时使用的临时暂存文件（写完后再流式回写 [pendingOverwriteTarget]）。 */
+    private var pendingStageFile: File? = null
+
+    /** 与 [pendingStageFile] 对应的原归档目标 URI。 */
+    private var pendingOverwriteTarget: Uri? = null
+
+    /** 与 [lastOpenedUri] / [pendingStageFile] 对应的计划输出路径，防止误删先前已成功的卷。 */
     private var lastOpenedPlanOutput: String? = null
+
+    private fun planReadsArchive(plan: VolumePackPlan): Boolean =
+        plan.volume.pageOrder.order.any { ArchiveEntryUri.isArchiveEntryUri(it.uri) }
+
+    private fun cleanupPendingStage() {
+        val stage = pendingStageFile
+        pendingStageFile = null
+        pendingOverwriteTarget = null
+        lastOpenedPlanOutput = null
+        if (stage != null) {
+            runCatching { stage.delete() }
+        }
+    }
 
     private fun cleanupLastOpened() {
         val uri = lastOpenedUri ?: return
@@ -171,6 +244,10 @@ class SafCbzOutputSink(
 
     private companion object {
         const val TAG = "SafCbzOutputSink"
+
+        const val REPACK_STAGE_DIR = "repack_stage"
+        const val REPACK_STAGE_PREFIX = "pixfold_repack_"
+        const val REPACK_COMMIT_BUFFER_BYTES = 256 * 1024
 
         /** CBZ 的 MIME。部分 provider 不认 zip 专用类型,退回通用二进制更稳。 */
         const val MIME_CBZ = "application/vnd.comicbook+zip"

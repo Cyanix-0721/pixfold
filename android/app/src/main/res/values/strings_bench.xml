@@ -382,5 +382,11 @@
     <string name="share_landing_open_home">Open workspace</string>
     <string name="share_loose_collection_name">Shared images</string>
     <string name="share_delivery_pick_dir_hint">Shared files are temporary read-only copies and cannot overwrite originals. Pick a SAF folder to export.</string>
+    <string name="share_progress_title">Importing shared files…</string>
+    <string name="share_progress_cancelling">Cancelling import…</string>
+    <string name="share_progress_copied_only">Copied %1$s</string>
+    <string name="share_progress_from_app">From “%1$s”</string>
+    <string name="share_progress_from_app_multi" tools:ignore="PluralsCandidate">From “%1$s” · %2$d / %3$d</string>
+    <string name="share_progress_file_index" tools:ignore="PluralsCandidate">%1$d / %2$d</string>
 
 </resources>

@@ -4,16 +4,21 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.cyanix.pixfold.data.RawShareRequest
+import com.cyanix.pixfold.data.ShareStagingProgress
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.outputDirRelOf
 import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
+import com.cyanix.pixfold.domain.bench.SharedIncomingItem
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.bench.buildShareImportPlan
 import com.cyanix.pixfold.domain.comic.ExistingComicInfoProbe
@@ -26,11 +31,157 @@ import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
 import com.cyanix.pixfold.nav.ShareImportRoute
 import com.cyanix.pixfold.ui.bench.ArchiveProbeLoader
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
+
+/** 防闪延迟：极小分享文件在该时间内完成则不弹出加载对话框。 */
+internal const val DEFAULT_SHARE_DIALOG_DELAY_MILLIS: Long = 150L
+
+/**
+ * 托管在 [PixFoldSession] 上的 S8 外部分享暂存控制器。
+ *
+ * 确保复制大文件期间发生旋转/分屏/动态取色重建时，后台 IO 协程不被取消、进度与完成计划原样保留（#r6-2）。
+ */
+@Stable
+class ShareImportSessionController(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dialogDelayMillis: Long = DEFAULT_SHARE_DIALOG_DELAY_MILLIS,
+    private val stager: (
+        context: Context,
+        request: RawShareRequest,
+        batchId: String,
+        isCancelled: () -> Boolean,
+        onProgress: (ShareStagingProgress) -> Unit,
+    ) -> List<SharedIncomingItem> = ::stageSharedRequestToCache,
+) {
+    var staging: Boolean by mutableStateOf(false)
+        private set
+    var showDialog: Boolean by mutableStateOf(false)
+        private set
+    var cancelling: Boolean by mutableStateOf(false)
+        private set
+    var progress: ShareStagingProgress? by mutableStateOf(null)
+        private set
+    var completedPlan: ShareImportPlan? by mutableStateOf(null)
+        private set
+
+    private var generation: Long = 0L
+    private var activeJob: Job? = null
+    private var delayJob: Job? = null
+    private var activeCancelled: AtomicBoolean? = null
+
+    /** 提交新的分享请求；若已有旧任务在途，立即取消并递增代际防止旧任务收尾污染新状态。 */
+    fun submit(
+        context: Context,
+        request: RawShareRequest,
+        looseCollectionName: String,
+    ) {
+        val appContext = context.applicationContext ?: context
+        activeCancelled?.set(true)
+        delayJob?.cancel()
+        activeJob?.cancel()
+
+        val myGen = ++generation
+        val cancelled = AtomicBoolean(false)
+        activeCancelled = cancelled
+
+        staging = true
+        cancelling = false
+        showDialog = dialogDelayMillis <= 0L
+        progress = ShareStagingProgress(
+            sourceAppLabel = request.sourceAppLabel,
+            currentFileIndex = 1,
+            totalFiles = request.uris.size.coerceAtLeast(1),
+            currentFileName = "",
+            copiedBytes = 0L,
+            totalBytes = 0L,
+        )
+        completedPlan = null
+
+        if (dialogDelayMillis > 0L) {
+            delayJob = scope.launch {
+                delay(dialogDelayMillis)
+                if (generation == myGen && staging && !cancelled.get()) {
+                    showDialog = true
+                }
+            }
+        }
+
+        activeJob = scope.launch {
+            try {
+                val batchId = UUID.randomUUID().toString()
+                val staged = withContext(ioDispatcher) {
+                    stager(
+                        appContext,
+                        request,
+                        batchId,
+                        { cancelled.get() || !coroutineContext.isActive },
+                    ) { snap ->
+                        scope.launch {
+                            if (generation == myGen && !cancelled.get()) {
+                                progress = snap
+                            }
+                        }
+                    }
+                }
+                if (generation != myGen || cancelled.get() || !isActive) return@launch
+                completedPlan = buildShareImportPlan(
+                    items = staged,
+                    sourceAppLabel = request.sourceAppLabel,
+                    batchId = batchId,
+                    looseCollectionName = looseCollectionName,
+                )
+            } finally {
+                if (generation == myGen) {
+                    delayJob?.cancel()
+                    staging = false
+                    showDialog = false
+                    cancelling = false
+                    progress = null
+                }
+            }
+        }
+    }
+
+    /** 请求取消当前分享暂存任务，触发删除未完成文件及目录。 */
+    fun cancel() {
+        if (!staging) return
+        cancelling = true
+        activeCancelled?.set(true)
+        delayJob?.cancel()
+        activeJob?.cancel()
+    }
+
+    /** 消费已导航完成的计划，避免配置变更重建时重复导航。 */
+    fun consumeCompletedPlan(plan: ShareImportPlan) {
+        if (completedPlan === plan || completedPlan == plan) {
+            completedPlan = null
+        }
+    }
+
+    /** 释放协程资源并清空状态（幂等）。 */
+    fun close() {
+        generation += 1L
+        activeCancelled?.set(true)
+        delayJob?.cancel()
+        activeJob?.cancel()
+        staging = false
+        showDialog = false
+        cancelling = false
+        progress = null
+        completedPlan = null
+    }
+}
 
 /**
  * 复用 SAF 单次批量目录快照探测卷的 `outputExists` 与已有 `ComicInfo.xml`。
@@ -86,7 +237,7 @@ internal fun markOutputExistsWithSaf(
 }
 
 /**
- * S8 分享入口副作用：暂存 URI、构造分享路由计划、清理旧 `share:*` 路由并直达目标页。
+ * S8 分享入口副作用：将测试注入的 [incomingShare] 交由会话控制器暂存，并在计划就绪后清理旧 `share:*` 路由直达目标页。
  */
 @Composable
 internal fun ShareImportLaunchedEffect(
@@ -108,29 +259,22 @@ internal fun ShareImportLaunchedEffect(
     val currentArchiveIndexProbe by rememberUpdatedState(resolvedArchiveIndexProbe)
     val currentShareLooseName by rememberUpdatedState(shareLooseName)
     val currentShareExportDisplayName by rememberUpdatedState(shareExportDisplayName)
-    LaunchedEffect(incomingShare, incomingSharePlan) {
-        val resolvedPlan: ShareImportPlan = when {
-            incomingSharePlan != null -> incomingSharePlan
-            incomingShare != null -> {
-                val batchId = UUID.randomUUID().toString()
-                val staged = withContext(Dispatchers.IO) {
-                    stageSharedRequestToCache(
-                        context = context,
-                        request = incomingShare,
-                        batchId = batchId,
-                        isCancelled = { !coroutineContext.isActive },
-                    )
-                }
-                if (!coroutineContext.isActive) return@LaunchedEffect
-                buildShareImportPlan(
-                    items = staged,
-                    sourceAppLabel = incomingShare.sourceAppLabel,
-                    batchId = batchId,
-                    looseCollectionName = currentShareLooseName,
-                )
-            }
-            else -> return@LaunchedEffect
-        }
+
+    LaunchedEffect(incomingShare) {
+        val req = incomingShare ?: return@LaunchedEffect
+        activeSession.shareImportController.submit(
+            context = context.applicationContext ?: context,
+            request = req,
+            looseCollectionName = currentShareLooseName,
+        )
+        onIncomingShareHandled()
+    }
+
+    val controllerCompletedPlan = activeSession.shareImportController.completedPlan
+    LaunchedEffect(incomingSharePlan, controllerCompletedPlan) {
+        val resolvedPlan: ShareImportPlan = incomingSharePlan
+            ?: controllerCompletedPlan
+            ?: return@LaunchedEffect
         onActiveSharePlanChange(resolvedPlan)
         val shareCollections = when (resolvedPlan) {
             is ShareImportPlan.DirectArchiveWorkbench -> listOf(resolvedPlan.collection)
@@ -191,7 +335,7 @@ internal fun ShareImportLaunchedEffect(
         if (incomingSharePlan != null) {
             onIncomingSharePlanHandled()
         } else {
-            onIncomingShareHandled()
+            activeSession.shareImportController.consumeCompletedPlan(resolvedPlan)
         }
     }
 }

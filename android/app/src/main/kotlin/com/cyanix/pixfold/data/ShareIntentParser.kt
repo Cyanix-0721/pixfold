@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Immutable
 import com.cyanix.pixfold.data.saf.readZipCentralDirectory
 import com.cyanix.pixfold.domain.bench.SharedIncomingItem
 import com.cyanix.pixfold.domain.bench.SharedItemKind
@@ -23,7 +24,28 @@ import java.util.concurrent.CancellationException
 private const val TAG = "ShareIntentParser"
 private const val SHARED_IMPORTS_DIR = "shared_imports"
 private const val DEFAULT_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000L
-private const val COPY_BUFFER_BYTES = 32 * 1024
+private const val COPY_BUFFER_BYTES = 256 * 1024
+private const val PROGRESS_EMIT_MIN_BYTES = 2L * 1024L * 1024L
+private const val PROGRESS_EMIT_MIN_NANOS = 60_000_000L
+
+/** 分享文件拷贝至临时缓存期间的实时进度快照。 */
+@Immutable
+data class ShareStagingProgress(
+    val sourceAppLabel: String?,
+    val currentFileIndex: Int,
+    val totalFiles: Int,
+    val currentFileName: String,
+    val copiedBytes: Long,
+    val totalBytes: Long,
+) {
+    /** 已知总大小时返回 `[0f, 1f]` 进度比例；任一文件大小未知时返回 `null`（不确定态）。 */
+    val fraction: Float?
+        get() = if (totalBytes > 0L) {
+            (copiedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+}
 
 /** 从系统分享 Intent 解析出的原始只读请求。 */
 data class RawShareRequest(
@@ -170,6 +192,7 @@ fun stageSharedRequestToCache(
     request: RawShareRequest,
     batchId: String = UUID.randomUUID().toString(),
     isCancelled: () -> Boolean = { false },
+    onProgress: (ShareStagingProgress) -> Unit = {},
 ): List<SharedIncomingItem> {
     if (isCancelled()) return emptyList()
     val appContext = context.applicationContext ?: context
@@ -182,20 +205,120 @@ fun stageSharedRequestToCache(
         return emptyList()
     }
 
-    val result = ArrayList<SharedIncomingItem>(request.uris.size)
-    request.uris.forEachIndexed { index, uri ->
-        if (isCancelled()) {
-            runCatching { batchDir.deleteRecursively() }
-            return emptyList()
+    val totalFiles = request.uris.size
+    val preQueries: List<OpenableMeta?> = request.uris.map { uri ->
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val rawFile = uri.path?.let(::File)
+            if (rawFile == null || isAppPrivateFile(appContext, rawFile)) null
+            else queryOpenableMeta(appContext, resolver, uri)
+        } else {
+            queryOpenableMeta(appContext, resolver, uri)
         }
-        val staged = stageSingleUri(appContext, resolver, uri, request.mimeType, batchDir, index, isCancelled)
-        if (isCancelled()) {
-            runCatching { batchDir.deleteRecursively() }
-            return emptyList()
+    }
+    val safeNames: List<String> = request.uris.mapIndexed { index, uri ->
+        val rawName = preQueries[index]?.displayName
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "shared_${index + 1}"
+        sanitizeFileName(rawName, index)
+    }
+    val totalBytes = if (preQueries.isNotEmpty() && preQueries.all { it != null && it.sizeBytes > 0L }) {
+        preQueries.sumOf { requireNotNull(it).sizeBytes }
+    } else {
+        0L
+    }
+
+    if (totalFiles > 0) {
+        onProgress(
+            ShareStagingProgress(
+                sourceAppLabel = request.sourceAppLabel,
+                currentFileIndex = 1,
+                totalFiles = totalFiles,
+                currentFileName = safeNames[0],
+                copiedBytes = 0L,
+                totalBytes = totalBytes,
+            ),
+        )
+    }
+
+    val result = ArrayList<SharedIncomingItem>(totalFiles)
+    var completedBytesBeforeCurrent = 0L
+    try {
+        request.uris.forEachIndexed { index, uri ->
+            if (isCancelled()) {
+                runCatching { batchDir.deleteRecursively() }
+                return emptyList()
+            }
+            val meta = preQueries[index]
+            val safeName = safeNames[index]
+            if (index > 0) {
+                onProgress(
+                    ShareStagingProgress(
+                        sourceAppLabel = request.sourceAppLabel,
+                        currentFileIndex = index + 1,
+                        totalFiles = totalFiles,
+                        currentFileName = safeName,
+                        copiedBytes = completedBytesBeforeCurrent,
+                        totalBytes = totalBytes,
+                    ),
+                )
+            }
+            var lastEmittedBytes = 0L
+            var lastEmittedNanos = System.nanoTime()
+            val staged = if (meta == null) {
+                null
+            } else {
+                stageSingleUri(
+                    appContext = appContext,
+                    resolver = resolver,
+                    uri = uri,
+                    fallbackMime = request.mimeType,
+                    queriedMeta = meta,
+                    safeName = safeName,
+                    batchDir = batchDir,
+                    isCancelled = isCancelled,
+                    onBytesCopied = { fileCopiedBytes ->
+                        val now = System.nanoTime()
+                        if (fileCopiedBytes - lastEmittedBytes >= PROGRESS_EMIT_MIN_BYTES ||
+                            now - lastEmittedNanos >= PROGRESS_EMIT_MIN_NANOS
+                        ) {
+                            lastEmittedBytes = fileCopiedBytes
+                            lastEmittedNanos = now
+                            onProgress(
+                                ShareStagingProgress(
+                                    sourceAppLabel = request.sourceAppLabel,
+                                    currentFileIndex = index + 1,
+                                    totalFiles = totalFiles,
+                                    currentFileName = safeName,
+                                    copiedBytes = completedBytesBeforeCurrent + fileCopiedBytes,
+                                    totalBytes = totalBytes,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+            if (isCancelled()) {
+                runCatching { batchDir.deleteRecursively() }
+                return emptyList()
+            }
+            if (staged != null) {
+                result += staged
+                completedBytesBeforeCurrent += staged.sizeBytes.coerceAtLeast(0L)
+                onProgress(
+                    ShareStagingProgress(
+                        sourceAppLabel = request.sourceAppLabel,
+                        currentFileIndex = index + 1,
+                        totalFiles = totalFiles,
+                        currentFileName = safeName,
+                        copiedBytes = completedBytesBeforeCurrent,
+                        totalBytes = totalBytes,
+                    ),
+                )
+            }
         }
-        if (staged != null) {
-            result += staged
-        }
+    } catch (e: CancellationException) {
+        runCatching { batchDir.deleteRecursively() }
+        throw e
     }
     return result
 }
@@ -220,9 +343,11 @@ private fun stageSingleUri(
     resolver: ContentResolver,
     uri: Uri,
     fallbackMime: String?,
+    queriedMeta: OpenableMeta,
+    safeName: String,
     batchDir: File,
-    index: Int,
     isCancelled: () -> Boolean,
+    onBytesCopied: (Long) -> Unit,
 ): SharedIncomingItem? = try {
     if (uri.scheme == ContentResolver.SCHEME_FILE) {
         val rawFile = uri.path?.let(::File) ?: return null
@@ -231,12 +356,7 @@ private fun stageSingleUri(
             return null
         }
     }
-    val queriedMeta = queryOpenableMeta(appContext, resolver, uri)
     val resolvedMime = resolver.getType(uri)?.takeIf { it.isNotBlank() } ?: fallbackMime
-    val rawName = queriedMeta.displayName
-        ?: uri.lastPathSegment?.substringAfterLast('/')
-        ?: "shared_${index + 1}"
-    val safeName = sanitizeFileName(rawName, index)
     val dest = uniqueDestination(batchDir, safeName)
 
     val copiedBytes = try {
@@ -253,6 +373,7 @@ private fun stageSingleUri(
                     if (n < 0) break
                     output.write(buf, 0, n)
                     total += n
+                    onBytesCopied(total)
                 }
                 total
             }

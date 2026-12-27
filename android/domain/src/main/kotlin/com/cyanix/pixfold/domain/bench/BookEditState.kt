@@ -226,5 +226,6 @@ fun applyBookEditToVolume(
             rule = volume.pageOrder.rule,
             order = updatedPages,
         ),
+        included = true,
     )
 }

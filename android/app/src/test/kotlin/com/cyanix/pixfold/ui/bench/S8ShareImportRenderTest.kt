@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import com.cyanix.pixfold.data.ShareStagingProgress
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
 import com.cyanix.pixfold.domain.bench.SharedIncomingItem
@@ -174,6 +176,66 @@ class S8ShareImportRenderTest {
                 onPickSaveDestination = {},
             )
         }
+    }
+
+    @Test
+    fun render_s8_share_progress_determinate() {
+        val progress = ShareStagingProgress(
+            sourceAppLabel = "MiXplorer",
+            currentFileIndex = 1,
+            totalFiles = 1,
+            currentFileName = "海辺の記録 第01巻.cbz",
+            copiedBytes = 1_954_210_000L,
+            totalBytes = 5_078_975_334L,
+        )
+        captureDialogBothThemes("s8_share_progress_determinate") {
+            ShareImportProgressDialog(
+                progress = progress,
+                cancelling = false,
+                onCancel = {},
+            )
+        }
+    }
+
+    @Test
+    fun render_s8_share_progress_indeterminate() {
+        val progress = ShareStagingProgress(
+            sourceAppLabel = "QQ",
+            currentFileIndex = 2,
+            totalFiles = 5,
+            currentFileName = "IMG_2026_02.jpg",
+            copiedBytes = 134_217_728L,
+            totalBytes = 0L,
+        )
+        captureDialogBothThemes("s8_share_progress_indeterminate") {
+            ShareImportProgressDialog(
+                progress = progress,
+                cancelling = false,
+                onCancel = {},
+            )
+        }
+    }
+
+    private fun captureDialogBothThemes(
+        baseName: String,
+        content: @Composable () -> Unit,
+    ) {
+        var settings by mutableStateOf(pureBlackSettings)
+        rule.setContent {
+            PixFoldNativeTestHost(settings = settings) {
+                content()
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SHARE_PROGRESS_DIALOG).captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("${baseName}_pure_black"),
+        )
+
+        settings = lightSettings
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SHARE_PROGRESS_DIALOG).captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("${baseName}_light"),
+        )
     }
 
     private fun sampleArchiveProbe(pageCount: Int, hasComicInfo: Boolean): ArchiveIndexProbe = ArchiveIndexProbe {

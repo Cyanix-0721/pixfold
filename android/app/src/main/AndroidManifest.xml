@@ -76,8 +76,10 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
+            <!-- r6 实测：singleTop 在 ColorOS/Android 16 intentresolver (flg=0x1b0800c3, NEW_TASK|MULTIPLE_TASK)
+                 下会为热启动分享新建第二个任务栈，改 singleTask 统一经 onNewIntent 复用现有实例。 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

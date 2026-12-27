@@ -233,6 +233,7 @@ class PixFoldSession(
     val archiveIndexProbe: ArchiveIndexProbe,
     val archiveProbeLoader: ArchiveProbeLoader,
     val batchCbzUpdateController: BatchCbzUpdateSessionController,
+    val shareImportController: ShareImportSessionController,
     private val ownedScope: CoroutineScope? = null,
     private val onShutdownImageLoader: () -> Unit = { coilImageLoader.shutdown() },
 ) {
@@ -425,6 +426,7 @@ class PixFoldSession(
         volumeLoader.cancelProbe()
         archiveProbeLoader.cancelAll()
         batchCbzUpdateController.close()
+        shareImportController.close()
         safArchiveReader.clearCache()
         thumbnailSource.clearCache()
         previewImageSource.clearCache()
@@ -509,6 +511,10 @@ internal fun createDefaultPixFoldSession(
         scope = activeScope,
         ioDispatcher = probeDispatcher,
     )
+    val shareImportController = ShareImportSessionController(
+        scope = activeScope,
+        ioDispatcher = probeDispatcher,
+    )
     return PixFoldSession(
         workspaceSource = source,
         coilImageLoader = loader,
@@ -520,6 +526,7 @@ internal fun createDefaultPixFoldSession(
         archiveIndexProbe = archiveIndexProbe,
         archiveProbeLoader = archiveProbeLoader,
         batchCbzUpdateController = batchCbzUpdateController,
+        shareImportController = shareImportController,
         ownedScope = ownedScope,
         onShutdownImageLoader = onShutdownImageLoader ?: { loader.shutdown() },
     )

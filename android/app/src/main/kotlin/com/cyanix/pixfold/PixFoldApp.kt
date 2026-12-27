@@ -94,6 +94,7 @@ import com.cyanix.pixfold.nav.ShareImportRoute
 import com.cyanix.pixfold.nav.OrganizeRoute
 import com.cyanix.pixfold.nav.LibraryRoute
 import com.cyanix.pixfold.ui.HomeScreen
+import com.cyanix.pixfold.ui.bench.ShareImportProgressDialog
 import com.cyanix.pixfold.ui.bench.WorkspaceBenchScreen
 import com.cyanix.pixfold.ui.settings.ApplyPreferredRefreshRate
 import com.cyanix.pixfold.ui.settings.LicensesScreen
@@ -1254,6 +1255,15 @@ fun PixFoldApp(
                     // 全钉住时「加不进」到不了 pick()，得在弹窗里说清楚为什么。
                     rejectHint = if (workspaceController.listRejected) rejectAllPinnedHint() else null,
                     isAdding = workspaceController.isAddingWorkspace,
+                )
+            }
+            val shareImportController = activeSession.shareImportController
+            val shareProgress = shareImportController.progress
+            if (shareImportController.showDialog && shareProgress != null) {
+                ShareImportProgressDialog(
+                    progress = shareProgress,
+                    cancelling = shareImportController.cancelling,
+                    onCancel = { shareImportController.cancel() },
                 )
             }
             val snackRec = activitySnackbarRecord

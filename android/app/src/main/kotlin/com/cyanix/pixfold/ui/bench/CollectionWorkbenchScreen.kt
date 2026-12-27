@@ -109,6 +109,7 @@ import com.cyanix.pixfold.domain.plan.performUndoReal
 import com.cyanix.pixfold.domain.plan.renameSummaryLines
 import com.cyanix.pixfold.domain.plan.startConfirmFlow
 import com.cyanix.pixfold.domain.plan.undoRecordOf
+import com.cyanix.pixfold.domain.sort.PageOrderState
 import com.cyanix.pixfold.domain.sort.pageOrderOf
 import com.cyanix.pixfold.domain.source.ProbedSource
 import com.cyanix.pixfold.domain.task.CancellationToken
@@ -333,14 +334,34 @@ fun CollectionWorkbenchScreen(
     }
     val emitVolumeEdit: (ComicVolume) -> Unit = { updated ->
         val base = volume
-        if (base != null && bookEditDraft.hasChanges) {
-            onVolumeChange(updated.copy(pages = base.pages, pageOrder = base.pageOrder))
+        if (base != null && (bookEditDraft.hasChanges || collection?.isArchive == true)) {
+            onVolumeChange(
+                updated.copy(
+                    pages = base.pages,
+                    pageOrder = base.pageOrder,
+                    included = base.included,
+                ),
+            )
         } else {
             onVolumeChange(updated)
         }
     }
-    val effectiveVolume = remember(volume, bookEditDraft) {
-        volume?.let { if (bookEditDraft.hasChanges) applyBookEditToVolume(it, bookEditDraft) else it }
+    val effectiveVolume = remember(volume, collection, baseBookPages, bookEditDraft) {
+        volume?.let { base ->
+            when {
+                bookEditDraft.hasChanges -> applyBookEditToVolume(base, bookEditDraft)
+                collection?.isArchive == true && baseBookPages.isNotEmpty() -> base.copy(
+                    pages = baseBookPages,
+                    pageOrder = PageOrderState(
+                        images = baseBookPages,
+                        rule = base.pageOrder.rule,
+                        order = baseBookPages,
+                    ),
+                    included = true,
+                )
+                else -> base.copy(included = base.pages.isNotEmpty())
+            }
+        }
     }
 
     // 大图预览打开时拦截返回键，优先关预览而不退工作台。

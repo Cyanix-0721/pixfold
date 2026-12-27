@@ -355,5 +355,11 @@
     <string name="share_landing_open_home">进入工作区处理台</string>
     <string name="share_loose_collection_name">分享散图</string>
     <string name="share_delivery_pick_dir_hint">分享文件为只读临时副本，不能覆盖原文件；请先选择另存目录（SAF 文件夹）再打包导出。</string>
+    <string name="share_progress_title">正在导入分享…</string>
+    <string name="share_progress_cancelling">正在取消导入…</string>
+    <string name="share_progress_copied_only">已复制 %1$s</string>
+    <string name="share_progress_from_app">来自「%1$s」</string>
+    <string name="share_progress_from_app_multi">来自「%1$s」· 第 %2$d / %3$d 个</string>
+    <string name="share_progress_file_index">第 %1$d / %2$d 个</string>
 
 </resources>

@@ -119,6 +119,15 @@ class BookEditStateTest {
         assertEquals(listOf("orig-0", "orig-2"), updated.pages.map { it.id })
         assertEquals(listOf("orig-0", "orig-2"), updated.pageOrder.order.map { it.id })
         assertFalse(initialBookEditDraft(orig).hasChanges)
+
+        // #r7-4 回归：归档初始 included=false，改书后必须置 included=true；删空所有页仍须保留 included=true 以显式失败而非静默 0/0/0
+        val archiveVolume = volume.copy(pages = emptyList(), included = false)
+        val repacked = applyBookEditToVolume(archiveVolume, afterDelete)
+        assertTrue(repacked.included, "归档改书后必须置 included=true，否则 buildPackagePlans 返回空队列")
+        val emptiedDraft = applyDeletePages(afterDelete, setOf("orig-0", "orig-2"))
+        val emptied = applyBookEditToVolume(archiveVolume, emptiedDraft)
+        assertTrue(emptied.pages.isEmpty())
+        assertTrue(emptied.included, "删空所有页面后仍须保留 included=true，使重打包显式失败而非静默 0/0/0")
     }
 
     @Test

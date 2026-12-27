@@ -16,6 +16,7 @@ import com.cyanix.pixfold.domain.pack.PackRunOutcome
 import com.cyanix.pixfold.domain.pack.runPackPlans
 import com.cyanix.pixfold.domain.plan.OutputConflictPolicy
 import com.cyanix.pixfold.domain.plan.buildPackagePlans
+import com.cyanix.pixfold.domain.source.ArchiveEntryUri
 import com.cyanix.pixfold.domain.task.CancellationToken
 import org.junit.Before
 import org.junit.Rule
@@ -536,6 +537,72 @@ class SafPackPlatformOfflineTest {
             pages = emptyList(),
         )
         assertNull(probe.read(hugeVol), "超过 2 MiB 上限的 ComicInfo.xml 必须返回 null 保护建议值与内存")
+    }
+
+    @Test
+    fun `staged overwrite of existing archive succeeds while reading from same archive and preserves original on failure`() {
+        val originalPage1 = jpegBytes("orig-page-1")
+        val originalPage2 = jpegBytes("orig-page-2-kept")
+        provider.mkdirs("SeriesA")
+        val archiveFile = provider.fileAt("SeriesA/SelfOverwrite.cbz")
+        writeRawStoredZip(
+            target = archiveFile,
+            entries = listOf(
+                "001.jpg" to originalPage1,
+                "002.jpg" to originalPage2,
+            ),
+        )
+        val archiveDocUri = provider.documentUriFor("SeriesA/SelfOverwrite.cbz")
+        val entry2Uri = ArchiveEntryUri.encode(archiveDocUri.toString(), "002.jpg")
+        val keptPage = sourceItemOf(
+            uri = entry2Uri,
+            baseName = "002",
+            sizeBytes = originalPage2.size.toLong(),
+        )
+        val vol = buildVolume(
+            id = "SelfOverwrite",
+            seriesDir = "SeriesA",
+            cbzFileName = "SelfOverwrite.cbz",
+            pages = listOf(keptPage),
+            outputExists = true,
+        )
+        val plan = buildPackagePlans(listOf(vol), OutputConflictPolicy.Overwrite).single()
+        assertTrue(plan.overwritesExisting)
+
+        val sink = SafCbzOutputSink(context, provider.treeUri) { it.volume.outputDir }
+        val pageBytes = SafPageBytes(context)
+        val stageDir = File(context.cacheDir, "repack_stage")
+
+        // 1) 失败路径：写入一半后调用 discardFor，只删除暂存文件，绝不破坏或删除原 CBZ
+        val originalSnapshot = archiveFile.readBytes()
+        val failStream = assertNotNull(sink.openFor(plan))
+        failStream.write("partial-corrupt".toByteArray())
+        failStream.close()
+        assertTrue(stageDir.listFiles()?.isNotEmpty() == true, "暂存覆盖期间应在 cacheDir/repack_stage 生成临时文件")
+        sink.discardFor(plan)
+        assertTrue(stageDir.listFiles().isNullOrEmpty(), "discardFor 必须清理临时暂存文件")
+        assertTrue(archiveFile.exists(), "discardFor 绝不能删除原归档文件")
+        assertContentEquals(originalSnapshot, archiveFile.readBytes(), "失败路径不得改写原归档内容")
+
+        // 2) 成功路径：流式读取同一 CBZ 内 002.jpg 并在 commitFor 回写覆盖，写完清理临时文件
+        val report = runPackPlans(
+            plans = listOf(plan),
+            bytes = pageByteSourceOf(mapOf(keptPage.id to entry2Uri), pageBytes),
+            sink = sink,
+            token = CancellationToken(),
+            timeMillis = FIXED_TIME,
+        )
+        assertIs<PackRunOutcome.Written>(report.entries.single().outcome)
+        assertEquals(1, (report.entries.single().outcome as PackRunOutcome.Written).pageCount)
+        assertTrue(stageDir.listFiles().isNullOrEmpty(), "commitFor 完成后必须清理临时暂存文件")
+        ZipFile(archiveFile).use { zip ->
+            val names = zip.entries().toList().map { it.name }
+            assertTrue("ComicInfo.xml" in names)
+            assertTrue(names.any { it.endsWith("002.jpg") || it.endsWith("001.jpg") })
+            assertEquals(2, names.size, "删除一页后归档应仅剩 ComicInfo.xml 与 1 张图片")
+            val imageEntry = zip.entries().toList().first { !it.name.equals("ComicInfo.xml", ignoreCase = true) }
+            assertContentEquals(originalPage2, zip.getInputStream(imageEntry).readBytes())
+        }
     }
 
     private fun writeRawStoredZip(target: File, entries: List<Pair<String, ByteArray>>) {

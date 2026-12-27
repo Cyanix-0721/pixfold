@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
-import com.cyanix.pixfold.data.RawShareRequest
 import com.cyanix.pixfold.data.clearShareIntentExtras
 import com.cyanix.pixfold.data.extractShareRequest
 import com.cyanix.pixfold.data.resolveAppLabel
@@ -33,8 +32,6 @@ class MainActivity : ComponentActivity() {
      * 弹回打包页，表现成「回不去首页」。
      */
     private var openPackOnStart by mutableStateOf(false)
-    /** S8 外部分享请求（单/多本 CBZ、ZIP、多图）；消费后回清避免重建重复导入。 */
-    private var pendingShareRequest by mutableStateOf<RawShareRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,15 +52,13 @@ class MainActivity : ComponentActivity() {
                 // 触发 `LaunchedEffect(openPackOnStart)` 的 key 变化。
                 // 不清零的话第二次点通知静默失效（真机第二轮实测）。
                 onPackRouteHandled = { openPackOnStart = false },
-                incomingShare = pendingShareRequest,
-                onIncomingShareHandled = { pendingShareRequest = null },
                 session = session,
             )
         }
     }
 
     /**
-     * 应用已在后台时点通知或再次接收分享走这里（`FLAG_ACTIVITY_CLEAR_TOP` 复用已有 Activity）。
+     * 应用已在后台时点通知或再次接收分享走这里（`singleTask` 复用已有 Activity 实例）。
      *
      * **这条路径比 `onCreate` 更常见**：用户点了「执行」→ 按 HOME 回桌面 →
      * 从通知点回来。只处理 `onCreate` 等于只修了「应用被杀掉」那一半。
@@ -87,7 +82,12 @@ class MainActivity : ComponentActivity() {
             referrerPackage = resolveReferrerPackage(this),
             packageLabelOf = { pkg -> resolveAppLabel(this, pkg) },
         ) ?: return
-        pendingShareRequest = parsed
+        // 直接提交给应用级会话控制器，避免复制大文件期间旋转屏幕取消协程并丢失本次分享（#r6-2）。
+        sessionViewModel.session.shareImportController.submit(
+            context = applicationContext,
+            request = parsed,
+            looseCollectionName = getString(R.string.share_loose_collection_name),
+        )
         clearShareIntentExtras(current)
     }
 

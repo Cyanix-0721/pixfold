@@ -568,7 +568,7 @@ private fun SharedArchiveRow(
     val badge = stringResource(
         if (collection.isPackedCbz) R.string.bench_source_cbz else R.string.bench_source_zip,
     )
-    val sizeText = formatBytesCompact(collection.archiveItem?.sizeBytes ?: 0L)
+    val sizeText = formatShareBytesCompact(collection.archiveItem?.sizeBytes ?: 0L)
     val pageCount = probed?.pageCount
     val subtitle = if (pageCount != null && !probed.probeFailed) {
         stringResource(R.string.share_landing_book_pages, badge, pageCount)
@@ -624,7 +624,7 @@ private fun SharedArchiveRow(
     }
 }
 
-private fun formatBytesCompact(bytes: Long): String {
+internal fun formatShareBytesCompact(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val kb = bytes / 1024.0
     if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb)
