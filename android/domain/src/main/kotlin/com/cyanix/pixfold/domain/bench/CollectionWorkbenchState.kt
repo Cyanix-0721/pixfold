@@ -7,6 +7,7 @@ import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.MetaField
 import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.naming.OpStatus
 import com.cyanix.pixfold.domain.plan.buildLibraryRenamePlan
 import com.cyanix.pixfold.domain.sort.PageOrderState
 import com.cyanix.pixfold.domain.source.ProbedSource
@@ -141,10 +142,10 @@ fun summarizeFolderDelivery(
     var conflictOrSkipCount = 0
     var unchangedCount = 0
     for (op in plan.ops) {
-        when {
-            op.isSkipped -> conflictOrSkipCount++
-            op.proposal.finalName != op.proposal.image.fileName -> renameCount++
-            else -> unchangedCount++
+        when (op.status) {
+            OpStatus.Skipped -> conflictOrSkipCount++
+            OpStatus.Unchanged -> unchangedCount++
+            OpStatus.Ok -> renameCount++
         }
     }
     return FolderDeliverySummary(

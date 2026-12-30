@@ -87,6 +87,7 @@ fun PlanHeader(
     dangers: List<DangerAction>,
     modifier: Modifier = Modifier,
     unit: PlanItemUnit = PlanItemUnit.Volume,
+    hasConflictSkips: Boolean = counts.skipped > 0,
 ) {
     val titleRes = when (unit) {
         PlanItemUnit.Volume -> R.plurals.plan_summary_title
@@ -129,17 +130,17 @@ fun PlanHeader(
                 )
                 PixFoldStatusPill(
                     text = "${stringResource(R.string.domain_op_status_skip)} ${counts.skipped}",
-                    containerColor = if (counts.skipped > 0) {
+                    containerColor = if (hasConflictSkips) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
                         MaterialTheme.colorScheme.secondaryContainer
                     },
-                    contentColor = if (counts.skipped > 0) {
+                    contentColor = if (hasConflictSkips) {
                         MaterialTheme.colorScheme.onErrorContainer
                     } else {
                         MaterialTheme.colorScheme.onSecondaryContainer
                     },
-                    iconRes = if (counts.skipped > 0) R.drawable.ic_forbidden else null,
+                    iconRes = if (hasConflictSkips) R.drawable.ic_forbidden else null,
                 )
             }
             if (dangers.isEmpty()) {

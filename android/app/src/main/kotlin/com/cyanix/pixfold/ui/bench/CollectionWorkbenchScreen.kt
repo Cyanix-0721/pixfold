@@ -183,6 +183,11 @@ internal val BookEditPickActionSaver: Saver<BookEditPickAction?, Int> = Saver(
     restore = { BookEditPickAction.entries.getOrNull(it) },
 )
 
+private val BookEditStringSetSaver: Saver<Set<String>, ArrayList<String>> = Saver(
+    save = { ArrayList(it) },
+    restore = { it.toSet() },
+)
+
 /**
  * 图集工作台（S1 三段壳）：紧凑封面头 + `页面 / 信息 / 交付` 分段。
  *
@@ -225,6 +230,8 @@ fun CollectionWorkbenchScreen(
     /** S7 改书注入缝：仅用于单测/预览直达编辑态或提供外部图片列表。 */
     initialBookEditMode: Boolean = false,
     initialBookEditDraft: BookEditDraft? = null,
+    persistedBookEditDraft: BookEditDraft? = null,
+    onPersistBookEditDraft: ((BookEditDraft?) -> Unit)? = null,
     onPickExternalImages: ((onPicked: (List<SourceItem>) -> Unit) -> Unit)? = null,
     /** 仅用于单测/预览直达文件夹整理终态。 */
     initialRenameReport: ExecutionReport? = null,
@@ -263,7 +270,7 @@ fun CollectionWorkbenchScreen(
     var sortModeState by remember(colId, initialSortMode) { mutableStateOf(initialSortMode) }
     var sortColumnOverride by remember(colId) { mutableStateOf<Int?>(null) }
     var sortRuleSheetOpen by remember(colId) { mutableStateOf(false) }
-    var bookEditChangedOnly by remember(colId) { mutableStateOf(false) }
+    var bookEditChangedOnly by rememberSaveable(colId) { mutableStateOf(false) }
     var renameCleanEmptyDirs by remember(colId) { mutableStateOf(false) }
     var renameConfirmFlow by remember(colId) { mutableStateOf(ConfirmFlowState()) }
     var renameReport by remember(colId) { mutableStateOf<ExecutionReport?>(initialRenameReport) }
@@ -327,18 +334,31 @@ fun CollectionWorkbenchScreen(
     var bookEditMode by rememberSaveable(colId, initialBookEditMode) {
         mutableStateOf(initialBookEditMode)
     }
-    var bookEditDraft by remember(colId, initialBookEditDraft) {
-        mutableStateOf(initialBookEditDraft ?: initialBookEditDraft(baseBookPages))
+    var localBookEditDraft by remember(colId, initialBookEditDraft) {
+        mutableStateOf(
+            initialBookEditDraft ?: persistedBookEditDraft ?: initialBookEditDraft(baseBookPages),
+        )
+    }
+    val bookEditDraft = if (initialBookEditDraft == null && persistedBookEditDraft != null) {
+        persistedBookEditDraft
+    } else {
+        localBookEditDraft
+    }
+    fun updateBookEditDraft(next: BookEditDraft) {
+        localBookEditDraft = next
+        onPersistBookEditDraft?.invoke(next)
     }
     LaunchedEffect(colId, baseBookPages, initialBookEditDraft) {
         if (initialBookEditDraft == null &&
             !bookEditDraft.hasChanges &&
             bookEditDraft.basePages != baseBookPages
         ) {
-            bookEditDraft = initialBookEditDraft(baseBookPages)
+            localBookEditDraft = initialBookEditDraft(baseBookPages)
         }
     }
-    var bookEditSelectedIds by remember(colId) { mutableStateOf<Set<String>>(emptySet()) }
+    var bookEditSelectedIds by rememberSaveable(colId, stateSaver = BookEditStringSetSaver) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     var pendingAddItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
     var pendingReplaceItems by remember(colId) { mutableStateOf<List<SourceItem>?>(null) }
     var pendingPickAction by rememberSaveable(colId, stateSaver = BookEditPickActionSaver) {
@@ -827,7 +847,8 @@ fun CollectionWorkbenchScreen(
                                                 packUndoMessage = null
                                                 packError = null
                                                 bookEditMode = false
-                                                bookEditDraft = initialBookEditDraft(baseBookPages)
+                                                bookEditChangedOnly = false
+                                                updateBookEditDraft(initialBookEditDraft(baseBookPages))
                                                 bookEditSelectedIds = emptySet()
                                                 onResetCollection()
                                                 resetEpoch++
@@ -874,43 +895,49 @@ fun CollectionWorkbenchScreen(
                                                     onPickSaveDestination = onPickSaveDestination,
                                                 )
                                             }
-                                            if (metrics.isCompactHeight) {
-                                                BookplateSegmentedSwitch(
-                                                    options = listOf(pagesTabLabel, infoTabLabel, deliveryTabLabel),
-                                                    selectedIndex = activeTab.ordinal,
-                                                    onSelect = { index -> activeTab = WorkbenchTab.entries[index] },
-                                                    optionTags = listOf(
-                                                        TAG_WORKBENCH_TAB_PAGES,
-                                                        TAG_WORKBENCH_TAB_INFO,
-                                                        TAG_WORKBENCH_TAB_DELIVERY,
-                                                    ),
-                                                )
-                                            } else {
-                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    PixFoldPaneNavItem(
-                                                        label = pagesTabLabel,
-                                                        selected = activeTab == WorkbenchTab.Pages,
-                                                        onClick = { activeTab = WorkbenchTab.Pages },
-                                                        iconRes = R.drawable.ic_grid_view,
-                                                        testTag = TAG_WORKBENCH_TAB_PAGES,
+                                            val hideCompactTabsForBookEdit = metrics.isCompactHeight &&
+                                                activeTab == WorkbenchTab.Pages &&
+                                                bookEditMode &&
+                                                (!collection.isArchive || probedSource != null)
+                                            if (!hideCompactTabsForBookEdit) {
+                                                if (metrics.isCompactHeight) {
+                                                    BookplateSegmentedSwitch(
+                                                        options = listOf(pagesTabLabel, infoTabLabel, deliveryTabLabel),
+                                                        selectedIndex = activeTab.ordinal,
+                                                        onSelect = { index -> activeTab = WorkbenchTab.entries[index] },
+                                                        optionTags = listOf(
+                                                            TAG_WORKBENCH_TAB_PAGES,
+                                                            TAG_WORKBENCH_TAB_INFO,
+                                                            TAG_WORKBENCH_TAB_DELIVERY,
+                                                        ),
                                                     )
-                                                    PixFoldPaneNavItem(
-                                                        label = infoTabLabel,
-                                                        selected = activeTab == WorkbenchTab.Info,
-                                                        onClick = { activeTab = WorkbenchTab.Info },
-                                                        iconRes = R.drawable.ic_edit_note,
-                                                        testTag = TAG_WORKBENCH_TAB_INFO,
-                                                    )
-                                                    PixFoldPaneNavItem(
-                                                        label = deliveryTabLabel,
-                                                        selected = activeTab == WorkbenchTab.Delivery,
-                                                        onClick = { activeTab = WorkbenchTab.Delivery },
-                                                        iconRes = R.drawable.ic_layers,
-                                                        testTag = TAG_WORKBENCH_TAB_DELIVERY,
-                                                    )
+                                                } else {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        PixFoldPaneNavItem(
+                                                            label = pagesTabLabel,
+                                                            selected = activeTab == WorkbenchTab.Pages,
+                                                            onClick = { activeTab = WorkbenchTab.Pages },
+                                                            iconRes = R.drawable.ic_grid_view,
+                                                            testTag = TAG_WORKBENCH_TAB_PAGES,
+                                                        )
+                                                        PixFoldPaneNavItem(
+                                                            label = infoTabLabel,
+                                                            selected = activeTab == WorkbenchTab.Info,
+                                                            onClick = { activeTab = WorkbenchTab.Info },
+                                                            iconRes = R.drawable.ic_edit_note,
+                                                            testTag = TAG_WORKBENCH_TAB_INFO,
+                                                        )
+                                                        PixFoldPaneNavItem(
+                                                            label = deliveryTabLabel,
+                                                            selected = activeTab == WorkbenchTab.Delivery,
+                                                            onClick = { activeTab = WorkbenchTab.Delivery },
+                                                            iconRes = R.drawable.ic_layers,
+                                                            testTag = TAG_WORKBENCH_TAB_DELIVERY,
+                                                        )
+                                                    }
                                                 }
+                                                HairlineDivider()
                                             }
-                                            HairlineDivider()
                                             when (activeTab) {
                                                 WorkbenchTab.Pages -> WorkbenchPagesTwoPaneControls(
                                                     collection = collection,
@@ -923,7 +950,7 @@ fun CollectionWorkbenchScreen(
                                                     bookEditMode = bookEditMode,
                                                     onBookEditModeChange = { bookEditMode = it },
                                                     bookEditDraft = bookEditDraft,
-                                                    onBookEditDraftChange = { bookEditDraft = it },
+                                                    onBookEditDraftChange = ::updateBookEditDraft,
                                                     bookEditSelectedIds = bookEditSelectedIds,
                                                     onBookEditSelectedIdsChange = { bookEditSelectedIds = it },
                                                     bookEditChangedOnly = bookEditChangedOnly,
@@ -1063,7 +1090,7 @@ fun CollectionWorkbenchScreen(
                                                 bookEditMode = bookEditMode,
                                                 onBookEditModeChange = { bookEditMode = it },
                                                 bookEditDraft = bookEditDraft,
-                                                onBookEditDraftChange = { bookEditDraft = it },
+                                                onBookEditDraftChange = ::updateBookEditDraft,
                                                 bookEditSelectedIds = bookEditSelectedIds,
                                                 onBookEditSelectedIdsChange = { bookEditSelectedIds = it },
                                                 bookEditChangedOnly = bookEditChangedOnly,
@@ -1256,7 +1283,8 @@ fun CollectionWorkbenchScreen(
                                         packUndoMessage = null
                                         packError = null
                                         bookEditMode = false
-                                        bookEditDraft = initialBookEditDraft(baseBookPages)
+                                        bookEditChangedOnly = false
+                                        updateBookEditDraft(initialBookEditDraft(baseBookPages))
                                         bookEditSelectedIds = emptySet()
                                         onResetCollection()
                                         resetEpoch++
@@ -1314,9 +1342,11 @@ fun CollectionWorkbenchScreen(
                                 bookEditMode = bookEditMode,
                                 onBookEditModeChange = { bookEditMode = it },
                                 bookEditDraft = bookEditDraft,
-                                onBookEditDraftChange = { bookEditDraft = it },
+                                onBookEditDraftChange = ::updateBookEditDraft,
                                 bookEditSelectedIds = bookEditSelectedIds,
                                 onBookEditSelectedIdsChange = { bookEditSelectedIds = it },
+                                bookEditChangedOnly = bookEditChangedOnly,
+                                onBookEditChangedOnlyChange = { bookEditChangedOnly = it },
                                 baseBookPages = baseBookPages,
                                 resetEpoch = resetEpoch,
                                 initialSortMode = initialSortMode,
@@ -1552,7 +1582,7 @@ fun CollectionWorkbenchScreen(
             newItems = addItems,
             hasSelection = anchorId != null,
             onConfirm = { placement ->
-                bookEditDraft = applyAddPages(bookEditDraft, addItems, placement, anchorPageId = anchorId)
+                updateBookEditDraft(applyAddPages(bookEditDraft, addItems, placement, anchorPageId = anchorId))
                 pendingAddItems = null
                 bookEditSelectedIds = emptySet()
             },
@@ -1570,7 +1600,7 @@ fun CollectionWorkbenchScreen(
             targets = targets,
             replacements = replaceItems,
             onConfirm = { pairs ->
-                bookEditDraft = applyReplacePairs(bookEditDraft, pairs)
+                updateBookEditDraft(applyReplacePairs(bookEditDraft, pairs))
                 pendingReplaceItems = null
                 bookEditSelectedIds = emptySet()
             },

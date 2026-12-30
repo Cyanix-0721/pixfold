@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.domain.plan
 
+import com.cyanix.pixfold.domain.naming.OpStatus
 import com.cyanix.pixfold.domain.naming.RenameOp
 import com.cyanix.pixfold.domain.text.Msg
 import com.cyanix.pixfold.domain.text.TextKey
@@ -70,24 +71,28 @@ data class PackagePlannedOp(val plan: VolumePackPlan) : PlannedOp {
 data class RenamePlannedOp(val op: RenameOp) : PlannedOp {
     override val id: String get() = op.id
     override val label: String get() = op.finalName
-    override val skipped: Boolean get() = op.isSkipped
-    override val skipReason: Msg? get() = if (op.isSkipped) op.reason else null
+    override val skipped: Boolean get() = !op.willExecute
+    override val skipReason: Msg?
+        get() = when (op.status) {
+            OpStatus.Ok -> null
+            OpStatus.Unchanged -> Msg(TextKey.OpStatusUnchanged)
+            OpStatus.Skipped -> op.reason
+        }
     override val kind: ExecKind get() = ExecKind.Rename
 
     /**
      * 计划行文案。
      *
      *  - 未跳过 → 「把 `原名` 改成 `新名`」([TextKey.RenamePlanRename])。
-     *    打包侧每项都能说清"要做什么",改名侧也必须能:只给一句「将重命名」,
-     *    用户看完一整列也不知道会改成什么。
-     *  - 跳过 → 它自己的冲突原因(与执行报告里 `reason` 同一条,不是另算一份);
+     *  - 同名无变动 → 「保持原样」([TextKey.OpStatusUnchanged])。
+     *  - 冲突跳过 → 它自己的冲突原因(与执行报告里 `reason` 同一条,不是另算一份);
      *    万一没有原因(构造上 `buildRenamePlan` 必配),回落到「将跳过」
-     *    ([TextKey.OpStatusSkip])—— 说"会重命名"却跳过,比没话说更误导。
+     *    ([TextKey.OpStatusSkip])。
      */
-    fun describe(): List<Msg> = if (op.isSkipped) {
-        listOf(op.reason ?: Msg(TextKey.OpStatusSkip))
-    } else {
-        listOf(Msg(TextKey.RenamePlanRename, listOf(op.proposal.image.fileName, op.finalName)))
+    fun describe(): List<Msg> = when (op.status) {
+        OpStatus.Ok -> listOf(Msg(TextKey.RenamePlanRename, listOf(op.proposal.image.fileName, op.finalName)))
+        OpStatus.Unchanged -> listOf(Msg(TextKey.OpStatusUnchanged))
+        OpStatus.Skipped -> listOf(op.reason ?: Msg(TextKey.OpStatusSkip))
     }
 }
 
@@ -239,6 +244,13 @@ private fun executeRenameOp(item: RenamePlannedOp): ExecEntry {
             label = item.label,
             outcome = ExecOutcome.Skipped,
             reason = op.reason,
+        )
+
+        op.isUnchanged -> ExecEntry(
+            id = item.id,
+            label = item.label,
+            outcome = ExecOutcome.Skipped,
+            reason = Msg(TextKey.OpStatusUnchanged),
         )
 
         op.finalName.isBlank() -> ExecEntry(

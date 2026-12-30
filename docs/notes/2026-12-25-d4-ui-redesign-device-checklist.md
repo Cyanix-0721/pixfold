@@ -148,8 +148,8 @@
 
 1. [x] **`#r7-4`（P0）归档 S7 重打包与 S8 导出静默 `0/0/0`**：`ComicVolumesFrom.kt:180` 归档默认 `included = false`，`applyBookEditToVolume` 与 `CollectionWorkbenchScreen.effectiveVolume` 漏置 `included = true`（且 `emitVolumeEdit` 未保留 `included`）。已修复并经真机 C2b/C2d、`BookEditStateTest`、`S7BookEditTest` 与 `M5` 变异验证闭环（`applyBookEditToVolume` 固定 `included = true` 确保删空页面仍进计划并显式失败）。
 2. [x] **`#r7-5`（P0）原地覆盖读源归档安全风险**：新增 `CbzOutputSink.commitFor(plan): Boolean = true` 钩子；`SafCbzOutputSink` 在原地覆盖含 `ArchiveEntryUri` 的卷时先写入 `cacheDir/repack_stage/`，写完后以 `256 KiB` 缓冲回写 `"wt"`，失败时 `discardFor` 仅删临时暂存文件、保留原归档。已通过真机 C2b `31203861→29539055 B` 与 `SafPackPlatformOfflineTest` 离线回归。
-3. [ ] **`#r7-1`（P2 视觉）报告页瞬态 Snackbar 压住底栏**：`RenameReportPage` 与 `ExecutionReportPage` 弹出瞬态 Snackbar（`y=2535..2703`）时短暂覆盖底部操作栏（`y=2591..2759`），本轮仅记录不扩范围改动。
-4. [ ] **`#r7-3`（UX 提示）S7 删除页后 `只看已改的 (0)` 文案歧义**：仅统计保留在 `workingPages` 中的新增/替换页；底栏已正确显示 `-1 删除`，后续可评估补充说明文案。
+3. [x] **`#r7-1`（P2 视觉）报告页瞬态 Snackbar 压住底栏（r13 方案 B 真机闭环）**：新增 `BottomBarInsetRegistry` 动态底栏避让 + `AdaptiveSnackbarLayout` 自适应单/双行，全成功省略「失败 0」。2026-12-30 r13 PJX110 Release R8 实测：`重命名完成 · 已跳过 16`（`[112,2314][641,2384]`）+ `查看报告`（`[946,2314][1145,2384]`）单行零截断，悬浮于两行底栏（`y=2535..2759`）上方零重叠。
+4. [x] **`#r7-3`（UX 提示）S7 删除页后 `只看已改的 (0)` 文案歧义（r13 真机闭环）**：筛选标签改为 `新增/替换 (%1$d)` / `Added/Replaced (%1$d)`，精简仅删页空态为 `仅删除 %1$d 页，无新增或替换`。2026-12-30 r13 实测删 2 页切筛选后单行居中显示，底栏同步 `-2 删`；同步重构为图标化 3 行对齐 M3E 按钮矩阵 + `errorContainer` 删除键 + 横屏 `40dp` 状态栏聚焦态。
 5. *系统备注 `#r7-2`*：ColorOS `mScenario=1` 自由小窗虚拟帧 `[182,323][1446,2570]` 缩放至 `[182,323][1201,2134]`（非 PixFold 布局缺陷）。
 
 ---
@@ -173,6 +173,19 @@
 
 > 本轮围绕 `#r8-1`–`#r8-7` 做真机复核（全程未新增业务代码改动），另发现 1 项待排查缺陷与 2 处次要观察：
 
-1. [ ] **`#r9-1`（待排查）4.73 GiB / 1599 页 Zip64 CBZ 归档重打包报 `225 页无法读取`**：`test2` 基线 4.73 GiB 归档执行打包至 `998855.cbz` 时，探测停在 `检查页 1374 / 1599`（`85%`），最终报告 `共 1 项：成功 0 · 跳过 0 · 失败 1` / `原因：225 页无法读取，该卷未写入`（`1374 + 225 = 1599`，疑似 >4 GiB 偏移处的 Zip64 条目读取异常；`test/` 对应 `1599 张` 普通文件夹打包 `998855.cbz` 则 `成功 1 · 跳过 0 · 失败 0` / `5,078,971,734 B`）。待定位 `ZipArchiveReader.kt` / `SafPageBytes`。
-2. *次要观察（`#r8-3` 守卫态）*：在分享散图工作台点击 `整理到文件夹` 后，正文正确拦截并显示 `外部分享副本不支持原地整理`，顶部副标题短暂显示 `3 张 · 原地整理`。
-3. *次要观察（`#r8-7` 复用输出名）*：工作台修改 `CBZ 文件名`（如 `998855.cbz`）未重置时，书架多选触发「批量更新元数据」尝试更新编辑后的目标文件名而非磁盘源文件名（在 `信息` 页点 `恢复建议值 CBZ 文件名` 后恢复正常）。
+1. [x] **`#r9-1`（已于 `e68ec50` 修复并经 r10–r12 闭环）4.73 GiB / 1599 页 Zip64 CBZ 归档重打包报 `225 页无法读取`**：根因为 >4 GiB 旧式 24B central extra；已在 `e68ec50`（合并 `e6a35e3`）一并修复 Kotlin `ZipArchiveReader` / `CbzMetaRewriter` 与 Rust `rewrite.rs`，并通过 r10–r12 真机实测验证。
+2. *次要观察（`#r8-3` 守卫态）*：在分享散图工作台点击 `整理到文件夹` 后，正文正确拦截并显示 `外部分享副本不支持原地整理`，顶部副标题短暂显示 `3 张 · 原地整理`（`e68ec50` 同步收口）。
+3. *次要观察（`#r8-7` 复用输出名）*：工作台修改 `CBZ 文件名`（如 `998855.cbz`）未重置时，书架多选触发「批量更新元数据」尝试更新编辑后的目标文件名而非磁盘源文件名（在 `信息` 页点 `恢复建议值 CBZ 文件名` 后恢复正常；后续按需单列排查）。
+
+---
+
+## r13 实测闭环台账（2026-12-30 · PJX110 Release R8）
+
+> 分支：`d4/r7-polish-and-r8-check`；安装包：`app-release-debugsigned.apk`（`6,283,377 B`，V3.0 Android Debug 签名）；`mapping.txt`（`84,736,097 B`，`18/18` Nav3 `*Route`、`24/24` 显式 `proguard-rules.pro` keep 类及 `PixFoldSessionViewModel -> h92` 的 `<init>(Application)` 均保留）。全程零写盘。
+
+1. [x] **S7 图标化 3 行对齐矩阵与 `errorContainer` 删除键**：第 1 行替换为官方 Material Symbols Rounded 矢量（`ic_add_photo_alternate` / `ic_swap_horiz` / `ic_delete`），启用态删除使用 `errorContainer` / `onErrorContainer` tonal 填充，禁用态亮度与替换一致；竖屏 7 键全 `48.0dp`、齐边 `x=42..1222px`（`en=true/false/false`）。
+2. [x] **横屏 `40dp` 状态栏 S7 聚焦态（方案 1）**：首轮真机检出顶部 `40.0dp` 状态栏令第 3 行滑出视口（差 `35dp`）；改为 `isCompactHeight` 改书聚焦态收起 `页面 / 信息 / 交付` 分段条与分割线（回收 `69dp`）后二次实测：`TABS_FOUND=[]`、7 键全 `48.0dp` 齐边 `x=182..996px`、第 3 行底缘 `y=882px` vs 底栏摘要顶缘 `y=1019px`（富余 `137px = 39.1dp`），点 `完成编辑` 后分段条立即恢复。
+3. [x] **`#r13-1` S7 跨旋转保态**：竖→横保留改书态、`-2 删`、`新增/替换 (0)` 与空态文案；横→竖保留改书态、`-2 删`、`全部` 与 `已选 1 页`。
+4. [x] **`#r13-2` 同名无变动 `OpStatus.Unchanged`（含确认框与报告筛选闭环）**：计划页 `共 16 张图片 · 将执行 0 项 · 跳过 16 项`、`仅问题（0）`、`保持原样`；首轮检出确认框「冲突」误标与报告页 `仅问题（16）`，修复后二次实测确认框 `· 将重命名 0 项（跳过 16 项）`、报告页 `共 16 项：成功 0 · 跳过 16 · 失败 0` / **`仅问题（0）`**（点击显 `没有需要注意的项`）。
+5. [x] **`#r7-1` 方案 B Snackbar & `#r7-3` 精简空态**：`重命名完成 · 已跳过 16` + `查看报告` 单行零截断悬浮于两行底栏上方；`仅删除 2 页，无新增或替换` 单行居中。
+6. [x] **零写盘与收尾**：目标 16 图目录 `TARGET_SHA_IDENTICAL`、`/sdcard/test` `17` 目录 / `2671` 文件、`/sdcard/test2` `1` 文件 `5,078,975,334 B`、`logcat -b crash -d` `0` 行、`/data/local/tmp/*.xml|*.png|*.sha` 残留 `0`，旋转与常亮已复位并 `am force-stop com.cyanix.pixfold`。

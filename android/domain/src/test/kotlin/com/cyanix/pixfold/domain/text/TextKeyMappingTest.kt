@@ -140,9 +140,9 @@ class TextKeyMappingTest {
 
     @Test
     fun `rename op status maps each option to its own key`() {
-        // 两个状态必须在计划页上可分辨:一个说"会改",一个说"被跳过"。
+        // 三个状态必须在计划页上可分辨:一个说"会改",一个说"保持原样",一个说"被跳过"。
         assertEquals(
-            listOf(TextKey.OpStatusRename, TextKey.OpStatusSkip),
+            listOf(TextKey.OpStatusRename, TextKey.OpStatusUnchanged, TextKey.OpStatusSkip),
             OpStatus.entries.map { it.textKey },
         )
     }

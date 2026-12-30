@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.NamingState
+import com.cyanix.pixfold.domain.naming.OpStatus
 import com.cyanix.pixfold.domain.naming.RenameOp
 import com.cyanix.pixfold.domain.plan.ConfirmFlowState
 import com.cyanix.pixfold.domain.plan.ConfirmStep
@@ -149,7 +150,7 @@ fun RenamePlanPage(
         // 不该被迫先滚回顶部。工作台嵌入带顶部滚动区时放入 stickyHeader 避免压在终点切换之上。
         if (topHeaderContent == null) {
             IssueFilterRow(
-                issueCount = plan.skipped,
+                issueCount = plan.conflictSkipped,
                 issuesOnly = issuesOnly,
                 onIssuesOnlyChange = { issuesOnly = it },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -176,7 +177,7 @@ fun RenamePlanPage(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         IssueFilterRow(
-                            issueCount = plan.skipped,
+                            issueCount = plan.conflictSkipped,
                             issuesOnly = issuesOnly,
                             onIssuesOnlyChange = { issuesOnly = it },
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -195,6 +196,7 @@ fun RenamePlanPage(
                         counts = plan.counts,
                         dangers = dangers.toList(),
                         unit = PlanItemUnit.Image,
+                        hasConflictSkips = plan.conflictSkipped > 0,
                     )
 
                     // ---- 危险动作开关(默认关闭) ----
@@ -370,30 +372,33 @@ private fun RenamePlanRow(
                     text = "${collectionName ?: ""} · ${op.proposal.image.relPath}",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
-                    color = if (op.isSkipped) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when (op.status) {
+                        OpStatus.Skipped -> MaterialTheme.colorScheme.error
+                        OpStatus.Unchanged, OpStatus.Ok -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.weight(1f),
                 )
                 PixFoldStatusPill(
-                    text = if (op.isSkipped) {
-                        stringResource(R.string.a_plan_status_skip)
-                    } else {
-                        stringResource(R.string.a_plan_status_rename)
+                    text = when (op.status) {
+                        OpStatus.Skipped -> stringResource(R.string.a_plan_status_skip)
+                        OpStatus.Unchanged -> stringResource(R.string.domain_op_status_unchanged)
+                        OpStatus.Ok -> stringResource(R.string.a_plan_status_rename)
                     },
-                    containerColor = if (op.isSkipped) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
+                    containerColor = when (op.status) {
+                        OpStatus.Skipped -> MaterialTheme.colorScheme.errorContainer
+                        OpStatus.Unchanged -> MaterialTheme.colorScheme.secondaryContainer
+                        OpStatus.Ok -> MaterialTheme.colorScheme.primaryContainer
                     },
-                    contentColor = if (op.isSkipped) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                    contentColor = when (op.status) {
+                        OpStatus.Skipped -> MaterialTheme.colorScheme.onErrorContainer
+                        OpStatus.Unchanged -> MaterialTheme.colorScheme.onSecondaryContainer
+                        OpStatus.Ok -> MaterialTheme.colorScheme.onPrimaryContainer
                     },
-                    iconRes = if (op.isSkipped) R.drawable.ic_forbidden else R.drawable.ic_check,
+                    iconRes = when (op.status) {
+                        OpStatus.Skipped -> R.drawable.ic_forbidden
+                        OpStatus.Unchanged -> null
+                        OpStatus.Ok -> R.drawable.ic_check
+                    },
                 )
             }
             Text(

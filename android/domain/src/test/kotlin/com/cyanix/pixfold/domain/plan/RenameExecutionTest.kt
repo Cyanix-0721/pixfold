@@ -506,4 +506,33 @@ class RenameExecutionTest {
         assertEquals("r8_s6_retry_test_003.jpg", report.entries[1].intendedTarget)
         assertEquals(null, report.entries[2].intendedTarget)
     }
+
+    @Test
+    fun `unchanged rename plan ops are skipped without calling platform in simulated and real execution`() {
+        val items = listOf(
+            item("u0", "000.jpg", uri = "content://doc/u0"),
+            item("u1", "001.jpg", uri = "content://doc/u1"),
+        )
+        val origOnlyScheme = com.cyanix.pixfold.domain.model.NamingScheme(
+            rootDirName = "原名集",
+            components = listOf(
+                com.cyanix.pixfold.domain.model.NameComponent(
+                    com.cyanix.pixfold.domain.model.NameComponentKind.OrigName,
+                ),
+            ),
+        )
+        val proposals = com.cyanix.pixfold.domain.naming.buildProposals(items, origOnlyScheme)
+        val ops = buildRenamePlan(proposals)
+        val actions = FakeRenameActions()
+
+        val simulated = executeRenamePlan(ops)
+        val real = executeRenamePlanReal(ops, actions)
+
+        assertTrue(actions.calls.isEmpty(), "同名无变动项不得调用平台改名端口")
+        assertTrue(simulated.entries.all { it.outcome == ExecOutcome.Skipped }, "模拟执行应将同名项标为 Skipped")
+        assertTrue(simulated.entries.all { it.reason?.key == TextKey.OpStatusUnchanged })
+        assertTrue(real.entries.all { it.outcome == ExecOutcome.Skipped }, "真实执行应将同名项标为 Skipped")
+        assertTrue(real.entries.all { it.reason?.key == TextKey.OpStatusUnchanged })
+        assertNull(undoRecordOf(real), "全部跳过时不得生成撤销记录")
+    }
 }

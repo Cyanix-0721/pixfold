@@ -333,8 +333,10 @@
     <string name="activity_retried_tag">Retry</string>
     <string name="activity_undone_badge" tools:ignore="PluralsCandidate">Undone %1$d</string>
     <string name="activity_retrying">Retrying failed items…</string>
-    <string name="activity_snackbar_done" tools:ignore="PluralsCandidate">%1$s done: %2$d succeeded · %3$d failed</string>
-    <string name="activity_snackbar_cancelled" tools:ignore="PluralsCandidate">%1$s cancelled: %2$d succeeded · %3$d cancelled</string>
+    <string name="activity_snackbar_done" tools:ignore="PluralsCandidate">%1$s done · %2$d succeeded · %3$d failed</string>
+    <string name="activity_snackbar_done_clean" tools:ignore="PluralsCandidate">%1$s done · %2$d succeeded</string>
+    <string name="activity_snackbar_done_skipped" tools:ignore="PluralsCandidate">%1$s done · %2$d skipped</string>
+    <string name="activity_snackbar_cancelled" tools:ignore="PluralsCandidate">%1$s cancelled · %2$d succeeded · %3$d cancelled</string>
     <string name="activity_snackbar_view">View report</string>
     <string name="activity_snackbar_undo">Undo</string>
     <string name="activity_retry_unavailable">Retry targets are unavailable in the current workspace; re-run from the shelf.</string>
@@ -343,10 +345,15 @@
     <!-- ============ Book editing: add / replace / delete pages (S7) ============ -->
     <string name="book_edit_enter">Edit pages</string>
     <string name="book_edit_exit">Done editing</string>
-    <string name="book_edit_filter_changed" tools:ignore="PluralsCandidate">Changed only (%1$d)</string>
-    <string name="book_edit_add_btn">+ Add pages</string>
-    <string name="book_edit_replace_btn">Replace</string>
-    <string name="book_edit_delete_btn">Delete</string>
+    <string name="book_edit_filter_changed" tools:ignore="PluralsCandidate">Added/Replaced (%1$d)</string>
+    <plurals name="book_edit_filter_empty_deleted_only">
+        <item quantity="one">%1$d page deleted · none added or replaced</item>
+        <item quantity="other">%1$d pages deleted · none added or replaced</item>
+    </plurals>
+    <string name="book_edit_filter_empty_none">No added or replaced pages yet</string>
+    <string name="book_edit_add_btn">Add pages</string>
+    <string name="book_edit_replace_btn">Replace selected</string>
+    <string name="book_edit_delete_btn">Delete selected</string>
     <string name="book_edit_reset_btn">Reset edits</string>
     <string name="book_edit_badge_added">Added</string>
     <string name="book_edit_badge_replaced">Replaced</string>

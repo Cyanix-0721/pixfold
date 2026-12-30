@@ -306,8 +306,10 @@
     <string name="activity_retried_tag">失败重试</string>
     <string name="activity_undone_badge">已撤销 %1$d 项</string>
     <string name="activity_retrying">正在重试失败项…</string>
-    <string name="activity_snackbar_done">%1$s完成：成功 %2$d · 失败 %3$d</string>
-    <string name="activity_snackbar_cancelled">%1$s已取消：成功 %2$d · 已取消 %3$d</string>
+    <string name="activity_snackbar_done">%1$s完成 · 成功 %2$d · 失败 %3$d</string>
+    <string name="activity_snackbar_done_clean">%1$s完成 · 成功 %2$d</string>
+    <string name="activity_snackbar_done_skipped">%1$s完成 · 已跳过 %2$d</string>
+    <string name="activity_snackbar_cancelled">%1$s已取消 · 成功 %2$d · 已取消 %3$d</string>
     <string name="activity_snackbar_view">查看报告</string>
     <string name="activity_snackbar_undo">撤销</string>
     <string name="activity_retry_unavailable">当前无法定位可重试目标，请返回书架重新执行。</string>
@@ -316,11 +318,15 @@
     <!-- ============ 改书：页面替换 / 添加 / 删除（S7） ============ -->
     <string name="book_edit_enter">改书 / 增删替换页</string>
     <string name="book_edit_exit">完成编辑</string>
-    <string name="book_edit_filter_changed">只看已改的 (%1$d)</string>
-    <string name="book_edit_add_btn">＋ 添加页面</string>
+    <string name="book_edit_filter_changed">新增/替换 (%1$d)</string>
+    <plurals name="book_edit_filter_empty_deleted_only">
+        <item quantity="other">仅删除 %1$d 页，无新增或替换</item>
+    </plurals>
+    <string name="book_edit_filter_empty_none">暂无新增或替换的页面</string>
+    <string name="book_edit_add_btn">添加页面</string>
     <string name="book_edit_replace_btn">替换所选</string>
     <string name="book_edit_delete_btn">删除所选</string>
-    <string name="book_edit_reset_btn">还原页改动</string>
+    <string name="book_edit_reset_btn">还原改动</string>
     <string name="book_edit_badge_added">新增</string>
     <string name="book_edit_badge_replaced">替换</string>
     <string name="book_edit_go_delivery">去交付重打包</string>

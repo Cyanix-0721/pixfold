@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,10 +26,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cyanix.pixfold.ui.components.AdaptiveSnackbarLayout
+import com.cyanix.pixfold.ui.components.LocalBottomBarInsetRegistry
 import androidx.core.net.toUri
 import com.cyanix.pixfold.data.saf.SafPackExecutor
 import com.cyanix.pixfold.data.saf.SafRenameActions
@@ -80,7 +84,10 @@ import com.cyanix.pixfold.ui.bench.BatchRenameScreen
 import com.cyanix.pixfold.ui.bench.CollectionWorkbenchScreen
 import com.cyanix.pixfold.ui.bench.ShareLandingScreen
 import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR
+import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR_ACTIONS
+import com.cyanix.pixfold.ui.bench.TAG_ACTIVITY_SNACKBAR_MESSAGE
 import com.cyanix.pixfold.ui.bench.activityKindLabel
+import com.cyanix.pixfold.ui.bench.withTnum
 import com.cyanix.pixfold.ui.bench.resetSingleCollectionOrganize
 import com.cyanix.pixfold.ui.library.PackUiOutcome
 import kotlinx.coroutines.CancellationException
@@ -749,6 +756,7 @@ internal fun CollectionWorkbenchRouteContent(
             onResetCollection = {
                 if (targetCollection != null) {
                     activeSession.clearEndpoint(targetCollection.id)
+                    activeSession.clearBookEditDraft(targetCollection.id)
                     activeSession.organizeState = resetSingleCollectionOrganize(
                         activeSession.organizeState,
                         targetCollection,
@@ -782,6 +790,12 @@ internal fun CollectionWorkbenchRouteContent(
                 )
             },
             namingTemplateStore = templateStore,
+            persistedBookEditDraft = targetCollection?.let { activeSession.bookEditDraftFor(it.id) },
+            onPersistBookEditDraft = { next ->
+                if (targetCollection != null) {
+                    activeSession.setBookEditDraft(targetCollection.id, next)
+                }
+            },
             shareSource = if (isSharedTarget) activeSharePlan?.source else null,
             saveDestinationName = if (isSharedTarget) targetRootLabel.ifBlank { null } else null,
             onPickSaveDestination = if (isSharedTarget) onPickShareSaveDir else null,
@@ -800,11 +814,15 @@ internal fun ActivityCompletionSnackbar(
     onMarkUndone: (recordId: String, opCount: Int) -> Unit,
     onRefreshAfterMutation: () -> Unit,
 ) {
+    val density = LocalDensity.current
+    val bottomBarHeightPx = LocalBottomBarInsetRegistry.current.bottomInsetPx
+    val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
+    val bottomPadding = if (bottomBarHeight > 0.dp) bottomBarHeight + 12.dp else 16.dp
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Surface(
@@ -816,82 +834,106 @@ internal fun ActivityCompletionSnackbar(
                 .fillMaxWidth()
                 .testTag(TAG_ACTIVITY_SNACKBAR),
         ) {
-            Row(
+            AdaptiveSnackbarLayout(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = if (snackRec.isCancelledRun) {
-                        stringResource(
+                message = {
+                    val kindLabel = activityKindLabel(snackRec.kind)
+                    val messageText = when {
+                        snackRec.isCancelledRun -> stringResource(
                             R.string.activity_snackbar_cancelled,
-                            activityKindLabel(snackRec.kind),
+                            kindLabel,
                             snackRec.succeededCount,
                             snackRec.cancelledCount,
                         )
-                    } else {
-                        stringResource(
+                        snackRec.failedCount > 0 -> stringResource(
                             R.string.activity_snackbar_done,
-                            activityKindLabel(snackRec.kind),
+                            kindLabel,
                             snackRec.succeededCount,
                             snackRec.failedCount,
                         )
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = {
-                        onDismiss()
-                        onOpenActivityDetail(snackRec.id)
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.activity_snackbar_view),
-                        color = MaterialTheme.colorScheme.inversePrimary,
-                    )
-                }
-                if (snackRec.canUndo) {
-                    TextButton(
-                        onClick = {
-                            onDismiss()
-                            if (snackRec.report.needsUndoWarning) {
-                                onOpenActivityDetail(snackRec.id)
-                            } else {
-                                val undoRec = undoRecordOf(snackRec.report, UndoScope.ThisRun)
-                                if (undoRec != null) {
-                                    if (snackRec.kind == ActivityKind.Rename &&
-                                        packTreeUri != null &&
-                                        undoRec.ops.any { it.uri != null }
-                                    ) {
-                                        appScope.launch {
-                                            val res = withContext(Dispatchers.IO) {
-                                                performUndoReal(undoRec, SafUndoActions(context))
-                                            }
-                                            if (res.applied) {
-                                                onMarkUndone(snackRec.id, undoRec.opCount)
-                                            }
-                                            onRefreshAfterMutation()
-                                        }
-                                    } else {
-                                        // 非真实文件级撤销：跳转活动详情由用户显式核对，不静默标成已撤销。
-                                        onOpenActivityDetail(snackRec.id)
-                                    }
-                                }
-                            }
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.activity_snackbar_undo),
-                            color = MaterialTheme.colorScheme.errorContainer,
+                        snackRec.succeededCount == 0 && snackRec.skippedCount > 0 -> stringResource(
+                            R.string.activity_snackbar_done_skipped,
+                            kindLabel,
+                            snackRec.skippedCount,
+                        )
+                        else -> stringResource(
+                            R.string.activity_snackbar_done_clean,
+                            kindLabel,
+                            snackRec.succeededCount,
                         )
                     }
-                }
-            }
+                    Text(
+                        text = messageText,
+                        style = MaterialTheme.typography.bodyMedium.withTnum(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(TAG_ACTIVITY_SNACKBAR_MESSAGE),
+                    )
+                },
+                actions = {
+                    Row(
+                        modifier = Modifier.testTag(TAG_ACTIVITY_SNACKBAR_ACTIONS),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenActivityDetail(snackRec.id)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.activity_snackbar_view),
+                                color = MaterialTheme.colorScheme.inversePrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (snackRec.canUndo) {
+                            TextButton(
+                                onClick = {
+                                    onDismiss()
+                                    if (snackRec.report.needsUndoWarning) {
+                                        onOpenActivityDetail(snackRec.id)
+                                    } else {
+                                        val undoRec = undoRecordOf(snackRec.report, UndoScope.ThisRun)
+                                        if (undoRec != null) {
+                                            if (snackRec.kind == ActivityKind.Rename &&
+                                                packTreeUri != null &&
+                                                undoRec.ops.any { it.uri != null }
+                                            ) {
+                                                appScope.launch {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        performUndoReal(undoRec, SafUndoActions(context))
+                                                    }
+                                                    if (res.applied) {
+                                                        onMarkUndone(snackRec.id, undoRec.opCount)
+                                                    }
+                                                    onRefreshAfterMutation()
+                                                }
+                                            } else {
+                                                // 非真实文件级撤销：跳转活动详情由用户显式核对，不静默标成已撤销。
+                                                onOpenActivityDetail(snackRec.id)
+                                            }
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.activity_snackbar_undo),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }

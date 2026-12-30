@@ -171,4 +171,30 @@ class RenameLibraryPlanTest {
         assertEquals(plan.skipped, plan.counts.skipped)
         assertEquals(plan.runnable, plan.counts.runnable)
     }
+
+    @Test
+    fun `unchanged filenames are excluded from runnable and counted as skipped without conflicts`() {
+        val images = listOf(
+            com.cyanix.pixfold.domain.model.SourceItem("p0", "unchanged", "", "000", "jpg", 1024L, 0L, null, 0),
+            com.cyanix.pixfold.domain.model.SourceItem("p1", "unchanged", "", "001", "jpg", 1024L, 0L, null, 1),
+        )
+        val collection = com.cyanix.pixfold.domain.model.ImageCollection("unchanged", "原名集", "原名集", images)
+        val origOnly = NamingState(
+            NamingScheme(
+                rootDirName = "原名集",
+                components = listOf(
+                    com.cyanix.pixfold.domain.model.NameComponent(
+                        com.cyanix.pixfold.domain.model.NameComponentKind.OrigName,
+                    ),
+                ),
+            ),
+        )
+
+        val plan = buildLibraryRenamePlan(listOf(collection), emptyMap(), origOnly)
+
+        assertEquals(2, plan.total)
+        assertEquals(0, plan.runnable, "新名与原名完全一致时不得计入可执行项")
+        assertEquals(2, plan.skipped, "新名与原名一致应计入 skipped 汇总")
+        assertEquals(PlanCounts(2, 2), plan.counts)
+    }
 }

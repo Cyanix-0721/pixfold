@@ -103,6 +103,8 @@ import com.cyanix.pixfold.ui.settings.LicensesScreen
 import com.cyanix.pixfold.ui.settings.SettingsScreen
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
 import com.cyanix.pixfold.ui.theme.ThemeTransitionHost
+import com.cyanix.pixfold.ui.components.BottomBarInsetRegistry
+import com.cyanix.pixfold.ui.components.LocalBottomBarInsetRegistry
 import com.cyanix.pixfold.ui.workspace.LocalThumbnailSource
 import com.cyanix.pixfold.ui.workspace.WorkspaceListDialog
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
@@ -503,7 +505,11 @@ fun PixFoldApp(
             //
             // 测试环境不提供它（默认 null）⇒ 一律走 D1 的程序化缩略图，
             // 既有 491 个测试的断言一行都不用改。
-            CompositionLocalProvider(LocalThumbnailSource provides thumbnailSource) {
+            val bottomBarInsetRegistry = remember { BottomBarInsetRegistry() }
+            CompositionLocalProvider(
+                LocalThumbnailSource provides thumbnailSource,
+                LocalBottomBarInsetRegistry provides bottomBarInsetRegistry,
+            ) {
             val backStack = rememberNavBackStack(HomeRoute)
 
             // 点通知启动 ⇒ 直接进「打包漫画」。
@@ -985,6 +991,7 @@ fun PixFoldApp(
                         onBackToHome = {
                             activeSharePlan = null
                             shareVolumesById = emptyMap()
+                            activeSession.clearShareBookEditDrafts()
                             backStack.popOne()
                         },
                         onPopEmpty = { backStack.popOne() },
@@ -1035,6 +1042,7 @@ fun PixFoldApp(
                             if (activeSharePlan != null && backStack.none { it is ShareImportRoute }) {
                                 activeSharePlan = null
                                 shareVolumesById = emptyMap()
+                                activeSession.clearShareBookEditDrafts()
                             }
                             backStack.popOne()
                         },

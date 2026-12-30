@@ -74,6 +74,8 @@ internal fun ColumnScope.WorkbenchPagesTabContent(
     onOpenInfoTab: () -> Unit,
     onOpenDeliveryTab: () -> Unit,
     onGoToDeliveryPack: () -> Unit,
+    bookEditChangedOnly: Boolean = false,
+    onBookEditChangedOnlyChange: ((Boolean) -> Unit)? = null,
 ) {
     if (bookEditMode && (!collection.isArchive || probedSource != null)) {
         BookEditPagesPanel(
@@ -92,6 +94,8 @@ internal fun ColumnScope.WorkbenchPagesTabContent(
             },
             onExitEdit = { onBookEditModeChange(false) },
             onGoToDelivery = onGoToDeliveryPack,
+            changedOnlyOverride = bookEditChangedOnly,
+            onChangedOnlyChange = onBookEditChangedOnlyChange,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

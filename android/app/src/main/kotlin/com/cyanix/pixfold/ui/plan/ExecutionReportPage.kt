@@ -50,6 +50,7 @@ import com.cyanix.pixfold.domain.plan.ExecOutcome
 import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.plan.UndoScope
 import com.cyanix.pixfold.domain.text.Msg
+import com.cyanix.pixfold.domain.text.TextKey
 import com.cyanix.pixfold.ui.components.IssueFilterRow
 import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.components.PixFoldDialogShell
@@ -80,6 +81,11 @@ const val TAG_UNDO_SCOPE_HERO_BADGE = "undo-scope-hero-badge"
 const val TAG_UNDO_SCOPE_THIS_RUN = "undo-scope-this-run"
 const val TAG_UNDO_SCOPE_EVERYTHING = "undo-scope-everything"
 const val TAG_UNDO_SCOPE_CANCEL = "undo-scope-cancel"
+
+/** 同名无变动跳过项（`OpStatus.Unchanged`）不算报告问题，与计划页 `仅问题` 口径一致。 */
+internal fun ExecEntry.isReportIssue(): Boolean =
+    outcome == ExecOutcome.Failed ||
+        (outcome == ExecOutcome.Skipped && reason?.key != TextKey.OpStatusUnchanged)
 
 /** 报告里第 i 行的 testTag。 */
 fun reportRowTag(index: Int) = "report-row-$index"
@@ -155,13 +161,13 @@ fun ExecutionReportPage(
     var scopeDialogOpen by remember { mutableStateOf(false) }
 
     // 台账 §3:56 行的报告里通常只有少数是「跳过/失败」,却要滚完全部。
-    // 成功项无需逐条核对,所以「仅问题」= 非成功。
-    val issueCount = report.skippedCount + report.failedCount
+    // 成功项与同名无变动项（保持原样）无需逐条核对,所以「仅问题」排除二者。
+    val issueCount = report.entries.count { it.isReportIssue() }
 
     // ⚠️ 过滤后**必须保留原始下标**:报告 KDoc 明示 entries 顺序 = 计划顺序,
     // 「报告第 3 行」要能与「计划第 3 行」对得上。用 `withIndex()` 存原始下标,
     // 只把可见序号当渲染顺序,两者不能混。
-    val shown = report.entries.withIndex().filter { !issuesOnly || it.value.outcome != ExecOutcome.Succeeded }
+    val shown = report.entries.withIndex().filter { !issuesOnly || it.value.isReportIssue() }
 
     Column(
         modifier = modifier

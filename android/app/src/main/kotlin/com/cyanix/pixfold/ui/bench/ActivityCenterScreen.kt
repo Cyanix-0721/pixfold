@@ -76,6 +76,8 @@ const val TAG_ACTIVITY_RETRY_FAILED = "activity-retry-failed"
 const val TAG_ACTIVITY_UNDONE_BANNER = "activity-undone-banner"
 const val TAG_ACTIVITY_DETAIL_ROOT = "activity-detail-root"
 const val TAG_ACTIVITY_SNACKBAR = "activity-snackbar"
+const val TAG_ACTIVITY_SNACKBAR_MESSAGE = "activity-snackbar-message"
+const val TAG_ACTIVITY_SNACKBAR_ACTIONS = "activity-snackbar-actions"
 
 fun activityRowTag(id: String) = "activity-row-$id"
 

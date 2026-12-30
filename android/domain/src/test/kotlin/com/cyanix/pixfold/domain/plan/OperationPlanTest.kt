@@ -347,4 +347,20 @@ class OperationPlanTest {
             "无原因的跳过项应回落到「将跳过」,而不是「将重命名」",
         )
     }
+
+    @Test
+    fun `describe of an unchanged rename op reports unchanged and is excluded from runnable`() {
+        val img = aot1.pages.first()
+        val op = RenameOp(
+            proposal = NameProposal(image = img, proposedName = img.fileName),
+            status = OpStatus.Unchanged,
+            reason = null,
+        )
+        val plan = operationPlanOfRenames(listOf(op))
+        assertEquals(1, plan.total)
+        assertEquals(1, plan.skipped)
+        assertEquals(0, plan.runnable)
+        assertEquals(Msg(TextKey.OpStatusUnchanged), plan.ops.single().skipReason)
+        assertEquals(listOf(Msg(TextKey.OpStatusUnchanged)), plan.describe())
+    }
 }

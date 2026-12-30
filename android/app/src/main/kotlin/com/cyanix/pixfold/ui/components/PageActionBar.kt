@@ -12,12 +12,49 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 const val TAG_PAGE_ACTION_BAR = "page-action-bar"
+
+/**
+ * 动态底栏高度注册表（`#r7-1`）：由在屏 [PageActionBar] 实时上报高度、离屏注销，
+ * 供根级瞬态 Snackbar 动态避让，兼容 `1.3×` 字体、多行说明与横竖屏。
+ */
+@Stable
+class BottomBarInsetRegistry {
+    private val heights = HashMap<Any, Int>()
+    var bottomInsetPx by mutableIntStateOf(0)
+        private set
+
+    internal fun report(token: Any, heightPx: Int) {
+        val clamped = heightPx.coerceAtLeast(0)
+        if (heights[token] == clamped) return
+        heights[token] = clamped
+        bottomInsetPx = heights.values.maxOrNull() ?: 0
+    }
+
+    internal fun remove(token: Any) {
+        if (heights.remove(token) != null) {
+            bottomInsetPx = heights.values.maxOrNull() ?: 0
+        }
+    }
+}
+
+/**
+ * [BottomBarInsetRegistry] 的 CompositionLocal。默认给孤儿实例，确保单测/预览不包 provider 亦无副作用。
+ */
+val LocalBottomBarInsetRegistry = compositionLocalOf { BottomBarInsetRegistry() }
 
 /**
  * 页面底部的**常驻动作栏**:推进(下一步)与终局(确认执行 / 确认打包 / 撤销)动作的固定落点。
@@ -69,9 +106,15 @@ fun PageActionBar(
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
     leadingFillWidth: Boolean = false,
 ) {
+    val bottomBarRegistry = LocalBottomBarInsetRegistry.current
+    val barToken = remember { Any() }
+    DisposableEffect(bottomBarRegistry, barToken) {
+        onDispose { bottomBarRegistry.remove(barToken) }
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onSizeChanged { bottomBarRegistry.report(barToken, it.height) }
             .testTag(TAG_PAGE_ACTION_BAR),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {

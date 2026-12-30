@@ -25,7 +25,9 @@ data class LibraryRenamePlan(
     val collectionNames: Map<String, String>,
 ) {
     val total: Int get() = ops.size
-    val skipped: Int get() = ops.count { it.isSkipped }
+    val conflictSkipped: Int get() = ops.count { it.isSkipped }
+    val unchanged: Int get() = ops.count { it.isUnchanged }
+    val skipped: Int get() = ops.count { !it.willExecute }
     val runnable: Int get() = total - skipped
     val counts: PlanCounts get() = PlanCounts(total, skipped)
 }

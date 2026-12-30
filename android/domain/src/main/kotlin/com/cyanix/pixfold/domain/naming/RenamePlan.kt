@@ -12,6 +12,7 @@ import com.cyanix.pixfold.domain.text.TextKey
 /** 改名操作状态(规格 §4.6)。 */
 enum class OpStatus(val textKey: TextKey) {
     Ok(TextKey.OpStatusRename),
+    Unchanged(TextKey.OpStatusUnchanged),
     Skipped(TextKey.OpStatusSkip),
 }
 
@@ -20,23 +21,28 @@ data class RenameOp(val proposal: NameProposal, val status: OpStatus, val reason
     val id: String get() = proposal.image.id
     val finalName: String get() = proposal.finalName
     val isSkipped: Boolean get() = status == OpStatus.Skipped
+    val isUnchanged: Boolean get() = status == OpStatus.Unchanged
+    val willExecute: Boolean get() = status == OpStatus.Ok
 }
 
 /**
  * 改名计划(规格 §6.4)。
  *
  * - 含 Duplicate 或 IllegalChar → `Skipped`,**reason 取第一个**冲突警告的 message;
+ * - 无冲突且新名与原名完全一致 → `Unchanged`（不执行改名、不生成撤销记录）;
  * - 其余 `Ok`;
  * - CaseCollision / TooLong **不导致跳过**,仅警告。
  */
 fun buildRenamePlan(proposals: List<NameProposal>): List<RenameOp> = proposals.map { p ->
-    if (p.hasConflict) {
-        val first = p.warnings.first {
-            it.type == ProposalWarningType.Duplicate || it.type == ProposalWarningType.IllegalChar
+    when {
+        p.hasConflict -> {
+            val first = p.warnings.first {
+                it.type == ProposalWarningType.Duplicate || it.type == ProposalWarningType.IllegalChar
+            }
+            RenameOp(p, OpStatus.Skipped, first.message)
         }
-        RenameOp(p, OpStatus.Skipped, first.message)
-    } else {
-        RenameOp(p, OpStatus.Ok, null)
+        p.finalName == p.image.fileName -> RenameOp(p, OpStatus.Unchanged, null)
+        else -> RenameOp(p, OpStatus.Ok, null)
     }
 }
 

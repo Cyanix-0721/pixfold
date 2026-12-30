@@ -24,6 +24,7 @@ import com.cyanix.pixfold.data.task.TaskNotificationTarget
 import com.cyanix.pixfold.data.task.UpdateMetadataTaskRequest
 import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
+import com.cyanix.pixfold.domain.bench.BookEditDraft
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
 import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
@@ -401,6 +402,8 @@ class PixFoldSession(
     )
     /** S1 图集工作台各集合的交付终点覆盖；仅切换工作区时重置。 */
     var workbenchEndpoints: Map<String, DeliveryEndpoint> by mutableStateOf(emptyMap())
+    /** S7 图集工作台未保存的改书草稿（按 collectionId 索引）；跨配置变更存活，避免塞入 1MB Bundle。 */
+    var bookEditDrafts: Map<String, BookEditDraft> by mutableStateOf(emptyMap())
 
     var isClosed: Boolean = false
         private set
@@ -496,6 +499,7 @@ class PixFoldSession(
                     lastBenchCollections = emptyList()
                     benchState = buildInitialBenchState(workspaceKey = null, collections = emptyList())
                     workbenchEndpoints = emptyMap()
+                    clearWorkspaceBookEditDrafts()
                 }
             }
             is WorkspaceState.Idle -> {
@@ -506,6 +510,7 @@ class PixFoldSession(
                     lastBenchCollections = emptyList()
                     benchState = buildInitialBenchState(workspaceKey = key, collections = emptyList())
                     workbenchEndpoints = emptyMap()
+                    clearWorkspaceBookEditDrafts()
                 }
             }
             is WorkspaceState.Ready -> {
@@ -516,6 +521,7 @@ class PixFoldSession(
                     lastBenchCollections = collections
                     benchState = buildInitialBenchState(workspaceKey = key, collections = collections)
                     workbenchEndpoints = emptyMap()
+                    clearWorkspaceBookEditDrafts()
                 } else if (lastBenchCollections != collections) {
                     lastBenchCollections = collections
                     benchState = reconcileBenchState(benchState, key, collections)
@@ -524,9 +530,49 @@ class PixFoldSession(
                     if (pruned.size != workbenchEndpoints.size) {
                         workbenchEndpoints = pruned
                     }
+                    val prunedDrafts = bookEditDrafts.filterKeys {
+                        it.startsWith(SHARE_COLLECTION_PREFIX) || it in validIds
+                    }
+                    if (prunedDrafts.size != bookEditDrafts.size) {
+                        bookEditDrafts = prunedDrafts
+                    }
                 }
             }
             WorkspaceState.Loading, is WorkspaceState.Denied, is WorkspaceState.Failed -> Unit
+        }
+    }
+
+    /** 读取指定图集未保存的 S7 改书草稿。 */
+    fun bookEditDraftFor(collectionId: String): BookEditDraft? = bookEditDrafts[collectionId]
+
+    /** 保存或清除指定图集的 S7 改书草稿；无改动草稿自动移出映射表。 */
+    fun setBookEditDraft(collectionId: String, draft: BookEditDraft?) {
+        if (draft == null || !draft.hasChanges) {
+            clearBookEditDraft(collectionId)
+        } else {
+            bookEditDrafts = bookEditDrafts + (collectionId to draft)
+        }
+    }
+
+    /** 清除指定图集的 S7 改书草稿。 */
+    fun clearBookEditDraft(collectionId: String) {
+        if (collectionId in bookEditDrafts) {
+            bookEditDrafts = bookEditDrafts - collectionId
+        }
+    }
+
+    /** 清除全部外部分享会话（`share:` 前缀）的 S7 改书草稿。 */
+    fun clearShareBookEditDrafts() {
+        val kept = bookEditDrafts.filterKeys { !it.startsWith(SHARE_COLLECTION_PREFIX) }
+        if (kept.size != bookEditDrafts.size) {
+            bookEditDrafts = kept
+        }
+    }
+
+    private fun clearWorkspaceBookEditDrafts() {
+        val kept = bookEditDrafts.filterKeys { it.startsWith(SHARE_COLLECTION_PREFIX) }
+        if (kept.size != bookEditDrafts.size) {
+            bookEditDrafts = kept
         }
     }
 
@@ -563,6 +609,7 @@ class PixFoldSession(
         activeCollectionId = collections.firstOrNull()?.id.orEmpty()
         activeSortMode = ViewMode.Grid
         activeLibraryVolumeId = null
+        bookEditDrafts = emptyMap()
         volumeLoader.resetToBase(
             workspaceKey = workspaceKey,
             rootPath = rootPath,
@@ -584,6 +631,10 @@ class PixFoldSession(
         previewImageSource.clearCache()
         onShutdownImageLoader()
         ownedScope?.cancel()
+    }
+
+    private companion object {
+        const val SHARE_COLLECTION_PREFIX = "share:"
     }
 }
 

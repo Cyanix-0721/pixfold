@@ -76,6 +76,7 @@
 
     <!-- ============ Rename plan item status (OpStatus) ============ -->
     <string name="domain_op_status_rename">Will rename</string>
+    <string name="domain_op_status_unchanged">Unchanged</string>
     <string name="domain_op_status_skip">Will skip</string>
 
     <!-- ============ Execution outcome (ExecOutcome) ============ -->
@@ -218,8 +219,8 @@
 
     <!-- ============ Rename summary (renameSummaryLines) ============ -->
     <plurals name="domain_rename_summary">
-        <item quantity="one">Will rename %1$d item (%2$d conflicts skipped)</item>
-        <item quantity="other">Will rename %1$d items (%2$d conflicts skipped)</item>
+        <item quantity="one">Will rename %1$d item (%2$d skipped)</item>
+        <item quantity="other">Will rename %1$d items (%2$d skipped)</item>
     </plurals>
     <string name="domain_rename_summary_source_kept">Source files are kept; nothing is deleted</string>
     <string name="domain_rename_summary_clean_empty_dirs">“Clean up empty folders” is checked; empty folders will be deleted after moving</string>

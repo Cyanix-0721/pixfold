@@ -85,6 +85,7 @@ enum class TextKey {
 
     // ---------------- 重命名计划条目状态(OpStatus) ----------------
     OpStatusRename,
+    OpStatusUnchanged,
     OpStatusSkip,
 
     // ---------------- 执行结果(ExecOutcome) ----------------

@@ -213,6 +213,7 @@ internal fun TextKey.resId(): Int = when (this) {
 
     // 重命名计划条目状态
     TextKey.OpStatusRename -> R.string.domain_op_status_rename
+    TextKey.OpStatusUnchanged -> R.string.domain_op_status_unchanged
     TextKey.OpStatusSkip -> R.string.domain_op_status_skip
 
     // 改名计划行

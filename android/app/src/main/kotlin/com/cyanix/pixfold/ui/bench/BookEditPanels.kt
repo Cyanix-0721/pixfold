@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,20 +24,28 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,10 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -71,11 +83,14 @@ import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 
 const val TAG_BOOK_EDIT_TOGGLE = "book-edit-toggle"
 const val TAG_BOOK_EDIT_GRID = "book-edit-grid"
+const val TAG_BOOK_EDIT_FILTER_ALL = "book-edit-filter-all"
 const val TAG_BOOK_EDIT_FILTER_CHANGED = "book-edit-filter-changed"
+const val TAG_BOOK_EDIT_FILTER_EMPTY = "book-edit-filter-empty"
 const val TAG_BOOK_EDIT_ADD = "book-edit-add"
 const val TAG_BOOK_EDIT_REPLACE = "book-edit-replace"
 const val TAG_BOOK_EDIT_DELETE = "book-edit-delete"
 const val TAG_BOOK_EDIT_RESET = "book-edit-reset"
+const val TAG_BOOK_EDIT_EXIT = "book-edit-exit"
 const val TAG_BOOK_EDIT_GO_DELIVERY = "book-edit-go-delivery"
 const val TAG_BOOK_REPLACE_SHEET = "book-replace-sheet"
 const val TAG_BOOK_REPLACE_MODE_ORDER = "book-replace-mode-order"
@@ -119,7 +134,6 @@ fun BookEditPagesPanel(
         localChangedOnly = next
         onChangedOnlyChange?.invoke(next)
     }
-    val changedCount = draft.addedCount + draft.replacedCount
     val shownEntries = remember(draft, changedOnly) {
         if (changedOnly) draft.editedOnlyPages else draft.workingPages
     }
@@ -141,7 +155,33 @@ fun BookEditPagesPanel(
             )
         }
 
-        // 页缩略图网格（竖屏默认 4 列，双栏按右栏宽度自适应）
+        // 页缩略图网格（竖屏默认 4 列，双栏按右栏宽度自适应）；筛选为空时给出明确说明（#r7-3）
+        if (changedOnly && shownEntries.isEmpty()) {
+            val emptyMessage = if (draft.deletedCount > 0) {
+                pluralStringResource(
+                    R.plurals.book_edit_filter_empty_deleted_only,
+                    draft.deletedCount,
+                    draft.deletedCount,
+                )
+            } else {
+                stringResource(R.string.book_edit_filter_empty_none)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .testTag(TAG_BOOK_EDIT_FILTER_EMPTY),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -252,6 +292,7 @@ fun BookEditPagesPanel(
                 }
             }
         }
+        }
 
         if (showFooter) {
             PageActionBar(
@@ -292,7 +333,7 @@ fun BookEditPagesPanel(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookEditControlsSection(
     draft: BookEditDraft,
@@ -308,238 +349,249 @@ internal fun BookEditControlsSection(
     modifier: Modifier = Modifier,
 ) {
     val changedCount = draft.addedCount + draft.replacedCount
+    val verticalGap = if (compactStack) 4.dp else 8.dp
+    val horizontalGap = if (compactStack) 6.dp else 8.dp
+    val allSelected = !changedOnly
+    val toggleColors = FilledTonalToggleButtonDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+    val addLabel = stringResource(R.string.book_edit_add_btn)
+    val replaceLabel = stringResource(R.string.book_edit_replace_btn)
+    val deleteLabel = stringResource(R.string.book_edit_delete_btn)
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = if (compactStack) Arrangement.spacedBy(6.dp) else Arrangement.Top,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (compactStack) 0.dp else 12.dp,
+                vertical = if (compactStack) 0.dp else 6.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
-        if (compactStack) {
-            FilledTonalButton(
-                onClick = onRequestAdd,
-                shapes = ButtonDefaults.shapes(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        // 行 1：页面编辑动作（3 等分纯图标 FilledTonalButton，48dp 最小触控高度，长按提示 + 无障碍描述）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Below,
+                    ),
+                    tooltip = { PlainTooltip { Text(addLabel) } },
+                    state = rememberTooltipState(),
+                ) {
+                    FilledTonalButton(
+                        onClick = onRequestAdd,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BOOK_EDIT_ADD)
+                            .semantics { contentDescription = addLabel },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add_photo_alternate),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Below,
+                    ),
+                    tooltip = { PlainTooltip { Text(replaceLabel) } },
+                    state = rememberTooltipState(),
+                ) {
+                    FilledTonalButton(
+                        onClick = onRequestReplace,
+                        enabled = selectedIds.isNotEmpty(),
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BOOK_EDIT_REPLACE)
+                            .semantics { contentDescription = replaceLabel },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_swap_horiz),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Below,
+                    ),
+                    tooltip = { PlainTooltip { Text(deleteLabel) } },
+                    state = rememberTooltipState(),
+                ) {
+                    FilledTonalButton(
+                        onClick = onDeleteSelected,
+                        enabled = selectedIds.isNotEmpty(),
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BOOK_EDIT_DELETE)
+                            .semantics { contentDescription = deleteLabel },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 行 2：列表筛选（与全站筛选条同源的 M3E Connected Toggle Group，34% / 66%）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalToggleButton(
+                checked = allSelected,
+                onCheckedChange = { onChangedOnlyChange(false) },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                colors = toggleColors,
+                border = if (!allSelected) pixFoldSurfaceBorder() else null,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(0.34f)
+                    .fillMaxHeight()
                     .heightIn(min = 48.dp)
-                    .testTag(TAG_BOOK_EDIT_ADD),
+                    .testTag(TAG_BOOK_EDIT_FILTER_ALL),
             ) {
                 Text(
-                    text = stringResource(R.string.book_edit_add_btn),
+                    text = stringResource(R.string.common_filter_all),
+                    style = if (allSelected) {
+                        MaterialTheme.typography.labelMediumEmphasized
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    },
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onRequestReplace,
-                    enabled = selectedIds.isNotEmpty(),
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_REPLACE),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_edit_replace_btn),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onDeleteSelected,
-                    enabled = selectedIds.isNotEmpty(),
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_DELETE),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_edit_delete_btn),
-                        color = if (selectedIds.isNotEmpty()) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = changedOnly,
-                    onClick = { onChangedOnlyChange(!changedOnly) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.book_edit_filter_changed, changedCount),
-                            style = MaterialTheme.typography.labelMedium.withTnum(),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                    border = if (changedOnly) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = false),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_FILTER_CHANGED),
-                )
-                if (draft.hasChanges) {
-                    TextButton(
-                        onClick = onResetEdits,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag(TAG_BOOK_EDIT_RESET),
-                    ) {
-                        Text(stringResource(R.string.book_edit_reset_btn))
-                    }
-                }
-                TextButton(
-                    onClick = onExitEdit,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.book_edit_exit))
-                }
-            }
-        } else {
-            FlowRow(
+            FilledTonalToggleButton(
+                checked = changedOnly,
+                onCheckedChange = { onChangedOnlyChange(it) },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = toggleColors,
+                border = if (!changedOnly) pixFoldSurfaceBorder() else null,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+                    .weight(0.66f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BOOK_EDIT_FILTER_CHANGED),
             ) {
-                FilterChip(
-                    selected = changedOnly,
-                    onClick = { onChangedOnlyChange(!changedOnly) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.book_edit_filter_changed, changedCount),
-                            style = MaterialTheme.typography.labelMedium.withTnum(),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                    border = if (changedOnly) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = false),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_FILTER_CHANGED),
-                )
-                if (selectedIds.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.book_edit_selected_count, selectedIds.size),
-                        style = MaterialTheme.typography.labelMediumEmphasized.withTnum(),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (draft.hasChanges) {
-                    TextButton(
-                        onClick = onResetEdits,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag(TAG_BOOK_EDIT_RESET),
-                    ) {
-                        Text(stringResource(R.string.book_edit_reset_btn))
-                    }
-                }
-                TextButton(
-                    onClick = onExitEdit,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.book_edit_exit))
-                }
-            }
-            if (selectedIds.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.book_edit_pick_images_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.book_edit_filter_changed, changedCount),
+                    style = (if (changedOnly) {
+                        MaterialTheme.typography.labelMediumEmphasized
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    }).withTnum(),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
             }
-            Row(
+        }
+
+        // 行 3：会话控制（2 等分对称 OutlinedButton，无改动置灰不跳动）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+        ) {
+            OutlinedButton(
+                onClick = onResetEdits,
+                enabled = draft.hasChanges,
+                shapes = ButtonDefaults.shapes(),
+                border = BorderStroke(
+                    1.dp,
+                    if (draft.hasChanges) {
+                        MaterialTheme.colorScheme.outlineVariant
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+                    },
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BOOK_EDIT_RESET),
             ) {
-                FilledTonalButton(
-                    onClick = onRequestAdd,
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_ADD),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_edit_add_btn),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onRequestReplace,
-                    enabled = selectedIds.isNotEmpty(),
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_REPLACE),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_edit_replace_btn),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onDeleteSelected,
-                    enabled = selectedIds.isNotEmpty(),
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(TAG_BOOK_EDIT_DELETE),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_edit_delete_btn),
-                        color = if (selectedIds.isNotEmpty()) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.book_edit_reset_btn),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            OutlinedButton(
+                onClick = onExitEdit,
+                shapes = ButtonDefaults.shapes(),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag(TAG_BOOK_EDIT_EXIT),
+            ) {
+                Text(
+                    text = stringResource(R.string.book_edit_exit),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // 竖屏静态状态提示行（单行占位高度稳定，避免选中/取消时网格上下跳动）
+        if (!compactStack) {
+            Text(
+                text = if (selectedIds.isNotEmpty()) {
+                    stringResource(R.string.book_edit_selected_count, selectedIds.size)
+                } else {
+                    stringResource(R.string.book_edit_pick_images_hint)
+                },
+                style = if (selectedIds.isNotEmpty()) {
+                    MaterialTheme.typography.labelMediumEmphasized.withTnum()
+                } else {
+                    MaterialTheme.typography.bodySmall
+                },
+                color = if (selectedIds.isNotEmpty()) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }
@@ -555,8 +607,8 @@ internal fun BookEditFooterBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = if (compactHeight) 6.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 8.dp),
+            .padding(horizontal = 12.dp, vertical = if (compactHeight) 4.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 2.dp else 8.dp),
     ) {
         Text(
             text = stringResource(

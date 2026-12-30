@@ -96,6 +96,13 @@ fun executeRenamePlanReal(
                     reason = op.reason,
                 )
 
+                op.isUnchanged -> ExecEntry(
+                    id = op.id,
+                    label = op.finalName,
+                    outcome = ExecOutcome.Skipped,
+                    reason = Msg(TextKey.OpStatusUnchanged),
+                )
+
                 op.finalName.isBlank() -> ExecEntry(
                     id = op.id,
                     // 与 executeRenameOp 同一理由:最终名是空白,拿它当标签会让报告出现空行,

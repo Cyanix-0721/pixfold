@@ -313,6 +313,28 @@ class NamingWarningsTest {
         assertTrue(plan.all { !it.isSkipped })
     }
 
+    @Test
+    fun `identical filename without conflict is marked unchanged and duplicate takes precedence`() {
+        val unchangedOrder = listOf(item("a", base = "000"), item("b", base = "001"))
+        val unchangedPlan = buildRenamePlan(buildProposals(unchangedOrder, scheme(components = origOnly)))
+        assertTrue(unchangedPlan.all { it.status == com.cyanix.pixfold.domain.naming.OpStatus.Unchanged })
+        assertTrue(unchangedPlan.all { it.isUnchanged && !it.isSkipped && !it.willExecute && it.reason == null })
+
+        val dupOrder = listOf(item("a", base = "same"), item("b", base = "same"))
+        val dupPlan = buildRenamePlan(buildProposals(dupOrder, scheme(components = origOnly)))
+        assertTrue(dupPlan.all { it.status == com.cyanix.pixfold.domain.naming.OpStatus.Skipped && it.isSkipped })
+
+        val caseOnlyChange = listOf(item("a", base = "IMG", ext = "JPG"))
+        val casePlan = buildRenamePlan(buildProposals(caseOnlyChange, scheme(components = origOnly)))
+        assertEquals(com.cyanix.pixfold.domain.naming.OpStatus.Ok, casePlan.single().status)
+        assertTrue(casePlan.single().willExecute)
+
+        val longName = "n".repeat(TOO_LONG_THRESHOLD + 5)
+        val longPlan = buildRenamePlan(buildProposals(listOf(item("a", base = longName)), scheme()))
+        assertEquals(com.cyanix.pixfold.domain.naming.OpStatus.Ok, longPlan.single().status)
+        assertTrue(longPlan.single().willExecute)
+    }
+
     // ---- 默认结构下 scan 集合的实测行为 ----
 
     @Test

@@ -67,6 +67,7 @@
 
     <!-- ============ 重命名计划条目状态(OpStatus) ============ -->
     <string name="domain_op_status_rename">将重命名</string>
+    <string name="domain_op_status_unchanged">保持原样</string>
     <string name="domain_op_status_skip">将跳过</string>
 
     <!-- ============ 执行结果(ExecOutcome) ============ -->
@@ -204,7 +205,7 @@
     <!-- ============ 重命名影响范围(renameSummaryLines) ============ -->
     <!-- 复数键 -->
     <plurals name="domain_rename_summary">
-        <item quantity="other">将重命名 %1$d 项（跳过 %2$d 项冲突）</item>
+        <item quantity="other">将重命名 %1$d 项（跳过 %2$d 项）</item>
     </plurals>
     <string name="domain_rename_summary_source_kept">源文件保留，不删除任何文件</string>
     <string name="domain_rename_summary_clean_empty_dirs">勾选了「清理空目录」，移动后空目录将被删除</string>
