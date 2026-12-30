@@ -59,4 +59,4 @@
 - [x] **Task 7：真机复验、补勾验收清单、同步文档并提交前收口**
   - 首轮 r13 真机核验确认竖屏 S7、`#r7-3`、`#r13-1` 双向旋转、`#r13-2` 零写盘计划与 `#r7-1` 方案 B Snackbar 通过，抓出横屏 `40dp` 状态栏挤出第 3 行与 2 处 `#r13-2` 小文案（已于 Phase A/B 修复）。
   - 2026-12-30 PJX110 Release R8（`6,283,377 B`）二次零写盘复验全通：S7 图标化 3 键（`48.0dp`、`errorContainer` 删除键与禁用态一致）、横屏 `40dp` 状态栏聚焦态（`TABS_FOUND=[]`、第 3 行距底栏留白 `39.1dp`、退出恢复分段条）、`#r13-2` 确认弹窗（`· 将重命名 0 项（跳过 16 项）`）与报告页（`仅问题（0）`、点击显 `没有需要注意的项`）、Snackbar 零重叠；`TARGET_SHA_IDENTICAL`、`crash=0`、临时产物 `0`。
-  - 已补勾 `docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`、更新 `docs/INDEX.md`（第四层 + 历轮台账），待用户决策是否提交并执行 `betterleaks --redact` 后合回 `dev`。
+  - 已补勾 `docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`、更新 `docs/INDEX.md`（第四层 + 历轮台账），已提交 `874db04`、通过 `betterleaks --redact` 并合回 `dev`。
