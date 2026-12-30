@@ -523,4 +523,25 @@ class LibraryReconcileTest {
         assertEquals(listOf("全彩"), after.tagsSug.value)
         assertEquals(42, after.sourcePageCount)
     }
+
+    @Test
+    fun `reconcileLibrary respects Tags override vs unedited tags when fresh is probed`() {
+        val base = rescan("系列A/第01卷").single().copy(
+            comicInfoProbed = true,
+            tags = listOf("原标签"),
+            tagsSug = com.cyanix.pixfold.domain.model.Suggestion(listOf("原标签"), "ComicInfo.xml"),
+        )
+        val freshProbed = listOf(
+            base.copy(
+                tags = listOf("新磁盘标签"),
+                tagsSug = com.cyanix.pixfold.domain.model.Suggestion(listOf("新磁盘标签"), "ComicInfo.xml"),
+            ),
+        )
+        val overriddenOld = base.copy(overridden = setOf(MetaField.Tags))
+        val afterOverridden = reconcileLibrary(libraryStateOf("/root", listOf(overriddenOld)), freshProbed).volumes.single()
+        assertEquals(listOf("原标签"), afterOverridden.tags)
+
+        val afterUnedited = reconcileLibrary(libraryStateOf("/root", listOf(base)), freshProbed).volumes.single()
+        assertEquals(listOf("新磁盘标签"), afterUnedited.tags)
+    }
 }

@@ -413,7 +413,7 @@ internal fun ActivityRouteContent(
                             currentTreeUri != null && rawRetryVols.any { !it.comicInfoProbed }
                         ) {
                             withContext(probeDispatcher) {
-                                probeVolumesWithSaf(
+                                probeAndReconcileVolumes(
                                     context = context,
                                     treeUri = currentTreeUri,
                                     rootDisplayName = currentWorkspaceLabel,

@@ -388,6 +388,52 @@ class ShelfBatchStateTest {
         )
         assertEquals(state, restoreSelectedCollectionsToTriage(state, setOf("other")))
     }
+    @Test
+    fun `batch meta revision covers tags volume cbzName title values, empty series group, and reconcile subset`() {
+        val c1 = folderCollection("sv1", "Vol 01")
+        val base = comicVolumesFrom(listOf(c1), "Root", { false }).single().copy(
+            title = "标题1",
+            volume = 5,
+            cbzFileName = "vol5.cbz",
+            tags = listOf("全彩"),
+        )
+        val sheet = buildBatchMetaRevisionSheet(
+            selectedVolumes = listOf(base),
+            draft = BatchMetaDraft(tags = listOf("短篇"), tagsMode = BatchMetaTagsMode.Append),
+        )
+        val diff = sheet.volumeRevisions.single().rows.single()
+        assertEquals("sv1", diff.volumeId)
+        assertEquals("全彩", diff.beforeText)
+        assertEquals("全彩, 短篇", diff.afterText)
+
+        val emptyGroup = ShelfSeriesGroup(
+            key = "empty",
+            name = "Empty",
+            isLooseGroup = false,
+            cards = emptyList(),
+        )
+        assertFalse(isSeriesFullySelected(setOf("sv1"), emptyGroup))
+
+        val nonEmptyGroup = ShelfSeriesGroup(
+            key = "g1",
+            name = "G1",
+            isLooseGroup = false,
+            cards = listOf(card("sv1"), card("sv2")),
+        )
+        assertEquals(setOf("sv1"), reconcileShelfSelection(setOf("sv1", "gone"), listOf(nonEmptyGroup)))
+
+        val cbzVol = comicVolumesFrom(listOf(cbzCollection("sv-c", "C")), "Root", { true }).single()
+        val cbzSheet = buildBatchCbzUpdateSheet(
+            listOf(
+                cbzVol.copy(
+                    titleSug = Suggestion("OldTitle", "ComicInfo"),
+                    title = "NewTitle",
+                    cbzFileName = "new.cbz",
+                ),
+            ),
+        )
+        assertEquals("OldTitle", cbzSheet.entries.single().fieldChanges.first { it.field == MetaField.Title }.beforeText)
+    }
 }
 
 private fun card(id: String): ShelfCollectionCard = ShelfCollectionCard(

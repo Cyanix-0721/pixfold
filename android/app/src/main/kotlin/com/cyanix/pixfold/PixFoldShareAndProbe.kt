@@ -28,6 +28,8 @@ import com.cyanix.pixfold.domain.comic.OutputExistsProbe
 import com.cyanix.pixfold.domain.comic.applyExistingComicInfo
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.comic.markOutputExists
+import com.cyanix.pixfold.domain.library.libraryStateOf
+import com.cyanix.pixfold.domain.library.reconcileLibrary
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.nav.CollectionWorkbenchRoute
@@ -244,6 +246,29 @@ internal fun probeVolumesWithSaf(
             probe = info,
         )
     }
+}
+
+/**
+ * 按需探测并将探测结果与传入的当前内存卷状态做增量对账，
+ * 避免原始 [probeVolumesWithSaf] 覆盖用户尚未写盘的编辑字段（如 `series` / `tags`）。
+ */
+internal fun probeAndReconcileVolumes(
+    context: Context,
+    treeUri: Uri,
+    rootDisplayName: String,
+    volumes: List<ComicVolume>,
+    outputExistsProbe: OutputExistsProbe?,
+    existingComicInfoProbe: ExistingComicInfoProbe?,
+): List<ComicVolume> {
+    val probed = probeVolumesWithSaf(
+        context = context,
+        treeUri = treeUri,
+        rootDisplayName = rootDisplayName,
+        volumes = volumes,
+        outputExistsProbe = outputExistsProbe,
+        existingComicInfoProbe = existingComicInfoProbe,
+    )
+    return reconcileLibrary(libraryStateOf(rootDisplayName, volumes), probed).volumes
 }
 
 /**

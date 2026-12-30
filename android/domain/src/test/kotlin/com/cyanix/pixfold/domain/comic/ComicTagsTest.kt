@@ -30,6 +30,12 @@ class ComicTagsTest {
     }
 
     @Test
+    fun `parseTagsInput 对空串与纯空白返回空列表`() {
+        assertEquals(emptyList(), parseTagsInput(""))
+        assertEquals(emptyList(), parseTagsInput("   \r\n  "))
+    }
+
+    @Test
     fun `sameTagSet 忽略大小写但感知顺序`() {
         assertTrue(sameTagSet(listOf("Full", "短篇"), listOf("full", " 短篇 ")))
         assertFalse(sameTagSet(listOf("Full", "短篇"), listOf("短篇", "Full")))

@@ -85,4 +85,21 @@ class TagLibraryTest {
         state = removeRecentTag(state, "recent1")
         assertEquals(listOf("Recent2"), state.recentTags)
     }
+
+    @Test
+    fun `quickPickTags handles zero maxCount, truncation inside savedTags and recentTags, and recordTagUsage filters saved from recent`() {
+        val state = TagLibraryState(
+            savedTags = listOf(
+                SavedTag("Fav1", isFavorite = true, lastUsedAtEpochMs = 30L),
+                SavedTag("Saved2", isFavorite = false, lastUsedAtEpochMs = 20L),
+            ),
+            recentTags = listOf("Fav1", "RecA", "RecB", "RecC"),
+        )
+        assertEquals(emptyList(), quickPickTags(state, maxCount = 0))
+        assertEquals(listOf("Fav1"), quickPickTags(state, maxCount = 1))
+        assertEquals(listOf("Fav1", "Saved2", "RecA"), quickPickTags(state, maxCount = 3))
+
+        val recorded = recordTagUsage(state, listOf("RecNew"), nowEpochMs = 99L)
+        assertEquals(listOf("RecNew", "RecA", "RecB", "RecC"), recorded.recentTags)
+    }
 }

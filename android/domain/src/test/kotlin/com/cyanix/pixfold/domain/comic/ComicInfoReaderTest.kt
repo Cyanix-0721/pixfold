@@ -413,6 +413,57 @@ class ComicInfoReaderTest {
         assertEquals("文件标题", filled.title)
     }
 
+    @Test
+    fun `preserves local xmlns without duplicating, injects ancestor prefix on nested elements and attributes, and handles mixed content and split CDATA`() {
+        val xml = """
+            <ci:ComicInfo xmlns:ci="urn:x" xmlns:ext="urn:e">
+              <ci:Local xmlns:ci="urn:local">keep</ci:Local>
+              <Wrapper>
+                <ci:Inner>val</ci:Inner>
+              </Wrapper>
+              <AttrHolder ext:k="v">text</AttrHolder>
+              <Mixed>hello<Sub>world</Sub></Mixed>
+              <Note><![CDATA[a]]]]><![CDATA[>b]]></Note>
+              <BlankNest>
+                <Leaf>ok</Leaf>
+              </BlankNest>
+            </ci:ComicInfo>
+        """.trimIndent()
+        val data = assertNotNull(parseComicInfo(xml))
+        val byName = data.extraElements.associateBy { it.localName }
+
+        val localXml = byName.getValue("local").xml
+        assertEquals(1, localXml.split("xmlns:ci=").size - 1, "已自声明 xmlns:ci 时不应重复注入")
+        assertTrue(localXml.contains("xmlns:ci=\"urn:local\""))
+
+        val wrapperXml = byName.getValue("wrapper").xml
+        assertTrue(wrapperXml.contains("xmlns:ci=\"urn:x\""), "嵌套子元素引用祖先前缀时须在保留根注入 xmlns:ci")
+
+        val attrXml = byName.getValue("attrholder").xml
+        assertTrue(attrXml.contains("xmlns:ext=\"urn:e\""), "属性使用祖先前缀时须在保留根注入 xmlns:ext")
+
+        val mixedXml = byName.getValue("mixed").xml
+        assertTrue(mixedXml.contains("hello") && mixedXml.contains("<Sub>world</Sub>"))
+
+        val noteXml = byName.getValue("note").xml
+        assertTrue(noteXml.contains("a") && noteXml.contains("b"))
+        val reparsedNote = assertNotNull(parseComicInfo("<ComicInfo>\n  $noteXml\n</ComicInfo>"))
+        assertTrue(reparsedNote.extraElements.single().xml.contains("]]>"))
+    }
+
+    @Test
+    fun `applyExistingComicInfo updates tagsSug only when existing tags are non-empty`() {
+        val base = volumeWith(title = "T", series = "S", writer = "W")
+            .copy(tagsSug = Suggestion(listOf("旧建议"), "ComicInfo.xml"))
+        val emptyTags = applyExistingComicInfo(listOf(base), probeReturning(ComicInfoData(tags = emptyList()))).single()
+        assertEquals(listOf("旧建议"), emptyTags.tagsSug.value)
+        assertEquals(emptyList<String>(), emptyTags.tags)
+
+        val nonEmptyTags = applyExistingComicInfo(listOf(base), probeReturning(ComicInfoData(tags = listOf("新标签")))).single()
+        assertEquals(listOf("新标签"), nonEmptyTags.tagsSug.value)
+        assertEquals(COMIC_INFO_SOURCE, nonEmptyTags.tagsSug.source)
+    }
+
     // ---------- 夹具 ----------
 
     private fun volumeWith(

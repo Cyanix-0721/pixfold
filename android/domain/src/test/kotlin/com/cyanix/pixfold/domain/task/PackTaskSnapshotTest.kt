@@ -107,7 +107,7 @@ class PackTaskSnapshotTest {
         val recovery = recoverPackTask(running(), serviceAlive = true)
 
         assertTrue(recovery is PackTaskRecovery.StillRunning)
-        assertEquals("t1", (recovery as PackTaskRecovery.StillRunning).snapshot.taskId)
+        assertEquals("t1", recovery.snapshot.taskId)
     }
 
     @Test
@@ -117,7 +117,7 @@ class PackTaskSnapshotTest {
         assertTrue(recovery is PackTaskRecovery.Interrupted)
         assertEquals(
             listOf("a.cbz", "b.cbz"),
-            (recovery as PackTaskRecovery.Interrupted).outputsToVerify,
+            recovery.outputsToVerify,
         )
     }
 

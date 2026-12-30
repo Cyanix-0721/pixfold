@@ -876,7 +876,7 @@ fun PixFoldApp(
                                         val rootName = workspaceHandle.displayName
                                         val loader: suspend (List<ComicVolume>) -> List<ComicVolume> = { vols ->
                                             withContext(probeDispatcher) {
-                                                probeVolumesWithSaf(
+                                                probeAndReconcileVolumes(
                                                     context = context,
                                                     treeUri = uri,
                                                     rootDisplayName = rootName,
