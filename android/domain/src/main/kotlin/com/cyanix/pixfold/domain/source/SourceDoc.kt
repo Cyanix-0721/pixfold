@@ -23,8 +23,16 @@ data class SourceDoc(
 ) {
     val isDirectory: Boolean get() = mimeType == MIME_TYPE_DIR
 
-    /** 图片判定按 MIME 前缀，不按扩展名 —— 扩展名可以被改成任意值。 */
-    val isImage: Boolean get() = mimeType.startsWith("image/")
+    /**
+     * 图片判定：优先按受支持位图 MIME（排除 SVG）；仅当 provider 上报空白 / `* / *` /
+     * `application/octet-stream` / `application/binary` 时才按受支持扩展名兜底，
+     * 既防 SAF 漏扫 `.webp`/`.avif`/`.heic`/`.jxl`/`.tif`，又保持明确非图片 MIME 被拒绝。
+     */
+    val isImage: Boolean
+        get() = !isDirectory && (
+            isSupportedImageMime(mimeType) ||
+                (isGenericOrBlankMime(mimeType) && isSupportedImageExtension(displayName))
+            )
 
     /**
      * 已打包的 CBZ 卷（一个 .cbz 文件 = 一卷）。

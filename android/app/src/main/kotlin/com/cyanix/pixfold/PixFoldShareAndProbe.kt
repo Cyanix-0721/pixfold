@@ -15,6 +15,7 @@ import com.cyanix.pixfold.data.RawShareRequest
 import com.cyanix.pixfold.data.ShareStagingProgress
 import com.cyanix.pixfold.data.saf.SafVolumeProbeSession
 import com.cyanix.pixfold.data.saf.outputDirRelOf
+import com.cyanix.pixfold.data.saf.readComicInfoFromFile
 import com.cyanix.pixfold.data.stageSharedRequestToCache
 import com.cyanix.pixfold.data.task.PackTaskBus
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
@@ -40,6 +41,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
@@ -265,6 +268,37 @@ internal fun markOutputExistsWithSaf(
 }
 
 /**
+ * S8 分享导入的本地暂存 `file://` `.cbz` 探测：直接读取暂存副本自身的 `ComicInfo.xml`，
+ * 避免重打包/另存导出时丢掉原包的 `<Tags>`、`<PageCount>` 与第三方未知标签。
+ */
+internal fun probeSharedArchiveComicInfo(
+    volumes: List<ComicVolume>,
+    archiveUriById: Map<String, String>,
+): List<ComicVolume> {
+    if (volumes.isEmpty()) return volumes
+    return applyExistingComicInfo(
+        volumes = volumes,
+        probe = ExistingComicInfoProbe { volume ->
+            if (volume.sourceCbzFileName == null) return@ExistingComicInfoProbe null
+            val rawUri = archiveUriById[volume.id] ?: return@ExistingComicInfoProbe null
+            if (!rawUri.startsWith("file:")) return@ExistingComicInfoProbe null
+            runCatching { File(URI(rawUri)) }.getOrNull()?.let(::readComicInfoFromFile)
+        },
+    )
+}
+
+/**
+ * 合并 S8 SAF 导出目录探测结果：只更新导出目标侧存在性/页数快照，
+ * 严禁覆盖源 CBZ 自身的 `tagsSug`、`tags`、`extraComicInfoElements`、`sourcePageCount`、`comicInfoProbed`。
+ */
+internal fun mergeExportDirProbe(current: ComicVolume, probed: ComicVolume): ComicVolume =
+    current.copy(
+        outputExists = probed.outputExists,
+        existingOutputNames = probed.existingOutputNames,
+        packedPageCount = probed.packedPageCount ?: current.packedPageCount,
+    )
+
+/**
  * S8 分享入口副作用：将测试注入的 [incomingShare] 交由会话控制器暂存，并在计划就绪后清理旧 `share:*` 路由直达目标页。
  */
 @Composable
@@ -311,17 +345,28 @@ internal fun ShareImportLaunchedEffect(
             is ShareImportPlan.UnsupportedPayload -> emptyList()
         }
         val rootLabel = currentShareExportDisplayName.orEmpty()
-        onShareVolumesChange(
-            if (shareCollections.isEmpty()) {
-                emptyMap()
+        val resolvedShareVolumes = if (shareCollections.isEmpty()) {
+            emptyMap()
+        } else {
+            val baseShareVolumes = comicVolumesFrom(
+                collections = shareCollections,
+                rootDisplayName = rootLabel,
+                outputExists = OutputExistsProbe { false },
+            )
+            val archiveUriById = shareCollections.mapNotNull { col ->
+                col.packedCbz?.uri?.let { col.id to it }
+            }.toMap()
+            val probedShareVolumes = if (archiveUriById.values.any { it.startsWith("file:") }) {
+                withContext(Dispatchers.IO) {
+                    probeSharedArchiveComicInfo(baseShareVolumes, archiveUriById)
+                }
             } else {
-                comicVolumesFrom(
-                    collections = shareCollections,
-                    rootDisplayName = rootLabel,
-                    outputExists = OutputExistsProbe { false },
-                ).associateBy { it.id }
-            },
-        )
+                baseShareVolumes
+            }
+            if (!coroutineContext.isActive) return@LaunchedEffect
+            probedShareVolumes.associateBy { it.id }
+        }
+        onShareVolumesChange(resolvedShareVolumes)
         // 移除旧的分享临时路由，防止连续分享在返回栈堆积失效 share:* 页面。
         backStack.removeAll { entry ->
             entry == ShareImportRoute ||

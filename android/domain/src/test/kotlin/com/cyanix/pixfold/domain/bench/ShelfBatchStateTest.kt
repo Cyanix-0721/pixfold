@@ -229,6 +229,42 @@ class ShelfBatchStateTest {
     }
 
     @Test
+    fun `batch meta tags append replace clear and override semantics`() {
+        val v1 = comicVolumesFrom(listOf(folderCollection("v1", "V1")), "Root", { false }).single()
+            .copy(tags = listOf("全彩", "Short"))
+        val v2 = comicVolumesFrom(listOf(folderCollection("v2", "V2")), "Root", { false }).single()
+            .copy(tags = listOf("保留"), overridden = setOf(MetaField.Tags))
+
+        val appendSheet = buildBatchMetaRevisionSheet(
+            listOf(v1, v2),
+            BatchMetaDraft(tags = listOf("short", "汉化"), tagsMode = BatchMetaTagsMode.Append),
+        )
+        assertEquals(listOf("全彩", "Short", "汉化"), appendSheet.updatedVolumes[0].tags)
+        assertEquals(listOf("保留"), appendSheet.updatedVolumes[1].tags)
+        assertEquals(1, appendSheet.skippedExceptionVolumeCount)
+
+        val replaceClearDraft = BatchMetaDraft(tags = emptyList(), tagsMode = BatchMetaTagsMode.Replace)
+        assertTrue(replaceClearDraft.hasAnyActiveField)
+        val clearSheet = buildBatchMetaRevisionSheet(listOf(v1, v2), replaceClearDraft.copy(forceOverrideExceptions = true))
+        assertEquals(emptyList(), clearSheet.updatedVolumes[0].tags)
+        assertEquals(emptyList(), clearSheet.updatedVolumes[1].tags)
+        assertFalse(MetaField.Tags in clearSheet.updatedVolumes[1].overridden)
+    }
+
+    @Test
+    fun `batch cbz update sheet detects tag diffs`() {
+        val cbz = cbzCollection("cbz-t", "Tagged")
+        val vol = comicVolumesFrom(listOf(cbz), "Root", { true }).single().copy(
+            tagsSug = Suggestion(listOf("旧标签"), "ComicInfo"),
+            tags = listOf("新标签"),
+        )
+        val sheet = buildBatchCbzUpdateSheet(listOf(vol))
+        assertEquals(1, sheet.changedVolumeCount)
+        assertTrue(sheet.entries.single().fieldChanges.any { it.field == MetaField.Tags })
+        assertTrue(sheet.entries.single().plan.comicInfoXml.contains("<Tags>新标签</Tags>"))
+    }
+
+    @Test
     fun `batch meta revision covers writer title fallback seriesName and zero-change rows`() {
         val c1 = folderCollection("v1", "Vol 01")
         val c2 = folderCollection("v2", "Vol 02")

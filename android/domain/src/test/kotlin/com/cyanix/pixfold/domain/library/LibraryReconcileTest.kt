@@ -150,6 +150,42 @@ class LibraryReconcileTest {
         assertEquals(false, after.volumes.single().included)
     }
 
+    @Test
+    fun `comicInfoProbed 为假时不冲掉既有未知标签与源页数，为真时采纳最新结果`() {
+        val extra = listOf(com.cyanix.pixfold.domain.model.PreservedXmlElement("summary", "<Summary>保留</Summary>"))
+        val before = library("系列A/第01卷")
+        val probedOld = before.volumes.single().copy(
+            tags = listOf("自定义"),
+            tagsSug = com.cyanix.pixfold.domain.model.Suggestion(listOf("原建议"), "ComicInfo"),
+            extraComicInfoElements = extra,
+            sourcePageCount = 30,
+            comicInfoProbed = true,
+            overridden = setOf(MetaField.Tags),
+        )
+        val dirty = before.copy(volumes = listOf(probedOld))
+
+        val unprobedFresh = rescan("系列A/第01卷").single().copy(comicInfoProbed = false)
+        val kept = reconcileLibrary(dirty, listOf(unprobedFresh)).volumes.single()
+        assertEquals(true, kept.comicInfoProbed)
+        assertEquals(extra, kept.extraComicInfoElements)
+        assertEquals(30, kept.sourcePageCount)
+        assertEquals(listOf("原建议"), kept.tagsSug.value)
+        assertEquals(listOf("自定义"), kept.tags)
+
+        val clearedFresh = rescan("系列A/第01卷").single().copy(
+            comicInfoProbed = true,
+            extraComicInfoElements = emptyList(),
+            sourcePageCount = null,
+            tagsSug = com.cyanix.pixfold.domain.model.Suggestion(emptyList(), ""),
+        )
+        val updated = reconcileLibrary(dirty, listOf(clearedFresh)).volumes.single()
+        assertEquals(true, updated.comicInfoProbed)
+        assertEquals(emptyList(), updated.extraComicInfoElements)
+        assertNull(updated.sourcePageCount)
+        assertEquals(emptyList(), updated.tagsSug.value)
+        assertEquals(listOf("自定义"), updated.tags, "用户手工编辑的标签仍须保留")
+    }
+
     // ---- 未改过的字段应采纳新建议 ----
 
     @Test
@@ -467,5 +503,24 @@ class LibraryReconcileTest {
         val afterDir = reconcileLibrary(before.copy(volumes = listOf(editedDir)), freshWithSnapshot).volumes.single()
         assertEquals(false, afterDir.outputExists, "用户改过输出目录时不得沿用原目录的探测结果")
         assertNull(afterDir.existingOutputNames)
+    }
+
+    @Test
+    fun `reconcileLibrary preserves unedited ComicInfo tags when fresh is unprobed`() {
+        val base = rescan("系列A/第01卷").single()
+        val probedOld = base.copy(
+            comicInfoProbed = true,
+            tags = listOf("全彩"),
+            tagsSug = com.cyanix.pixfold.domain.model.Suggestion(listOf("全彩"), "ComicInfo.xml"),
+            sourcePageCount = 42,
+        )
+        val previous = libraryStateOf("/root", listOf(probedOld))
+        val unprobedFresh = listOf(base.copy(comicInfoProbed = false, tags = emptyList()))
+
+        val after = reconcileLibrary(previous, unprobedFresh).volumes.single()
+        assertEquals(true, after.comicInfoProbed)
+        assertEquals(listOf("全彩"), after.tags, "fresh 未探测时不得清空从 ComicInfo.xml 读到的未手改标签")
+        assertEquals(listOf("全彩"), after.tagsSug.value)
+        assertEquals(42, after.sourcePageCount)
     }
 }

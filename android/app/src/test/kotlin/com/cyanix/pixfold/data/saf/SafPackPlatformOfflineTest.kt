@@ -679,6 +679,34 @@ class SafPackPlatformOfflineTest {
         assertFalse(changedDir.outputExists, "切换输出目录后旧目录的 outputExists 必须清除")
     }
 
+    @Test
+    fun `readComicInfoFromFile reads tags pageCount and preserved unknown elements`() {
+        val cbz = provider.fileAt("file_meta.cbz")
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ComicInfo>
+              <Title>文件卷</Title>
+              <Summary>文件摘要</Summary>
+              <Tags>单行本, 汉化</Tags>
+              <PageCount>64</PageCount>
+              <Pages>
+                <Page Image="0" Type="FrontCover" />
+              </Pages>
+            </ComicInfo>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        writeRawStoredZip(cbz, listOf("ComicInfo.xml" to xml))
+
+        val parsed = readComicInfoFromFile(cbz)
+        assertEquals("文件卷", parsed?.title)
+        assertEquals(listOf("单行本", "汉化"), parsed?.tags)
+        assertEquals(64, parsed?.pageCount)
+        assertEquals(listOf("summary", "pages"), parsed?.extraElements?.map { it.localName })
+
+        val bad = provider.fileAt("bad_file.cbz")
+        bad.writeText("NOT_A_ZIP")
+        assertNull(readComicInfoFromFile(bad))
+    }
+
     private fun writeRawStoredZip(target: File, entries: List<Pair<String, ByteArray>>) {
         FileOutputStream(target).use { fos ->
             ZipOutputStream(fos).use { zos ->

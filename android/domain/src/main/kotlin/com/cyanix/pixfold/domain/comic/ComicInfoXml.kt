@@ -30,6 +30,23 @@ import com.cyanix.pixfold.domain.text.TextKey
  */
 object ComicInfo {
 
+    /**
+     * Anansi ComicInfo v2.1 (Draft) `ComicInfo.xsd` 的标准 `xs:sequence` 元素顺序（小写）。
+     * 用于将 PixFold 受管 7 标签与保留的第三方未知元素按规范序稳定合并输出。
+     */
+    private val COMIC_INFO_V2_1_ELEMENT_ORDER: Map<String, Int> = listOf(
+        "title", "series", "number", "count", "volume",
+        "alternateseries", "alternatenumber", "alternatecount",
+        "summary", "notes", "year", "month", "day",
+        "writer", "penciller", "inker", "colorist", "letterer",
+        "coverartist", "editor", "translator", "publisher", "imprint",
+        "genre", "tags", "web", "pagecount", "languageiso",
+        "format", "blackandwhite", "manga", "characters", "teams",
+        "locations", "scaninformation", "storyarc", "storyarcnumber",
+        "seriesgroup", "agerating", "pages", "communityrating",
+        "maincharacterorteam", "review", "gtin",
+    ).withIndex().associate { (idx, name) -> name to idx }
+
     /** XML 转义(只处理 4 个;`'` 不转义 —— 属性值未使用单引号)。 */
     fun escape(value: String): String = value
         .replace("&", "&amp;")
@@ -37,12 +54,15 @@ object ComicInfo {
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
 
-    /** 空值 → 自闭合空标签。判定 = null 或空串(见文件头 KDoc:五个字段一律如此)。 */
+    /** 空值 → 自闭合空标签。判定 = null 或空串(见文件头 KDoc:字符串/枚举受管字段一律如此)。 */
     private fun field(tag: String, value: String?): String =
         if (value.isNullOrEmpty()) "  <$tag />" else "  <$tag>${escape(value)}</$tag>"
 
     /**
-     * 生成整份 ComicInfo.xml 预览文本(字段顺序固定,每行以 `\n` 结尾)。
+     * 生成整份 ComicInfo.xml 文本(遵循 Anansi v2.1 顺序,每行以 `\n` 结尾)。
+     *
+     * `<PageCount>` 在 XSD 中为 `xs:int`：仅当实时 `pageCount > 0` 或兜底 `sourcePageCount > 0`
+     * 时写入；否则省略整个标签，绝不输出 `<PageCount />` 或假的 `<PageCount>0</PageCount>`。
      */
     fun build(volume: ComicVolume): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
@@ -50,12 +70,28 @@ object ComicInfo {
             "<ComicInfo xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" " +
                 "xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n",
         )
-        // 字段顺序固定,空值写自闭合空标签(见文件头 KDoc)。
-        append(field("Title", volume.title)).append('\n')
-        append(field("Series", volume.series)).append('\n')
-        append(field("Number", volume.volume?.toString())).append('\n')
-        append(field("Writer", volume.writer)).append('\n')
-        append(field("LanguageISO", langIso(volume.language))).append('\n')
+        val effectivePageCount = volume.pageCount.takeIf { it > 0 }
+            ?: volume.sourcePageCount?.takeIf { it > 0 }
+        val entries = ArrayList<Pair<Int, String>>(7 + volume.extraComicInfoElements.size)
+        fun addEntry(localName: String, line: String) {
+            val rank = COMIC_INFO_V2_1_ELEMENT_ORDER[localName] ?: Int.MAX_VALUE
+            entries += rank to line
+        }
+        addEntry("title", field("Title", volume.title))
+        addEntry("series", field("Series", volume.series))
+        addEntry("number", field("Number", volume.volume?.toString()))
+        addEntry("writer", field("Writer", volume.writer))
+        addEntry("tags", field("Tags", formatTagsXmlValue(volume.tags)))
+        if (effectivePageCount != null) {
+            addEntry("pagecount", "  <PageCount>$effectivePageCount</PageCount>")
+        }
+        addEntry("languageiso", field("LanguageISO", langIso(volume.language)))
+        for (extra in volume.extraComicInfoElements) {
+            addEntry(extra.localName.lowercase(), "  ${extra.xml}")
+        }
+        for ((_, line) in entries.sortedBy { it.first }) {
+            append(line).append('\n')
+        }
         append("</ComicInfo>\n")
     }
 }

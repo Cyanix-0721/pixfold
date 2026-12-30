@@ -59,6 +59,7 @@ enum class MetaField(val textKey: TextKey) {
     Writer(TextKey.MetaFieldWriter),
     Volume(TextKey.MetaFieldVolume),
     Language(TextKey.MetaFieldLanguage),
+    Tags(TextKey.MetaFieldTags),
     CbzName(TextKey.MetaFieldCbzName),
     OutputDir(TextKey.MetaFieldOutputDir),
 }
@@ -68,7 +69,19 @@ sealed interface MetaValue {
     data class Text(val value: String) : MetaValue
     data class Number(val value: Int?) : MetaValue
     data class Language(val choice: LangChoice) : MetaValue
+    data class Tags(val tags: List<String>) : MetaValue
 }
+
+/**
+ * 从已有 `ComicInfo.xml` 原样保留的未受管直接子元素（如 `<Summary>`、`<Genre>`、`<Pages>`）。
+ *
+ * [localName] 为去命名空间前缀并转小写后的元素名，供 `ComicInfo.build` 按规范序归位；
+ * [xml] 为自包含命名空间声明的序列化 XML 片段（首行无前导缩进，复合元素内部按 2 空格基准缩进）。
+ */
+data class PreservedXmlElement(
+    val localName: String,
+    val xml: String,
+)
 
 /** 单卷的 ComicInfo 元数据:不可变建议 + 可改当前值 + 逐项例外标记。 */
 data class ComicVolume(
@@ -92,6 +105,16 @@ data class ComicVolume(
     val language: LangChoice = LangChoice.Unset,
     val cbzFileName: String,
     val outputDir: String,
+    /** 仅从已有 `ComicInfo.xml` 的非空 `<Tags>` 读取；目录名不推导标签。 */
+    val tagsSug: Suggestion<List<String>> = Suggestion(emptyList(), ""),
+    /** 当前已规范化标签列表（写进 `<Tags>`，逗号分隔）。 */
+    val tags: List<String> = emptyList(),
+    /** 从已有 `ComicInfo.xml` 无损保留的未受管直接子元素。 */
+    val extraComicInfoElements: List<PreservedXmlElement> = emptyList(),
+    /** 已有 `ComicInfo.xml` 中的正整数 `<PageCount>`；仅当实时 `pageCount == 0` 时兜底回写。 */
+    val sourcePageCount: Int? = null,
+    /** 非持久化运行时标记：是否已对本卷完成真实 `ComicInfo.xml` 探测（含确认无条目）。 */
+    val comicInfoProbed: Boolean = false,
     /**
      * **扫描层**的系列目录名;单本卷为空串。
      *
@@ -189,7 +212,7 @@ data class ComicVolume(
         MetaField.Series -> Msg(TextKey.PendingSeries).takeIf { series.isBlank() }
         MetaField.Volume -> Msg(TextKey.PendingVolume).takeIf { volume == null }
         MetaField.Writer -> Msg(TextKey.PendingWriter).takeIf { writer.isBlank() }
-        MetaField.Language, MetaField.CbzName, MetaField.OutputDir -> null
+        MetaField.Language, MetaField.Tags, MetaField.CbzName, MetaField.OutputDir -> null
     }
 
     /**

@@ -181,14 +181,18 @@ class CollectionWorkbenchStateTest {
             NUMBERING_META_FIELDS,
         )
         assertEquals(
+            listOf(MetaField.Tags),
+            TAGS_META_FIELDS,
+        )
+        assertEquals(
             listOf(MetaField.CbzName, MetaField.OutputDir),
             OUTPUT_META_FIELDS,
         )
         assertEquals(
-            IDENTITY_META_FIELDS + NUMBERING_META_FIELDS,
+            IDENTITY_META_FIELDS + NUMBERING_META_FIELDS + TAGS_META_FIELDS,
             COMIC_INFO_META_FIELDS,
         )
-        val combined = IDENTITY_META_FIELDS + NUMBERING_META_FIELDS + OUTPUT_META_FIELDS
+        val combined = IDENTITY_META_FIELDS + NUMBERING_META_FIELDS + TAGS_META_FIELDS + OUTPUT_META_FIELDS
         assertEquals(MetaField.entries.size, combined.size)
         assertEquals(MetaField.entries.toSet(), combined.toSet())
     }
@@ -202,12 +206,13 @@ class CollectionWorkbenchStateTest {
             .let { setMetaValue(it, MetaField.Writer, MetaValue.Text("手改作者")) }
             .let { setMetaValue(it, MetaField.Volume, MetaValue.Number(99)) }
             .let { setMetaValue(it, MetaField.Language, MetaValue.Language(LangChoice.Zh)) }
+            .let { setMetaValue(it, MetaField.Tags, MetaValue.Tags(listOf("全彩", "短篇"))) }
             .let { setMetaValue(it, MetaField.CbzName, MetaValue.Text("custom.cbz")) }
             .let { setMetaValue(it, MetaField.OutputDir, MetaValue.Text("自定义目录")) }
 
         assertEquals(MetaField.entries.toSet(), edited.overridden)
         assertTrue(hasAnyDeviatedSuggestion(edited))
-        assertEquals(5, changedComicInfoFieldCount(edited))
+        assertEquals(6, changedComicInfoFieldCount(edited))
 
         val restored = acceptAllSuggestions(edited)
         assertEquals(emptySet(), restored.overridden)

@@ -49,6 +49,26 @@
     *;
 }
 
+# 常用标签库 JSON 持久化 DTO（SharedPrefsTagLibraryStore.kt）
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredSavedTag {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredSavedTag$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredSavedTag$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredTagLibrary {
+    *;
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredTagLibrary$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.SharedPrefsTagLibraryStore$StoredTagLibrary$$serializer {
+    *;
+}
+
 # S6 活动历史 JSON 持久化 DTO（SharedPrefsActivityHistoryStore.kt）
 -keep,includedescriptorclasses class com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore$StoredArg {
     *;

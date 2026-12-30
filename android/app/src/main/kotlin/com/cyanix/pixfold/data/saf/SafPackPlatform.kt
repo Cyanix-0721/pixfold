@@ -588,7 +588,39 @@ class SafVolumeProbeSession internal constructor(
 /** 从已有 CBZ 的 document URI 读取并解析 `ComicInfo.xml`（供单卷与批量探测共用）。 */
 internal fun readComicInfoFromSafUri(resolver: ContentResolver, cbzUri: Uri): ComicInfoData? = try {
     resolver.openInputStream(cbzUri)?.use { raw ->
-        ZipInputStream(BufferedInputStream(raw)).use { zip ->
+        readComicInfoFromInputStream(raw)
+    }
+} catch (e: Exception) {
+    Log.w(COMIC_INFO_TAG, "读取已有 CBZ 失败,按没有处理: $cbzUri", e)
+    null
+} catch (e: OutOfMemoryError) {
+    Log.w(COMIC_INFO_TAG, "读取已有 CBZ 元数据时内存不足: $cbzUri", e)
+    null
+}
+
+/** 从本地暂存 CBZ 文件读取并解析 `ComicInfo.xml`（供 S8 分享临时副本复用）。 */
+internal fun readComicInfoFromFile(file: File): ComicInfoData? = try {
+    if (!file.isFile) {
+        null
+    } else {
+        FileInputStream(file).use { raw ->
+            readComicInfoFromInputStream(raw)
+        }
+    }
+} catch (e: Exception) {
+    Log.w(COMIC_INFO_TAG, "读取本地 CBZ 失败,按没有处理: ${file.absolutePath}", e)
+    null
+} catch (e: OutOfMemoryError) {
+    Log.w(COMIC_INFO_TAG, "读取本地 CBZ 元数据时内存不足: ${file.absolutePath}", e)
+    null
+}
+
+/** 从 CBZ 输入流读取并有界解析 `ComicInfo.xml`（三态语义见 [comicInfoOfEntry]；非 ZIP 头返回 `null`）。 */
+internal fun readComicInfoFromInputStream(raw: InputStream): ComicInfoData? {
+    val buffered = BufferedInputStream(raw)
+    return buffered.use { input ->
+        if (!hasZipSignature(input)) return@use null
+        ZipInputStream(input).use { zip ->
             var scanned = 0
             var xml: String? = null
             var oversized = false
@@ -610,22 +642,28 @@ internal fun readComicInfoFromSafUri(resolver: ContentResolver, cbzUri: Uri): Co
                 }
             }
             // 超上限的畸形 ComicInfo.xml 视作不可读（返回 null 保留建议值），不 OOM 也不误清空元数据。
-            if (oversized) {
-                null
-            } else {
-                // 三态交给领域层：没有条目 ⇒ 空对象(清空当前值)；条目在但解析不出 ⇒ null
-                // (保持建议值)。见 `comicInfoOfEntry` 的 KDoc —— 把两者混成一个空对象
-                // 会让「读不懂」变成「把用户的元数据清空」。
-                comicInfoOfEntry(xml)
-            }
+            if (oversized) null else comicInfoOfEntry(xml)
         }
     }
-} catch (e: Exception) {
-    Log.w(COMIC_INFO_TAG, "读取已有 CBZ 失败,按没有处理: $cbzUri", e)
-    null
-} catch (e: OutOfMemoryError) {
-    Log.w(COMIC_INFO_TAG, "读取已有 CBZ 元数据时内存不足: $cbzUri", e)
-    null
+}
+
+private fun hasZipSignature(input: BufferedInputStream): Boolean {
+    input.mark(4)
+    val sig = ByteArray(4)
+    var offset = 0
+    while (offset < sig.size) {
+        val n = input.read(sig, offset, sig.size - offset)
+        if (n < 0) break
+        offset += n
+    }
+    input.reset()
+    if (offset < 4) return false
+    if (sig[0] != 0x50.toByte() || sig[1] != 0x4B.toByte()) return false
+    val b2 = sig[2].toInt() and 0xFF
+    val b3 = sig[3].toInt() and 0xFF
+    return (b2 == 0x03 && b3 == 0x04) ||
+        (b2 == 0x05 && b3 == 0x06) ||
+        (b2 == 0x07 && b3 == 0x08)
 }
 
 private fun isMacOsArchiveMetadataPath(normalizedPath: String): Boolean =

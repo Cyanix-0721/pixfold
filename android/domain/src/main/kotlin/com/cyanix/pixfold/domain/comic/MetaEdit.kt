@@ -180,6 +180,9 @@ fun setMetaValue(volume: ComicVolume, field: MetaField, value: MetaValue): Comic
         MetaField.Language -> (value as? MetaValue.Language)?.let {
             volume.copy(language = it.choice)
         }
+        MetaField.Tags -> (value as? MetaValue.Tags)?.let {
+            volume.copy(tags = normalizeTags(it.tags))
+        }
         MetaField.CbzName -> (value as? MetaValue.Text)?.let {
             refreshOutputExistsForName(volume.copy(cbzFileName = it.value))
         }
@@ -204,6 +207,7 @@ fun useSuggestion(volume: ComicVolume, field: MetaField): ComicVolume {
         MetaField.Volume -> volume.copy(volume = volume.volumeSug.value)
         // 语言的建议值就是"未设置":回 Unset 并清空手输代码
         MetaField.Language -> volume.copy(language = LangChoice.Unset)
+        MetaField.Tags -> volume.copy(tags = normalizeTags(volume.tagsSug.value.orEmpty()))
         // 与界面提示行调**同一个**入口 —— 两处各拼一次必然分叉（2026-10-19 真实缺陷）。
         MetaField.CbzName -> refreshOutputExistsForName(volume.copy(cbzFileName = defaultCbzName(volume)))
         MetaField.OutputDir -> refreshOutputProbeOnDirChange(
@@ -229,6 +233,7 @@ fun unchangedFromSuggestion(volume: ComicVolume, field: MetaField): Boolean = wh
     MetaField.Writer -> volume.writer == (volume.writerSug.value ?: "")
     MetaField.Volume -> volume.volume == volume.volumeSug.value
     MetaField.Language -> volume.language == LangChoice.Unset
+    MetaField.Tags -> sameTagSet(volume.tags, volume.tagsSug.value.orEmpty())
     MetaField.CbzName -> volume.cbzFileName == defaultCbzName(volume)
     MetaField.OutputDir -> volume.outputDir == volume.outputDirSug
 }
@@ -269,6 +274,7 @@ fun applyDirMetaSuggestions(volume: ComicVolume): ComicVolume {
             MetaField.Writer -> next.copy(writer = next.dirWriterSug.value.orEmpty())
             MetaField.Volume -> next.copy(volume = next.volumeSug.value)
             MetaField.Language -> next.copy(language = LangChoice.Unset)
+            MetaField.Tags -> next // DIR_META_FIELDS 不含 Tags；「按目录结构获取」绝不清空用户标签。
             MetaField.CbzName -> refreshOutputExistsForName(next.copy(cbzFileName = defaultCbzName(next)))
             MetaField.OutputDir -> refreshOutputProbeOnDirChange(
                 next.outputDir,

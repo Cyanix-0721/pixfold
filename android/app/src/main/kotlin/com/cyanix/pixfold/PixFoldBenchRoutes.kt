@@ -44,6 +44,7 @@ import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
 import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
@@ -287,6 +288,7 @@ internal fun ActivityRouteContent(
     activeSession: PixFoldSession,
     resolvedMetaUpdater: CbzMetaUpdater?,
     outputExistsProbe: OutputExistsProbe?,
+    existingComicInfoProbe: ExistingComicInfoProbe? = null,
     probeDispatcher: CoroutineDispatcher,
     onMarkUndone: (recordId: String, opCount: Int) -> Unit,
     onAppendRetried: (target: ActivityRecord, finished: ExecutionReport) -> ActivityRecord,
@@ -406,7 +408,23 @@ internal fun ActivityRouteContent(
 
                     ActivityKind.UpdateMetadata -> {
                         val updater = resolvedMetaUpdater
-                        val retryVols = libraryVolumes.filter { it.id in failedIds }
+                        val rawRetryVols = libraryVolumes.filter { it.id in failedIds }
+                        val retryVols = if (
+                            currentTreeUri != null && rawRetryVols.any { !it.comicInfoProbed }
+                        ) {
+                            withContext(probeDispatcher) {
+                                probeVolumesWithSaf(
+                                    context = context,
+                                    treeUri = currentTreeUri,
+                                    rootDisplayName = currentWorkspaceLabel,
+                                    volumes = rawRetryVols,
+                                    outputExistsProbe = outputExistsProbe,
+                                    existingComicInfoProbe = existingComicInfoProbe,
+                                )
+                            }
+                        } else {
+                            rawRetryVols
+                        }
                         val sheet = buildBatchCbzUpdateSheet(
                             retryVols,
                             archiveProbeLoader.probedByCollectionId,
@@ -517,6 +535,8 @@ internal fun CollectionWorkbenchRouteContent(
     settings: PixFoldSettings,
     pendingWorkbenchTab: WorkbenchTab,
     templateStore: NamingTemplateStore,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
     onPickShareSaveDir: () -> Unit,
     onRefreshAfterMutation: () -> Unit,
     onRecordActivity: (kind: ActivityKind, report: ExecutionReport, workspaceName: String, treeUri: String?) -> Unit,
@@ -627,16 +647,7 @@ internal fun CollectionWorkbenchRouteContent(
         onShareVolumesChange(
             latestShareVolumes.mapValues { (id, current) ->
                 val p = probedById[id] ?: return@mapValues current
-                current.copy(
-                    outputExists = p.outputExists,
-                    existingOutputNames = p.existingOutputNames,
-                    packedPageCount = p.packedPageCount ?: current.packedPageCount,
-                    titleSug = p.titleSug,
-                    seriesSug = p.seriesSug,
-                    writerSug = p.writerSug,
-                    volumeSug = p.volumeSug,
-                    langSug = p.langSug,
-                )
+                mergeExportDirProbe(current, p)
             },
         )
     }
@@ -772,6 +783,8 @@ internal fun CollectionWorkbenchRouteContent(
                     }
                 }
             },
+            tagLibraryState = tagLibraryState,
+            onTagLibraryChange = onTagLibraryChange,
             onOpenInFileManager = targetPackTreeUri?.let { uri ->
                 { openWorkspaceInFileManager(context, uri) }
             },

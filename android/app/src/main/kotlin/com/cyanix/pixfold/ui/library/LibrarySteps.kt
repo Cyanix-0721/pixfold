@@ -98,6 +98,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.comic.ComicInfo
 import com.cyanix.pixfold.domain.comic.withComicInfoValues
 import com.cyanix.pixfold.domain.pack.CbzMetaUpdateOutcome
@@ -289,6 +290,8 @@ fun LibrarySteps(
     onVolumesChange: (List<ComicVolume>) -> Unit = {},
     /** 重置全部时从上层取回干净基线卷列表（清除手工编辑）；null 时直接用入参 [volumes]。 */
     onResetVolumes: (() -> List<ComicVolume>)? = null,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
     /**
      * 根级共享元素 scope（2026-12-05）。由 `PixFoldApp` 的根 `SharedTransitionLayout` 注入，
      * 用于首页「打包漫画」卡片 ↔ 本工作流整页的容器变换（key = `wf-library`）。
@@ -847,6 +850,8 @@ fun LibrarySteps(
                             onUpdateMeta = metaUpdater?.let { _ -> { vol: ComicVolume -> requestUpdate(vol) } },
                             waterfallExpanded = waterfallExpanded,
                             onWaterfallExpandedChange = { waterfallExpanded = it },
+                            tagLibraryState = tagLibraryState,
+                            onTagLibraryChange = onTagLibraryChange,
                             modifier = Modifier.weight(1f),
                         )
                     }

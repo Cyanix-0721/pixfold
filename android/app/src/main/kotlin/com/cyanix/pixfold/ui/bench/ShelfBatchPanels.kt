@@ -4,10 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,11 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -29,6 +33,8 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,10 +80,18 @@ import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BatchCbzVolumeDiff
 import com.cyanix.pixfold.domain.bench.BatchMetaDraft
 import com.cyanix.pixfold.domain.bench.BatchMetaRevisionSheet
+import com.cyanix.pixfold.domain.bench.BatchMetaTagsMode
 import com.cyanix.pixfold.domain.bench.BatchMetaVolumeRevision
+import com.cyanix.pixfold.domain.bench.TagLibraryState
+import com.cyanix.pixfold.domain.bench.addSavedTags
 import com.cyanix.pixfold.domain.bench.buildBatchCbzUpdateSheet
 import com.cyanix.pixfold.domain.bench.buildBatchMetaRevisionSheet
 import com.cyanix.pixfold.domain.bench.buildCbzUpdateReport
+import com.cyanix.pixfold.domain.bench.recordTagUsage
+import com.cyanix.pixfold.domain.bench.removeRecentTag
+import com.cyanix.pixfold.domain.bench.removeSavedTag
+import com.cyanix.pixfold.domain.bench.toggleFavoriteTag
+import com.cyanix.pixfold.domain.comic.mergeAppendedTags
 import com.cyanix.pixfold.domain.comic.withComicInfoValues
 import com.cyanix.pixfold.domain.library.LibraryState
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -128,6 +142,7 @@ import com.cyanix.pixfold.ui.task.withCancellationToken
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.text.textOfOrNull
 import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
+import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,16 +154,26 @@ const val TAG_BATCH_META_SERIES = "batch-meta-series"
 const val TAG_BATCH_META_WRITER = "batch-meta-writer"
 const val TAG_BATCH_META_LANGUAGE = "batch-meta-language"
 const val TAG_BATCH_META_OUTPUT_DIR = "batch-meta-output-dir"
+const val TAG_BATCH_META_TAGS_SECTION = "batch-meta-tags-section"
+const val TAG_BATCH_META_TAGS_INPUT = "batch-meta-tags-input"
+const val TAG_BATCH_META_TAGS_ADD = "batch-meta-tags-add"
+const val TAG_BATCH_META_TAGS_LIBRARY = "batch-meta-tags-library"
+const val TAG_BATCH_META_TAGS_APPEND = "batch-meta-tags-append"
+const val TAG_BATCH_META_TAGS_REPLACE = "batch-meta-tags-replace"
+const val TAG_BATCH_META_PROBING = "batch-meta-probing"
 const val TAG_BATCH_META_FORCE = "batch-meta-force"
 const val TAG_BATCH_META_REVIEW = "batch-meta-review"
 const val TAG_BATCH_META_REVISION_LIST = "batch-meta-revision-list"
 const val TAG_BATCH_META_APPLY = "batch-meta-apply"
 const val TAG_BATCH_META_BACK = "batch-meta-back"
 
+fun batchMetaTagChipTag(name: String) = "batch-meta-tag-chip-$name"
+fun batchMetaTagQuickPickTag(name: String) = "batch-meta-tag-quick-$name"
 fun batchMetaRevisionToggleTag(volumeId: String) = "batch-meta-revision-toggle-$volumeId"
 fun batchMetaRevisionRowsTag(volumeId: String) = "batch-meta-revision-rows-$volumeId"
 
 const val TAG_BATCH_CBZ_PANEL = "batch-cbz-panel"
+const val TAG_BATCH_CBZ_PROBING = "batch-cbz-probing"
 const val TAG_BATCH_CBZ_CONFIRM = "batch-cbz-confirm"
 const val TAG_BATCH_CBZ_CANCEL = "batch-cbz-cancel"
 const val TAG_BATCH_CBZ_RETRY = "batch-cbz-retry"
@@ -166,11 +191,15 @@ fun BatchMetaEditPanel(
     modifier: Modifier = Modifier,
     initialDraft: BatchMetaDraft = BatchMetaDraft(),
     initialShowRevision: Boolean = false,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
+    isProbingSelectedCbz: Boolean = false,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     imeVisibleOverride: Boolean? = null,
 ) {
     var draft by remember { mutableStateOf(initialDraft) }
     var showRevision by remember { mutableStateOf(initialShowRevision) }
+    var tagLibrarySheetOpen by remember { mutableStateOf(false) }
     val selectedVolumeIds = remember(selectedVolumes) { selectedVolumes.map { it.id } }
     var expandedVolumeIds by remember(initialShowRevision, selectedVolumeIds) {
         mutableStateOf<Set<String>>(selectedVolumeIds.toSet())
@@ -189,6 +218,12 @@ fun BatchMetaEditPanel(
     }
 
     val revisionSheet = revisionSheetState.value
+    val applyWithUsageRecord: () -> Unit = {
+        if (draft.tags.isNotEmpty()) {
+            onTagLibraryChange(recordTagUsage(tagLibraryState, draft.tags))
+        }
+        onApply(draft, revisionSheet)
+    }
 
     PixFoldResponsiveContainer(
         modifier = modifier
@@ -215,6 +250,10 @@ fun BatchMetaEditPanel(
                         draft = draft,
                         onDraftChange = { draft = it },
                         revisionSheet = revisionSheet,
+                        tagLibraryState = tagLibraryState,
+                        onTagLibraryChange = onTagLibraryChange,
+                        onOpenTagLibrary = { tagLibrarySheetOpen = true },
+                        isProbingSelectedCbz = isProbingSelectedCbz,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -242,8 +281,8 @@ fun BatchMetaEditPanel(
                             )
                         }
                         Button(
-                            onClick = { onApply(draft, revisionSheet) },
-                            enabled = draft.hasAnyActiveField && revisionSheet.changedRowCount > 0,
+                            onClick = applyWithUsageRecord,
+                            enabled = !isProbingSelectedCbz && draft.hasAnyActiveField && revisionSheet.changedRowCount > 0,
                             shapes = ButtonDefaults.shapes(),
                             modifier = Modifier
                                 .weight(1f)
@@ -302,6 +341,10 @@ fun BatchMetaEditPanel(
                                     draft = draft,
                                     onDraftChange = { draft = it },
                                     revisionSheet = revisionSheet,
+                                    tagLibraryState = tagLibraryState,
+                                    onTagLibraryChange = onTagLibraryChange,
+                                    onOpenTagLibrary = { tagLibrarySheetOpen = true },
+                                    isProbingSelectedCbz = isProbingSelectedCbz,
                                     spacing = 12.dp,
                                 )
                             }
@@ -320,7 +363,7 @@ fun BatchMetaEditPanel(
                             trailing = {
                                 Button(
                                     onClick = { showRevision = true },
-                                    enabled = draft.hasAnyActiveField,
+                                    enabled = !isProbingSelectedCbz && draft.hasAnyActiveField,
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
@@ -363,8 +406,8 @@ fun BatchMetaEditPanel(
                             },
                             trailing = {
                                 Button(
-                                    onClick = { onApply(draft, revisionSheet) },
-                                    enabled = revisionSheet.changedRowCount > 0,
+                                    onClick = applyWithUsageRecord,
+                                    enabled = !isProbingSelectedCbz && revisionSheet.changedRowCount > 0,
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
@@ -379,6 +422,28 @@ fun BatchMetaEditPanel(
             }
         }
     }
+
+    if (tagLibrarySheetOpen) {
+        TagLibrarySheet(
+            selectedTags = draft.tags,
+            libraryState = tagLibraryState,
+            onToggleTag = { name ->
+                val alreadySelected = draft.tags.any { it.equals(name, ignoreCase = true) }
+                val nextTags = if (alreadySelected) {
+                    draft.tags.filterNot { it.equals(name, ignoreCase = true) }
+                } else {
+                    mergeAppendedTags(draft.tags, listOf(name))
+                }
+                draft = draft.copy(tags = nextTags)
+            },
+            onAddSavedTags = { raw -> onTagLibraryChange(addSavedTags(tagLibraryState, raw)) },
+            onRemoveSavedTag = { name -> onTagLibraryChange(removeSavedTag(tagLibraryState, name)) },
+            onToggleFavorite = { name -> onTagLibraryChange(toggleFavoriteTag(tagLibraryState, name)) },
+            onPromoteRecent = { name -> onTagLibraryChange(addSavedTags(tagLibraryState, listOf(name))) },
+            onRemoveRecent = { name -> onTagLibraryChange(removeRecentTag(tagLibraryState, name)) },
+            onDismiss = { tagLibrarySheetOpen = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -387,6 +452,10 @@ private fun BatchMetaFormColumn(
     draft: BatchMetaDraft,
     onDraftChange: (BatchMetaDraft) -> Unit,
     revisionSheet: BatchMetaRevisionSheet,
+    tagLibraryState: TagLibraryState,
+    onTagLibraryChange: (TagLibraryState) -> Unit,
+    onOpenTagLibrary: () -> Unit,
+    isProbingSelectedCbz: Boolean,
     spacing: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -409,6 +478,22 @@ private fun BatchMetaFormColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
+        if (isProbingSelectedCbz) {
+            QuietSection(
+                modifier = Modifier.testTag(TAG_BATCH_META_PROBING),
+                contentPadding = PaddingValues(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.batch_meta_probing_cbz),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+
         QuietSection(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
             Text(
                 text = summaryText,
@@ -509,6 +594,143 @@ private fun BatchMetaFormColumn(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        QuietSection(
+            modifier = Modifier.testTag(TAG_BATCH_META_TAGS_SECTION),
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            val libraryCd = stringResource(R.string.meta_tags_library_cd)
+            val appendSelected = draft.tagsMode == BatchMetaTagsMode.Append
+            val replaceSelected = draft.tagsMode == BatchMetaTagsMode.Replace
+            val toggleColors = FilledTonalToggleButtonDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.workbench_meta_group_tags),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalButton(
+                        onClick = onOpenTagLibrary,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BATCH_META_TAGS_LIBRARY)
+                            .semantics { contentDescription = libraryCd },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_bookmarks),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.meta_tags_library_btn),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                HairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalToggleButton(
+                        checked = appendSelected,
+                        onCheckedChange = {
+                            onDraftChange(draft.copy(tagsMode = BatchMetaTagsMode.Append))
+                        },
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                        colors = toggleColors,
+                        border = if (!appendSelected) pixFoldSurfaceBorder() else null,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BATCH_META_TAGS_APPEND),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_meta_tags_mode_append),
+                            style = if (appendSelected) {
+                                MaterialTheme.typography.labelLargeEmphasized
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FilledTonalToggleButton(
+                        checked = replaceSelected,
+                        onCheckedChange = {
+                            onDraftChange(draft.copy(tagsMode = BatchMetaTagsMode.Replace))
+                        },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = toggleColors,
+                        border = if (!replaceSelected) pixFoldSurfaceBorder() else null,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .heightIn(min = 48.dp)
+                            .testTag(TAG_BATCH_META_TAGS_REPLACE),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_meta_tags_mode_replace),
+                            style = if (replaceSelected) {
+                                MaterialTheme.typography.labelLargeEmphasized
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                TagChipsEditor(
+                    tags = draft.tags,
+                    libraryState = tagLibraryState,
+                    onAddTags = { toAdd ->
+                        onDraftChange(draft.copy(tags = mergeAppendedTags(draft.tags, toAdd)))
+                        onTagLibraryChange(recordTagUsage(tagLibraryState, toAdd))
+                    },
+                    onRemoveTag = { target ->
+                        onDraftChange(
+                            draft.copy(tags = draft.tags.filterNot { it.equals(target, ignoreCase = true) }),
+                        )
+                    },
+                    inputTag = TAG_BATCH_META_TAGS_INPUT,
+                    addButtonTag = TAG_BATCH_META_TAGS_ADD,
+                    chipTag = ::batchMetaTagChipTag,
+                    quickPickTag = ::batchMetaTagQuickPickTag,
+                )
+                if (replaceSelected && draft.tags.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.batch_meta_tags_replace_empty_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
                 }
             }
         }
@@ -738,6 +960,7 @@ fun BatchCbzUpdatePanel(
     workspaceTreeUri: String? = null,
     workspaceRootName: String = "",
     foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
+    isProbingSelectedCbz: Boolean = false,
 ) {
     val sheet = remember(selectedVolumes, probedById) {
         buildBatchCbzUpdateSheet(selectedVolumes, probedById)
@@ -948,6 +1171,21 @@ fun BatchCbzUpdatePanel(
                         )
                     }
                 }
+                if (isProbingSelectedCbz) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(TAG_BATCH_CBZ_PROBING),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_meta_probing_cbz),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
                 if (running) {
                     Text(
                         text = stringResource(
@@ -1043,7 +1281,7 @@ fun BatchCbzUpdatePanel(
         } else if (!running) {
             Button(
                 onClick = { runBatch(sheet.entries) },
-                enabled = hasUpdateBackend && sheet.entries.isNotEmpty(),
+                enabled = hasUpdateBackend && sheet.entries.isNotEmpty() && !isProbingSelectedCbz,
                 shapes = ButtonDefaults.shapes(),
                 modifier = btnMod
                     .heightIn(min = 48.dp)

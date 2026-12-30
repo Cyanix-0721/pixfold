@@ -2,7 +2,11 @@ package com.cyanix.pixfold.domain.bench
 
 import com.cyanix.pixfold.domain.comic.ComicInfo
 import com.cyanix.pixfold.domain.comic.batchApply
+import com.cyanix.pixfold.domain.comic.formatTagsXmlValue
 import com.cyanix.pixfold.domain.comic.langIso
+import com.cyanix.pixfold.domain.comic.mergeAppendedTags
+import com.cyanix.pixfold.domain.comic.normalizeTags
+import com.cyanix.pixfold.domain.comic.sameTagSet
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.LangChoice
@@ -121,21 +125,34 @@ fun summarizeShelfBatchCapabilities(
     )
 }
 
+/** 批量设置中标签的写入模式：默认末尾去重追加，可选整段覆盖（含留空清空）。 */
+enum class BatchMetaTagsMode {
+    Append,
+    Replace,
+}
+
 /**
- * 书架批量设置草稿：`null` / 空白文本表示本次不修改该字段。
+ * 书架批量设置草稿：`null` / 空白文本表示本次不修改该字段；
+ * 标签在 [BatchMetaTagsMode.Append] 且空列表时不修改，[BatchMetaTagsMode.Replace] 允许空列表清空。
  */
 data class BatchMetaDraft(
     val series: String? = null,
     val writer: String? = null,
     val language: LangChoice? = null,
     val outputDir: String? = null,
+    val tags: List<String> = emptyList(),
+    val tagsMode: BatchMetaTagsMode = BatchMetaTagsMode.Append,
     val forceOverrideExceptions: Boolean = false,
 ) {
+    val hasActiveTagsOp: Boolean
+        get() = tags.isNotEmpty() || tagsMode == BatchMetaTagsMode.Replace
+
     val hasAnyActiveField: Boolean
         get() = !series.isNullOrBlank() ||
             !writer.isNullOrBlank() ||
             language != null ||
-            !outputDir.isNullOrBlank()
+            !outputDir.isNullOrBlank() ||
+            hasActiveTagsOp
 }
 
 /**
@@ -231,6 +248,44 @@ fun buildBatchMetaRevisionSheet(
                     ),
                 )
             }
+        }
+    }
+
+    if (draft.hasActiveTagsOp) {
+        working = working.map { vol ->
+            if (!vol.included) return@map vol
+            val skipped = !draft.forceOverrideExceptions && MetaField.Tags in vol.overridden
+            val beforeText = formatTagsXmlValue(vol.tags)
+            if (skipped) {
+                rowDiffsByVolume.getOrPut(vol.id) { ArrayList() }.add(
+                    BatchMetaRowDiff(
+                        volumeId = vol.id,
+                        field = MetaField.Tags,
+                        beforeText = beforeText,
+                        afterText = beforeText,
+                        skippedByException = true,
+                    ),
+                )
+                return@map vol
+            }
+            val nextTags = when (draft.tagsMode) {
+                BatchMetaTagsMode.Append -> mergeAppendedTags(vol.tags, draft.tags)
+                BatchMetaTagsMode.Replace -> normalizeTags(draft.tags)
+            }
+            val afterText = formatTagsXmlValue(nextTags)
+            val updated = vol.copy(tags = nextTags, overridden = vol.overridden - MetaField.Tags)
+            if (beforeText != afterText) {
+                rowDiffsByVolume.getOrPut(vol.id) { ArrayList() }.add(
+                    BatchMetaRowDiff(
+                        volumeId = vol.id,
+                        field = MetaField.Tags,
+                        beforeText = beforeText,
+                        afterText = afterText,
+                        skippedByException = false,
+                    ),
+                )
+            }
+            updated
         }
     }
 
@@ -333,6 +388,16 @@ fun buildBatchCbzUpdateSheet(
             if (!suggestedLang.equals(currentLang, ignoreCase = true)) {
                 add(BatchCbzFieldChange(MetaField.Language, suggestedLang, currentLang))
             }
+            val suggestedTags = volume.tagsSug.value.orEmpty()
+            if (!sameTagSet(suggestedTags, volume.tags)) {
+                add(
+                    BatchCbzFieldChange(
+                        MetaField.Tags,
+                        formatTagsXmlValue(suggestedTags),
+                        formatTagsXmlValue(volume.tags),
+                    ),
+                )
+            }
         }
         if (changes.isNotEmpty()) {
             changedVolumeCount++
@@ -382,6 +447,7 @@ private fun formatMetaFieldValue(volume: ComicVolume, field: MetaField): String 
     MetaField.Writer -> volume.writer
     MetaField.Volume -> volume.volume?.toString().orEmpty()
     MetaField.Language -> langIso(volume.language).orEmpty()
+    MetaField.Tags -> formatTagsXmlValue(volume.tags)
     MetaField.CbzName -> volume.cbzFileName
     MetaField.OutputDir -> volume.outputDir
 }

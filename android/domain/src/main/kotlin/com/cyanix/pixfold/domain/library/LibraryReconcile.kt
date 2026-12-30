@@ -1,6 +1,7 @@
 package com.cyanix.pixfold.domain.library
 
 import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
+import com.cyanix.pixfold.domain.comic.sameTagSet
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.LangChoice
 import com.cyanix.pixfold.domain.model.MetaField
@@ -101,6 +102,22 @@ private fun mergeVolume(old: ComicVolume, fresh: ComicVolume): ComicVolume {
     // 语言没有建议通道（真实素材的 `langSug` 恒为 null），故"不是 Unset"即用户选的。
     if (old.language != LangChoice.Unset) {
         merged = merged.copy(language = old.language)
+    }
+
+    // ---- 标签与 XML 探测态 ----
+    // 若 fresh 未经 XML 探测（如零 IO syncBase），保留旧的探测结果与未知标签，防止静默清空；
+    // 若 fresh 已探测（含确认删包或外部清空标签），则采纳 fresh 最新值。
+    if (!fresh.comicInfoProbed && old.comicInfoProbed) {
+        merged = merged.copy(
+            comicInfoProbed = true,
+            extraComicInfoElements = old.extraComicInfoElements,
+            sourcePageCount = old.sourcePageCount,
+            tagsSug = old.tagsSug,
+            tags = old.tags,
+        )
+    }
+    if (MetaField.Tags in old.overridden || !sameTagSet(old.tags, old.tagsSug.value.orEmpty())) {
+        merged = merged.copy(tags = old.tags)
     }
 
     // ---- 文件名 / 输出目录 ----

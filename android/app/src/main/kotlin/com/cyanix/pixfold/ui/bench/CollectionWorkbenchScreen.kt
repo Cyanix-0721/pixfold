@@ -71,6 +71,7 @@ import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BookEditDraft
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
 import com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.ShareSourceInfo
 import com.cyanix.pixfold.domain.bench.WorkbenchTab
@@ -227,6 +228,8 @@ fun CollectionWorkbenchScreen(
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     namingTemplateStore: NamingTemplateStore? = null,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
     /** S7 改书注入缝：仅用于单测/预览直达编辑态或提供外部图片列表。 */
     initialBookEditMode: Boolean = false,
     initialBookEditDraft: BookEditDraft? = null,
@@ -1120,6 +1123,8 @@ fun CollectionWorkbenchScreen(
                                                 scopedLibraryState = scopedLibraryState,
                                                 onEmitVolumeEdit = emitVolumeEdit,
                                                 onSwitchToCbz = { onEndpointChange(DeliveryEndpoint.PackToCbz) },
+                                                tagLibraryState = tagLibraryState,
+                                                onTagLibraryChange = onTagLibraryChange,
                                             )
 
                                             WorkbenchTab.Delivery -> WorkbenchDeliveryTwoPaneRightContent(
@@ -1383,6 +1388,8 @@ fun CollectionWorkbenchScreen(
                                 scopedLibraryState = scopedLibraryState,
                                 onEmitVolumeEdit = emitVolumeEdit,
                                 onSwitchToCbz = { onEndpointChange(DeliveryEndpoint.PackToCbz) },
+                                tagLibraryState = tagLibraryState,
+                                onTagLibraryChange = onTagLibraryChange,
                             )
                         }
 

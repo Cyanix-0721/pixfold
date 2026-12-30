@@ -123,6 +123,14 @@ class PackagePlanTest {
         )
     }
 
+    @Test
+    fun `describe appends PackWriteComicInfoTags only when tags non-empty`() {
+        val tagged = buildPackagePlans(listOf(aot1.copy(tags = listOf("全彩", "短篇")))).single()
+        val lines = tagged.describe()
+        assertEquals(4, lines.size)
+        assertEquals(Msg(TextKey.PackWriteComicInfoTags, listOf("全彩, 短篇")), lines[2])
+    }
+
     // ---- 冲突与跳过 ----
 
     @Test

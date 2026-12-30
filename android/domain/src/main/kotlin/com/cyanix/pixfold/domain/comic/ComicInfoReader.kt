@@ -2,9 +2,13 @@ package com.cyanix.pixfold.domain.comic
 
 import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.model.LangChoice
+import com.cyanix.pixfold.domain.model.PreservedXmlElement
 import com.cyanix.pixfold.domain.model.Suggestion
+import org.w3c.dom.Attr
 import org.w3c.dom.Element
+import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -34,11 +38,15 @@ data class ComicInfoData(
     val number: Int? = null,
     val writer: String? = null,
     val language: LangChoice = LangChoice.Unset,
+    val tags: List<String> = emptyList(),
+    val pageCount: Int? = null,
+    val extraElements: List<PreservedXmlElement> = emptyList(),
 ) {
-    /** 五个字段全空 —— 等于「文件在但没写任何东西」。 */
+    /** 受管字段与保留的未知元素全空 —— 等于「文件在但没写任何东西」。 */
     val isEmpty: Boolean
         get() = title == null && series == null && number == null &&
-            writer == null && language == LangChoice.Unset
+            writer == null && language == LangChoice.Unset &&
+            tags.isEmpty() && pageCount == null && extraElements.isEmpty()
 }
 
 /**
@@ -73,15 +81,173 @@ internal fun parseComicInfo(xml: String, factory: DocumentBuilderFactory): Comic
     val doc = factory.newDocumentBuilder()
         .parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
     val root = doc.documentElement ?: return null
-    if (!root.nodeName.endsWith("ComicInfo", ignoreCase = true)) return null
+    val rootLocalName = localNameOf(root)
+    if (!rootLocalName.equals("ComicInfo", ignoreCase = true)) return null
+    val children = directChildElements(root)
+    val extra = ArrayList<PreservedXmlElement>()
+    for (child in children) {
+        val local = localNameOf(child).lowercase(Locale.ROOT)
+        if (local !in MANAGED_ELEMENT_NAMES) {
+            extra += PreservedXmlElement(
+                localName = local,
+                xml = serializeElement(child, indent = "  "),
+            )
+        }
+    }
     ComicInfoData(
-        title = root.textOf("Title"),
-        series = root.textOf("Series"),
-        number = root.textOf("Number")?.toIntOrNull(),
-        writer = root.textOf("Writer"),
-        language = langChoiceOf(root.textOf("LanguageISO")),
+        title = children.firstTextOf("title"),
+        series = children.firstTextOf("series"),
+        number = children.firstTextOf("number")?.toIntOrNull(),
+        writer = children.firstTextOf("writer"),
+        language = langChoiceOf(children.firstTextOf("languageiso")),
+        tags = children.firstTextOf("tags")?.let(::parseTagsInput).orEmpty(),
+        pageCount = children.firstTextOf("pagecount")?.toIntOrNull()?.takeIf { it > 0 },
+        extraElements = extra,
     )
 }.getOrNull()
+
+private val MANAGED_ELEMENT_NAMES: Set<String> = setOf(
+    "title", "series", "number", "writer", "tags", "pagecount", "languageiso",
+)
+
+private fun directChildElements(parent: Element): List<Element> {
+    val result = ArrayList<Element>()
+    val nodes = parent.childNodes
+    for (i in 0 until nodes.length) {
+        val node = nodes.item(i)
+        if (node is Element) {
+            result += node
+        }
+    }
+    return result
+}
+
+private fun localNameOf(element: Element): String {
+    val local = element.localName
+    return if (!local.isNullOrBlank()) local else element.nodeName.substringAfter(':')
+}
+
+private fun List<Element>.firstTextOf(targetLocalLower: String): String? {
+    val match = firstOrNull { localNameOf(it).lowercase(Locale.ROOT) == targetLocalLower } ?: return null
+    val text = match.textContent?.trim()
+    return text?.takeIf { it.isNotEmpty() }
+}
+
+private fun serializeElement(element: Element, indent: String): String {
+    val missingNs = LinkedHashMap<String, String>()
+    collectMissingNamespaces(element, emptySet(), missingNs)
+    return serializeElementNode(element, indent, missingNs)
+}
+
+private fun collectMissingNamespaces(
+    element: Element,
+    parentInScope: Set<String>,
+    missing: MutableMap<String, String>,
+) {
+    val inScope = HashSet(parentInScope)
+    val attrs = element.attributes
+    for (i in 0 until attrs.length) {
+        val attr = attrs.item(i) as? Attr ?: continue
+        val name = attr.name
+        if (name.startsWith("xmlns:")) {
+            inScope += name.substringAfter(':')
+        }
+    }
+    val elPrefix = element.prefix
+    if (!elPrefix.isNullOrEmpty() && elPrefix != "xml" && elPrefix != "xmlns" && elPrefix !in inScope) {
+        val uri = element.namespaceURI ?: element.lookupNamespaceURI(elPrefix)
+        if (!uri.isNullOrEmpty()) {
+            missing.putIfAbsent(elPrefix, uri)
+        }
+    }
+    for (i in 0 until attrs.length) {
+        val attr = attrs.item(i) as? Attr ?: continue
+        val name = attr.name
+        if (name == "xmlns" || name.startsWith("xmlns:")) continue
+        val attrPrefix = attr.prefix
+        if (!attrPrefix.isNullOrEmpty() && attrPrefix != "xml" && attrPrefix != "xmlns" && attrPrefix !in inScope) {
+            val uri = attr.namespaceURI ?: element.lookupNamespaceURI(attrPrefix)
+            if (!uri.isNullOrEmpty()) {
+                missing.putIfAbsent(attrPrefix, uri)
+            }
+        }
+    }
+    val children = element.childNodes
+    for (i in 0 until children.length) {
+        val child = children.item(i)
+        if (child is Element) {
+            collectMissingNamespaces(child, inScope, missing)
+        }
+    }
+}
+
+private fun serializeElementNode(
+    element: Element,
+    indent: String,
+    extraRootNamespaces: Map<String, String> = emptyMap(),
+): String = buildString {
+    val tagName = element.nodeName
+    append('<').append(tagName)
+    val attrs = element.attributes
+    for (i in 0 until attrs.length) {
+        val attr = attrs.item(i) as? Attr ?: continue
+        append(' ').append(attr.name).append("=\"").append(escapeXmlAttr(attr.value)).append('"')
+    }
+    for ((prefix, uri) in extraRootNamespaces) {
+        append(" xmlns:").append(prefix).append("=\"").append(escapeXmlAttr(uri)).append('"')
+    }
+    val nodes = element.childNodes
+    var hasElementChild = false
+    val meaningfulNodes = ArrayList<Node>()
+    for (i in 0 until nodes.length) {
+        val child = nodes.item(i)
+        when (child.nodeType) {
+            Node.ELEMENT_NODE -> {
+                hasElementChild = true
+                meaningfulNodes += child
+            }
+            Node.CDATA_SECTION_NODE -> meaningfulNodes += child
+            Node.TEXT_NODE -> {
+                if (!child.nodeValue.isNullOrBlank()) {
+                    meaningfulNodes += child
+                }
+            }
+        }
+    }
+    if (meaningfulNodes.isEmpty()) {
+        append(" />")
+        return@buildString
+    }
+    append('>')
+    if (hasElementChild) {
+        val childIndent = "$indent  "
+        for (child in meaningfulNodes) {
+            append('\n').append(childIndent)
+            when (child.nodeType) {
+                Node.ELEMENT_NODE -> append(serializeElementNode(child as Element, childIndent))
+                Node.CDATA_SECTION_NODE -> append("<![CDATA[").append(child.nodeValue.orEmpty()).append("]]>")
+                Node.TEXT_NODE -> append(escapeXmlText(child.nodeValue.orEmpty().trim()))
+            }
+        }
+        append('\n').append(indent)
+    } else {
+        for (child in meaningfulNodes) {
+            when (child.nodeType) {
+                Node.CDATA_SECTION_NODE -> append("<![CDATA[").append(child.nodeValue.orEmpty()).append("]]>")
+                Node.TEXT_NODE -> append(escapeXmlText(child.nodeValue.orEmpty()))
+            }
+        }
+    }
+    append("</").append(tagName).append('>')
+}
+
+private fun escapeXmlText(value: String): String = value
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+
+private fun escapeXmlAttr(value: String): String = escapeXmlText(value)
+    .replace("\"", "&quot;")
 
 /**
  * 文本层检测 `<!DOCTYPE`（大小写不敏感）。
@@ -121,20 +287,6 @@ private fun DocumentBuilderFactory.harden() {
     runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
     runCatching { isXIncludeAware = false }
     runCatching { isExpandEntityReferences = false }
-}
-
-/**
- * 读子元素的文本；**缺失或空白都算 `null`**。
- *
- * 「`<Title />`」与「没有 `<Title>`」在语义上都是「没写」，两者都必须落到 `null`，
- * 否则调用方无法区分「用户清空了」和「文件没这字段」—— 而对本函数的使用者来说，
- * 这两种情况要做的都是同一件事：当前值留空。
- */
-private fun Element.textOf(tag: String): String? {
-    val nodes = getElementsByTagName(tag)
-    if (nodes.length == 0) return null
-    val text = nodes.item(0)?.textContent?.trim()
-    return text?.takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -236,15 +388,25 @@ fun applyExistingComicInfo(
         volume.seriesDir.isEmpty() -> Suggestion(titleSug.value, volume.seriesSug.source)
         else -> volume.seriesSug
     }
+    val tagsSug = if (existing.tags.isNotEmpty()) {
+        Suggestion(existing.tags, COMIC_INFO_SOURCE)
+    } else {
+        volume.tagsSug
+    }
     volume.copy(
         title = existing.title.orEmpty(),
         series = existing.series.orEmpty(),
         writer = existing.writer.orEmpty(),
         volume = existing.number,
         language = existing.language,
+        tags = existing.tags,
+        extraComicInfoElements = existing.extraElements,
+        sourcePageCount = existing.pageCount,
+        comicInfoProbed = true,
         titleSug = titleSug,
         seriesSug = seriesSug,
         writerSug = writerSug,
+        tagsSug = tagsSug,
         // `dirWriterSug` / `dirTitleSug` / `dirSeriesSug` 刻意**不动**:它们是
         // 「按目录结构获取」的退路值(见 `applyDirMetaSuggestions`),一旦这里被
         // ComicInfo 覆盖,用户就没有任何办法回到目录名推导出的那一套了。
@@ -281,6 +443,9 @@ fun withComicInfoValues(volume: ComicVolume, xml: String): ComicVolume {
         writer = data.writer.orEmpty(),
         volume = data.number,
         language = data.language,
+        tags = data.tags,
+        extraComicInfoElements = data.extraElements,
+        sourcePageCount = if (volume.pageCount == 0) data.pageCount else volume.sourcePageCount,
         // 建议值（titleSug / seriesSug / writerSug / dir*Sug）与 overridden / cbzFileName /
         // outputDir 全部不传 —— copy 的默认语义就是保留，「恢复建议值」按钮因此仍然
         // 回到目录结构推导的结果，与无 ComicInfo 时一致。

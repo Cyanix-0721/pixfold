@@ -71,6 +71,7 @@
     <string name="domain_meta_field_writer" translatable="false">Writer</string>
     <string name="domain_meta_field_volume" translatable="false">Number</string>
     <string name="domain_meta_field_language" translatable="false">LanguageISO</string>
+    <string name="domain_meta_field_tags" translatable="false">Tags</string>
     <string name="domain_meta_field_cbz_name">CBZ file name</string>
     <string name="domain_meta_field_output_dir">Output folder</string>
 
@@ -140,6 +141,7 @@
     <!-- ============ Package plan lines (VolumePackPlan.describe) ============ -->
     <string name="domain_pack_create_cbz">Create CBZ → %1$s</string>
     <string name="domain_pack_write_comic_info">Write ComicInfo.xml (Title=%1$s, Series=%2$s, Number=%3$s, Writer=%4$s, LanguageISO=%5$s)</string>
+    <string name="domain_pack_write_comic_info_tags">Tags: %1$s</string>
     <plurals name="domain_pack_pack_pages">
         <item quantity="one">Pack %1$d page in page order and rename to page numbers (starting at 0001)</item>
         <item quantity="other">Pack %1$d pages in page order and rename to page numbers (starting at 0001)</item>

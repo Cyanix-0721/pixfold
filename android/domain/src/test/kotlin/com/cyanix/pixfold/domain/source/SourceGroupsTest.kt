@@ -216,6 +216,23 @@ class SourceGroupsTest {
     }
 
     @Test
+    fun `通用或空白 MIME 按扩展名兜底且拒绝 SVG 与伪装目录`() {
+        val docs = listOf(
+            img("day1/photo.webp", mime = "application/octet-stream"),
+            img("day1/empty.avif", mime = ""),
+            img("day1/bin.jxl", mime = "application/binary"),
+            img("day1/icon.svg", mime = "image/svg+xml"),
+            img("day1/fake.jpg", mime = "text/plain"),
+            dir("day1/dir.jpg"),
+        )
+        val result = collectionsFrom("相册", docs)
+        assertEquals(
+            listOf("bin.jxl", "empty.avif", "photo.webp"),
+            result[0].images.map { it.fileName },
+        )
+    }
+
+    @Test
     fun `同一 URI 只收一次`() {
         val doc = img("day1/a.jpg")
         val result = collectionsFrom("相册", listOf(doc, doc))

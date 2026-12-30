@@ -80,6 +80,7 @@ enum class TextKey {
     MetaFieldWriter,
     MetaFieldVolume,
     MetaFieldLanguage,
+    MetaFieldTags,
     MetaFieldCbzName,
     MetaFieldOutputDir,
 
@@ -149,6 +150,7 @@ enum class TextKey {
     // ---------------- 打包计划行(VolumePackPlan.describe) ----------------
     PackCreateCbz,
     PackWriteComicInfo,
+    PackWriteComicInfoTags,
     PackPackPages,
     PackDeleteSourceDir,
     PackValueUnset,

@@ -208,6 +208,7 @@ internal fun TextKey.resId(): Int = when (this) {
     TextKey.MetaFieldWriter -> R.string.domain_meta_field_writer
     TextKey.MetaFieldVolume -> R.string.domain_meta_field_volume
     TextKey.MetaFieldLanguage -> R.string.domain_meta_field_language
+    TextKey.MetaFieldTags -> R.string.domain_meta_field_tags
     TextKey.MetaFieldCbzName -> R.string.domain_meta_field_cbz_name
     TextKey.MetaFieldOutputDir -> R.string.domain_meta_field_output_dir
 
@@ -278,6 +279,7 @@ internal fun TextKey.resId(): Int = when (this) {
     // 打包计划行
     TextKey.PackCreateCbz -> R.string.domain_pack_create_cbz
     TextKey.PackWriteComicInfo -> R.string.domain_pack_write_comic_info
+    TextKey.PackWriteComicInfoTags -> R.string.domain_pack_write_comic_info_tags
     TextKey.PackPackPages -> R.plurals.domain_pack_pack_pages
     TextKey.PackDeleteSourceDir -> R.string.domain_pack_delete_source_dir
     TextKey.PackValueUnset -> R.string.domain_pack_value_unset

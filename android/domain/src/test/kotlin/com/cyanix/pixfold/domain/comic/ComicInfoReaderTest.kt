@@ -96,13 +96,46 @@ class ComicInfoReaderTest {
 
     @Test
     fun `a namespace prefixed document still reads its fields`() {
-        // 第三方工具可能加前缀。`getElementsByTagName` 在 namespace-aware 模式下
-        // 匹配的是**限定名**,所以带前缀的包读不到 —— 这里钉住「读不到也不崩,
-        // 且不会把别的字段读串」。真要支持前缀,须改成按 localName 遍历。
         val data = assertNotNull(
-            parseComicInfo("<ci:ComicInfo xmlns:ci='urn:x'><ci:Title>x</ci:Title></ci:ComicInfo>"),
+            parseComicInfo(
+                "<ci:ComicInfo xmlns:ci='urn:x'>" +
+                    "<ci:Title>x</ci:Title>" +
+                    "<ci:Custom attr=\"a&amp;b\">v</ci:Custom>" +
+                    "</ci:ComicInfo>",
+            ),
         )
-        assertNull(data.title, "带前缀的字段当前读不到 —— 已知限制,不是崩溃")
+        assertEquals("x", data.title, "受管字段按 localName 大小写不敏感读取")
+        assertEquals(1, data.extraElements.size)
+        val preserved = data.extraElements.single()
+        assertEquals("custom", preserved.localName)
+        assertTrue(preserved.xml.contains("xmlns:ci=\"urn:x\""), "未知前缀元素须自包含命名空间声明")
+        assertTrue(preserved.xml.contains("attr=\"a&amp;b\""))
+    }
+
+    @Test
+    fun `reads tags pagecount lowercase managed tags cdata and nested pages losslessly`() {
+        val xml = """
+            <ComicInfo>
+              <title>Lower</title>
+              <Summary><![CDATA[x<y]]></Summary>
+              <Tags>全彩, 短篇, full</Tags>
+              <PageCount>120</PageCount>
+              <Pages>
+                <Page Image="0" Type="FrontCover" />
+                <Page Image="1" Type="Story" />
+              </Pages>
+            </ComicInfo>
+        """.trimIndent()
+        val data = assertNotNull(parseComicInfo(xml))
+        assertEquals("Lower", data.title)
+        assertEquals(listOf("全彩", "短篇", "full"), data.tags)
+        assertEquals(120, data.pageCount)
+        assertEquals(listOf("summary", "pages"), data.extraElements.map { it.localName })
+        assertTrue(data.extraElements[0].xml.contains("<![CDATA[x<y]]>"))
+        assertTrue(data.extraElements[1].xml.contains("Type=\"FrontCover\""))
+
+        val zeroPages = assertNotNull(parseComicInfo("<ComicInfo><PageCount>0</PageCount></ComicInfo>"))
+        assertNull(zeroPages.pageCount, "PageCount <= 0 必须忽略为 null")
     }
 
     @Test

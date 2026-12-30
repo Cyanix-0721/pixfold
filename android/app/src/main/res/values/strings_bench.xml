@@ -235,11 +235,17 @@
     </plurals>
     <string name="workbench_meta_group_identity">Book info</string>
     <string name="workbench_meta_group_numbering">Volume &amp; language</string>
+    <string name="workbench_meta_group_tags">Tags</string>
     <string name="workbench_meta_group_output">Output</string>
     <string name="workbench_meta_accept_all_suggestions">Accept all suggestions</string>
     <string name="workbench_meta_from_dir">From folder structure</string>
     <string name="workbench_meta_extended_title">Extended fields</string>
-    <string name="workbench_meta_extended_summary">ComicInfo.xml currently writes only the 5 core tags above. No additional editable extended fields are available yet.</string>
+    <string name="workbench_meta_extended_summary">ComicInfo.xml writes Title, Series, Number, Writer, Tags, LanguageISO, and automatic PageCount.</string>
+    <string name="workbench_meta_extended_pagecount_auto" tools:ignore="PluralsCandidate">PageCount: written automatically (%1$d pages)</string>
+    <string name="workbench_meta_extended_pagecount_source" tools:ignore="PluralsCandidate">PageCount: keeping source value (%1$d pages)</string>
+    <string name="workbench_meta_extended_pagecount_none">PageCount: omitted (0 pages)</string>
+    <string name="workbench_meta_extended_preserved_tags">Preserved extra tags from source CBZ: %1$s</string>
+    <string name="workbench_meta_extended_no_preserved">No extra third-party XML tags detected from a source CBZ.</string>
     <string name="workbench_folder_summary_counts" tools:ignore="PluralsCandidate">%1$d to rename · %2$d conflicts</string>
     <string name="workbench_folder_summary_no_changes">No files need renaming</string>
     <string name="workbench_folder_generate_preview">Review rename plan</string>
@@ -401,5 +407,30 @@
     <string name="share_progress_from_app">From “%1$s”</string>
     <string name="share_progress_from_app_multi" tools:ignore="PluralsCandidate">From “%1$s” · %2$d / %3$d</string>
     <string name="share_progress_file_index" tools:ignore="PluralsCandidate">%1$d / %2$d</string>
+
+    <!-- ============ Tags & tag library ============ -->
+    <string name="meta_tags_label">Tags</string>
+    <string name="meta_tags_input_hint">Add tags (comma-separated)</string>
+    <string name="meta_tags_add_cd">Add tag</string>
+    <string name="meta_tags_remove_cd">Remove tag %1$s</string>
+    <string name="meta_tags_library_btn">Tag library</string>
+    <string name="meta_tags_library_cd">Open tag library</string>
+    <string name="meta_tags_quick_pick_label">Quick pick</string>
+    <string name="tag_library_title">Tag library</string>
+    <string name="tag_library_input_label">New tag (comma-separated)</string>
+    <string name="tag_library_add_btn">Add</string>
+    <string name="tag_library_section_favorites">Favorites</string>
+    <string name="tag_library_section_saved">Common tags</string>
+    <string name="tag_library_section_recent">Recent (unsaved)</string>
+    <string name="tag_library_empty">No saved tags yet. Add one above to reuse across workspaces.</string>
+    <string name="tag_library_favorite_add_cd">Favorite tag %1$s</string>
+    <string name="tag_library_favorite_remove_cd">Unfavorite tag %1$s</string>
+    <string name="tag_library_delete_cd">Delete tag %1$s from library</string>
+    <string name="tag_library_promote_cd">Save recent tag %1$s to library</string>
+    <string name="tag_library_remove_recent_cd">Remove recent tag %1$s</string>
+    <string name="batch_meta_tags_mode_append">Append tags</string>
+    <string name="batch_meta_tags_mode_replace">Replace tags</string>
+    <string name="batch_meta_tags_replace_empty_hint">Leave tags empty in Replace mode to clear all tags on selected volumes.</string>
+    <string name="batch_meta_probing_cbz">Reading existing ComicInfo.xml from selected CBZ files…</string>
 
 </resources>

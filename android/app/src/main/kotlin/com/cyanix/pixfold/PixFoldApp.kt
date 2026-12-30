@@ -47,6 +47,7 @@ import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
 import com.cyanix.pixfold.data.SharedPrefsNamingTemplateStore
 import com.cyanix.pixfold.data.SharedPrefsSettingsStore
+import com.cyanix.pixfold.data.SharedPrefsTagLibraryStore
 import com.cyanix.pixfold.data.applyDiskCachePolicy
 import com.cyanix.pixfold.data.clearDiskCache
 import com.cyanix.pixfold.data.measureDiskCache
@@ -57,9 +58,12 @@ import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.ActivityRecord
 import com.cyanix.pixfold.domain.bench.NamingTemplateStore
 import com.cyanix.pixfold.domain.bench.ShareImportPlan
+import com.cyanix.pixfold.domain.bench.TagLibraryState
+import com.cyanix.pixfold.domain.bench.TagLibraryStore
 import com.cyanix.pixfold.domain.bench.appendActivityRecord
 import com.cyanix.pixfold.domain.bench.createActivityRecord
 import com.cyanix.pixfold.domain.bench.markActivityUndone
+import com.cyanix.pixfold.domain.model.ComicVolume
 import com.cyanix.pixfold.domain.plan.ExecutionReport
 import com.cyanix.pixfold.domain.source.WorkspaceSource
 import com.cyanix.pixfold.data.saf.AndroidSafSource
@@ -215,6 +219,10 @@ fun PixFoldApp(
      */
     namingTemplateStore: NamingTemplateStore? = null,
     /**
+     * 常用标签库持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsTagLibraryStore]。
+     */
+    tagLibraryStore: TagLibraryStore? = null,
+    /**
      * S6 活动历史持久化存储测试注入缝。默认 `null` = 走 [SharedPrefsActivityHistoryStore]。
      */
     activityHistoryStore: ActivityHistoryStore? = null,
@@ -239,6 +247,19 @@ fun PixFoldApp(
         if (namingTemplateStore == null) SharedPrefsNamingTemplateStore(context) else null
     }
     val resolvedTemplateStore = namingTemplateStore ?: requireNotNull(defaultTemplateStore)
+    val defaultTagLibraryStore = remember(context, tagLibraryStore) {
+        if (tagLibraryStore == null) SharedPrefsTagLibraryStore(context) else null
+    }
+    val resolvedTagLibraryStore = tagLibraryStore ?: requireNotNull(defaultTagLibraryStore)
+    var tagLibraryState by remember(resolvedTagLibraryStore) {
+        mutableStateOf(resolvedTagLibraryStore.load())
+    }
+    val updateTagLibrary: (TagLibraryState) -> Unit = remember(resolvedTagLibraryStore) {
+        { next ->
+            tagLibraryState = next
+            resolvedTagLibraryStore.save(next)
+        }
+    }
     val defaultActivityStore = remember(context, activityHistoryStore) {
         if (activityHistoryStore == null) SharedPrefsActivityHistoryStore(context) else null
     }
@@ -841,6 +862,33 @@ fun PixFoldApp(
                                 } else {
                                     null
                                 },
+                                tagLibraryState = tagLibraryState,
+                                onTagLibraryChange = updateTagLibrary,
+                                onProbeVolumes = remember(
+                                    context,
+                                    packTreeUri,
+                                    workspaceHandle?.displayName,
+                                    outputExistsProbe,
+                                    existingComicInfoProbe,
+                                    probeDispatcher,
+                                ) {
+                                    packTreeUri?.let { uri ->
+                                        val rootName = workspaceHandle.displayName
+                                        val loader: suspend (List<ComicVolume>) -> List<ComicVolume> = { vols ->
+                                            withContext(probeDispatcher) {
+                                                probeVolumesWithSaf(
+                                                    context = context,
+                                                    treeUri = uri,
+                                                    rootDisplayName = rootName,
+                                                    volumes = vols,
+                                                    outputExistsProbe = outputExistsProbe,
+                                                    existingComicInfoProbe = existingComicInfoProbe,
+                                                )
+                                            }
+                                        }
+                                        loader
+                                    }
+                                },
                                 onWorkspaceMutated = refreshAfterMutation,
                                 onActivityRecorded = { kind, report ->
                                     val rec = createActivityRecord(
@@ -942,6 +990,7 @@ fun PixFoldApp(
                         activeSession = activeSession,
                         resolvedMetaUpdater = resolvedMetaUpdater,
                         outputExistsProbe = outputExistsProbe,
+                        existingComicInfoProbe = existingComicInfoProbe,
                         probeDispatcher = probeDispatcher,
                         onMarkUndone = { recordId, opCount ->
                             val next = markActivityUndone(
@@ -1022,6 +1071,8 @@ fun PixFoldApp(
                         settings = settings,
                         pendingWorkbenchTab = pendingWorkbenchTab,
                         templateStore = resolvedTemplateStore,
+                        tagLibraryState = tagLibraryState,
+                        onTagLibraryChange = updateTagLibrary,
                         onPickShareSaveDir = { pickShareSaveDir.launch(null) },
                         onRefreshAfterMutation = refreshAfterMutation,
                         onRecordActivity = { kind, report, workspaceName, treeUri ->
@@ -1282,6 +1333,8 @@ fun PixFoldApp(
                             onActiveVolumeChange = { activeSession.activeLibraryVolumeId = it },
                             onVolumesChange = { volumeLoader.applyUserEdit(it) },
                             onResetVolumes = { volumeLoader.resetUserEdits() },
+                            tagLibraryState = tagLibraryState,
+                            onTagLibraryChange = updateTagLibrary,
                         )
                     }
                 }

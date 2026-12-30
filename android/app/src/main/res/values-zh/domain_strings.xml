@@ -131,6 +131,7 @@
     <!-- ============ 打包计划行(VolumePackPlan.describe) ============ -->
     <string name="domain_pack_create_cbz">创建 CBZ → %1$s</string>
     <string name="domain_pack_write_comic_info">写入 ComicInfo.xml（Title=%1$s，Series=%2$s，Number=%3$s，Writer=%4$s，LanguageISO=%5$s）</string>
+    <string name="domain_pack_write_comic_info_tags">标签：%1$s</string>
     <!-- 复数键 -->
     <plurals name="domain_pack_pack_pages">
         <item quantity="other">按页序打包 %1$d 张并重命名为页码（0001 起）</item>
