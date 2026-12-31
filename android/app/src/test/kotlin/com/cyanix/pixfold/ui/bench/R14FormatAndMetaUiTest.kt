@@ -8,14 +8,17 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
@@ -102,8 +105,11 @@ class R14FormatAndMetaUiTest {
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
-        // 逗号即时拆分添加（英文与中文逗号混合）
+        // 逗号分隔输入不在打字途中清空（避免 Android IME restartInput 竞态吞字），点击 + 统一提交
         rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("奇幻，冒险,")
+        rule.waitForIdle()
+        assertEquals(listOf("原包标签"), libState.activeVolume.tags)
+        rule.onNodeWithTag(TAG_META_TAGS_ADD).assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(listOf("原包标签", "奇幻", "冒险"), libState.activeVolume.tags)
         assertTrue(tagLib.recentTags.containsAll(listOf("奇幻", "冒险")))
@@ -154,6 +160,58 @@ class R14FormatAndMetaUiTest {
         // 点击外部遮罩关闭抽屉比较依赖坐标，这里用 Activity 返回或验证恢复建议逻辑直接重挂载
         val savedAfterLibraryOps = libState
         assertEquals(listOf("原包标签", "冒险", "科幻", "治愈"), savedAfterLibraryOps.activeVolume.tags)
+    }
+
+    @Test
+    fun `tags input preserves rapid comma-separated chunks while typing and commits on add, done, or newline`() {
+        val baseVol = sampleTaggedVolume(tags = listOf("原包标签"))
+        var libState by mutableStateOf(libraryStateOf("test", listOf(baseVol)))
+
+        rule.setContent {
+            PixFoldNativeTestHost {
+                MetadataPage(
+                    libraryState = libState,
+                    onLibraryChange = { libState = it },
+                    showVolumeSelector = false,
+                    showBatchSection = false,
+                    groupedLayout = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_METADATA_LIST)
+            .performScrollToNode(hasTestTag(TAG_META_GROUP_TAGS))
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("1401,")
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("1402,")
+        rule.waitForIdle()
+        assertEquals(listOf("原包标签"), libState.activeVolume.tags)
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).assertTextEquals("1401,1402,")
+
+        rule.onNodeWithTag(TAG_META_TAGS_ADD).assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("原包标签", "1401", "1402"), libState.activeVolume.tags)
+
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("，, ")
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_META_TAGS_ADD).assertIsNotEnabled()
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextClearance()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("奇幻，冒险")
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performImeAction()
+        rule.waitForIdle()
+        assertEquals(listOf("原包标签", "1401", "1402", "奇幻", "冒险"), libState.activeVolume.tags)
+
+        rule.onNodeWithTag(TAG_META_TAGS_INPUT).performTextInput("短篇\n番外")
+        rule.waitForIdle()
+        assertEquals(
+            listOf("原包标签", "1401", "1402", "奇幻", "冒险", "短篇", "番外"),
+            libState.activeVolume.tags,
+        )
     }
 
     @Test

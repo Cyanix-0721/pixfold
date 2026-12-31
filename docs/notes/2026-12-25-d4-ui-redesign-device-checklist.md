@@ -190,12 +190,16 @@
 
 ---
 
-## r14 待真机核对项（`d4/rich-formats-and-metadata`，未上机）
+## r14 真机核对项（`d4/rich-formats-and-metadata` · 2026-12-31 PJX110 Release R8 验收通过）
 
-> 分支：`d4/rich-formats-and-metadata`（未合并 `dev`，未推送）；离线五闸、M1–M10 变异、Release R8 `mapping.txt` 审计均已通过。以下条目待下次授权上机复验：
+> 分支：`d4/rich-formats-and-metadata`（基于 `96b0f29` + `CircleShape` 胶囊标签与 `#r14-1` 修复，未提交 / 未合并 `dev` / 未推送）；安装包 `app-release-debugsigned.apk`（`6,381,737 B`）。全程保护 `/sdcard/test`（`17` 目录/`2671` 文件 + 4 基线 CBZ）与 `/sdcard/test2/子産み島2&3_unzip.cbz`（`2346327 5078975334`），所有写盘/分享仅在临时造样 `r14_*` 上完成并已清除；前后基线字节级一致、`logcat -b crash -d` `0` 行、`/data/local/tmp` 残留 `0`。
 
-- [ ] **单本「信息」页 `标签` 卡片与 `扩展字段`**：行内中/英文逗号即时拆分、`+` 添加、点芯片移除、「恢复建议值」还原；展开 `扩展字段` 核对 `PageCount` 自动页数与已保留原包额外标签清单。
-- [ ] **常用标签库 `TagLibrarySheet` 与 R8 冷启持久化**：新增、收藏、取消收藏、删除（确认不影响已打标签的卷），`am force-stop` 冷启与切换工作区后验证 `SharedPrefsTagLibraryStore` 数据完好（实证 R8 `StoredSavedTag`/`StoredTagLibrary` keep 生效）。
-- [ ] **书架多选批量 `Tags`（追加/覆盖）与按需探测**：未进工作台直接多选真实 CBZ 打开「批量设置」与「批量更新元数据」，核对按需读取原包 `ComicInfo.xml` 加载态；确认写盘后检查真实 CBZ 内 `<Tags>`、`<PageCount>` 与第三方未知标签无损保留（Kuro Reader / Kavita 兼容）。
-- [ ] **S8 分享第三方 CBZ 导出保真**：经 MiXplorer 分享含 `<Tags>` / `<Summary>` / `<Pages>` 的真实 CBZ 并选择 SAF 导出目录，核对导出包未丢失原包标签。
-- [ ] **扩展图片格式与魔数嗅探**：真机验证 `.webp` / `.gif`（及可获得的 `.avif` / `.heic` / `.bmp` / `.tif` / `.jxl`）在泛型 MIME 扫描或无后缀分享场景下不漏扫、不崩溃。
+- [x] **单本「信息」页 `标签` 卡片与 `扩展字段`**（2026-12-31 PJX110 Release R8 通过）：全部按钮 `≥ 48dp`（`标签库` `90.6×48.0dp`、`恢复建议值`/`+` `48.0×48.0dp`、输入框 `247.1×56.0dp`）；`CircleShape` 无边框 `secondaryContainer` 胶囊标签与描边快捷常用胶囊在竖屏、批量设置及横屏双栏（6 枚 `origA..3302`）均无裁切；`扩展字段` 正确显示 `PageCount：打包时自动写入（3 页）` 与 `已无损保留原包额外标签：summary, web, pages`；`交付` XML 预览顺序符合 Anansi v2.1。
+- [x] **常用标签库 `TagLibrarySheet` 与 R8 冷启持久化**（2026-12-31 PJX110 Release R8 通过）：顶部输入 `9901,9902` 经 Gboard 自动转全角 `，`，零丢字拆为 `9901`/`9902`（抽屉保持打开，按钮均 `48.0×48.0dp`）；收藏 `9901`、删 `9902` 后 `am force-stop` 冷启并切至 `test2`，**`9901` 仍保留在 `收藏` 且出现在 `快捷常用`**（实证 R8 `StoredSavedTag`/`StoredTagLibrary` keep 与跨工作区持久化生效）；卷上选用 `9901` 后从库删除仍保留卷芯片；收尾已清空全部测试标签。
+- [x] **书架多选批量 `Tags`（追加/覆盖）与按需探测**（2026-12-31 PJX110 Release R8 通过）：`覆盖标签` 空值清空提示与双连接按钮（`149.4×48.0dp`/`149.7×48.0dp`）已核对；未进工作台直选临时 `r14_thirdparty.cbz` → `批量设置` 按需探测读出 `ThirdPartyTitle`/`ThirdPartySeries`/`origA, origB` → 追加 `1401, 1402` → `更新元数据` `成功 1 · 失败 0`；二进制检验元素序为 `['Title','Series','Number','Summary','Writer','Tags','Web','PageCount','LanguageISO','Pages']`、`<Tags>origA, origB, 1401, 1402</Tags>`、`<PageCount>3</PageCount>`、`<Summary>`/`<Web>`/`<Pages>` 无损保留、3 张图 SHA-256 逐字节一致；**Kuro Reader Pro**（`ViewerActivity`）正常打开 `1 / 3`（`001.jpg`）。
+- [x] **S8 分享第三方 CBZ 导出保真**（2026-12-31 PJX110 Release R8 通过）：经 MiXplorer 分享更新后的 `r14_thirdparty.cbz` → PixFold 暂存 `file://` 读取 `CBZ · 3 张 · 卷 01`、`origA, origB, 1401, 1402`、`PageCount（3 页）`、`summary, web, pages`；SAF 导出至 `test2` 生成 `r14_thirdparty (1).cbz`（`6,915 B`，`成功 1 · 跳过 0 · 失败 0` / `仅问题（0）`），二进制检验与源包完全无损一致、3 张图 SHA-256 一致；收尾已清缓存（`已清理 3 个文件（释放 14.2 KB）`）。
+- [x] **扩展图片格式与魔数嗅探**（2026-12-31 PJX110 Release R8 通过）：真实存储基线仅含 `2584 jpg`、`82 png`、`5 cbz`、`1 xml`；在 `test2/r14_formats_dir` 造样验证 `.jpg`/`.webp`/`.gif`/`.bmp` 识别为 `4 张 · 像散图` 且 4 枚真实缩略图全显；经 MiXplorer 分享无后缀 `r14_noext_webp`（`672 B`，`RIFF....WEBP`）经 32B 魔数嗅探自动识别为 `r14_noext_webp.webp` 并进入 `分享散图` `1 张`（缩略图正常、零崩溃）。
+
+### r14 实测新发现与闭环
+
+1. [x] **`#r14-1`（已修复并通过 PJX110 Release R8 复验）`TagChipsEditor` 行内逗号快速连打吞逗号后首字**：原在 `,`/`，` 时同步置 `draft = ""`（`foundation 1.12.1` 字节码确认 `TextFieldState` + `InputTransformation` 同样会在清空时调 `restartInput()`），导致首轮快速注入 `1401,1402,` 吞掉 `,` 后 `1`（生成 `1401` + `402`）。改为 `+` / `ImeAction.Done` / 换行统一拆分提交并收紧提交按钮守卫（`parseTagsInput(...).isNotEmpty()`）后：`R14FormatAndMetaUiTest` 先红后绿 `10/10`、`M11`/`M12` `2/2 KILLED`、五道闸门全绿；二次真机实测 `input text ',, '` → `'，， '` 且 `+` `en=false`，快速注入 `1401,1402,` → **`'1401，1402， '`**（零丢字）点 `+` 拆为 `1401`/`1402`，单本 `input text '3301,3302'` + `KEYCODE_ENTER`（`Done`）同时提交 `3301`/`3302`。

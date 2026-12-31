@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
@@ -26,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
@@ -109,6 +111,7 @@ fun TagLibrarySheet(
     }
     val recentTags = libraryState.recentTags
     val isEmpty = favorites.isEmpty() && regularSaved.isEmpty() && recentTags.isEmpty()
+    val hasPendingAdd = remember(draftInput) { parseTagsInput(draftInput).isNotEmpty() }
 
     val submitAdd: () -> Unit = {
         val raw = draftInput.trim()
@@ -153,7 +156,7 @@ fun TagLibrarySheet(
                 )
                 FilledTonalButton(
                     onClick = submitAdd,
-                    enabled = draftInput.isNotBlank(),
+                    enabled = hasPendingAdd,
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
@@ -448,7 +451,8 @@ private fun TagCheckSlot(isSelected: Boolean) {
 
 /**
  * 复用的标签芯片编辑器（单本「信息」页与书架批量设置共用）：
- * 已选 `InputChip` 流 + 行内输入框（逗号/换行即时拆分、`ImeAction.Done`、`+` 按钮）+ 快捷常用芯片推荐。
+ * 已选 `InputChip` 流 + 行内输入框（支持逗号分隔；不在打字途中清空以免触发 Android IME
+ * `restartInput` 竞态吞字，通过 `+` / `ImeAction.Done` / 换行统一拆分提交）+ 快捷常用芯片推荐。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -466,6 +470,7 @@ internal fun TagChipsEditor(
     resetKey: Any = Unit,
 ) {
     var draft by remember(resetKey) { mutableStateOf("") }
+    val hasPendingDraft = remember(draft) { parseTagsInput(draft).isNotEmpty() }
     val quickPicks = remember(libraryState, tags) {
         quickPickTags(libraryState, excludeTags = tags)
     }
@@ -508,6 +513,13 @@ internal fun TagChipsEditor(
                                 modifier = Modifier.size(16.dp),
                             )
                         },
+                        shape = CircleShape,
+                        colors = InputChipDefaults.inputChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedTrailingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                        border = null,
                         modifier = Modifier
                             .testTag(chipTag(tag))
                             .semantics { contentDescription = removeCd },
@@ -524,13 +536,12 @@ internal fun TagChipsEditor(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { incoming ->
-                    if (incoming.contains(',') || incoming.contains('，') || incoming.contains('\n') || incoming.contains('\r')) {
-                        val parts = incoming.split(Regex("[,，\\r\\n]"))
-                        val committed = parts.dropLast(1).flatMap { parseTagsInput(it) }
-                        if (committed.isNotEmpty()) {
-                            onAddTags(committed)
+                    if (incoming.contains('\n') || incoming.contains('\r')) {
+                        val parsed = parseTagsInput(incoming)
+                        if (parsed.isNotEmpty()) {
+                            onAddTags(parsed)
                         }
-                        draft = parts.lastOrNull().orEmpty()
+                        draft = ""
                     } else {
                         draft = incoming
                     }
@@ -558,7 +569,7 @@ internal fun TagChipsEditor(
             ) {
                 FilledTonalIconButton(
                     onClick = commitDraft,
-                    enabled = draft.isNotBlank(),
+                    enabled = hasPendingDraft,
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier
                         .size(48.dp)
@@ -603,6 +614,7 @@ internal fun TagChipsEditor(
                                     modifier = Modifier.size(16.dp),
                                 )
                             },
+                            shape = CircleShape,
                             modifier = Modifier.testTag(quickPickTag(tag)),
                         )
                     }
