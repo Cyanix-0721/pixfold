@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.cyanix.pixfold.BatchCbzUpdateSessionController
@@ -270,7 +271,7 @@ class S4BatchOperationsTest {
         // 返回修改并打开强制覆盖，再次预览后逐项例外不再保留，应用后回写全部 3 卷
         rule.onNodeWithTag(TAG_BATCH_META_BACK).performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag(TAG_BATCH_META_FORCE).performClick()
+        rule.onNodeWithTag(TAG_BATCH_META_FORCE).performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_BATCH_META_REVIEW)
             .assertTextContains(TestText.plural(R.plurals.batch_meta_review_action, 3, 3))

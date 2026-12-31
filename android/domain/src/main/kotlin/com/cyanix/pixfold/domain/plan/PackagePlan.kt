@@ -1,5 +1,6 @@
 package com.cyanix.pixfold.domain.plan
 
+import com.cyanix.pixfold.domain.comic.formatTagsXmlValue
 import com.cyanix.pixfold.domain.comic.langIso
 import com.cyanix.pixfold.domain.comic.normalizeCbzFileName
 import com.cyanix.pixfold.domain.model.ComicVolume
@@ -94,6 +95,10 @@ fun VolumePackPlan.describe(): List<Msg> {
     return buildList {
         add(Msg(TextKey.PackCreateCbz, listOf(outputDisplay)))
         add(Msg(TextKey.PackWriteComicInfo, listOf(v.title, v.series, number, writer, lang)))
+        val tagsText = formatTagsXmlValue(v.tags)
+        if (tagsText.isNotEmpty()) {
+            add(Msg(TextKey.PackWriteComicInfoTags, listOf(tagsText)))
+        }
         add(Msg(TextKey.PackPackPages, listOf(pageCount)))
         if (sourcePolicy == SourcePolicy.Delete) {
             add(Msg(TextKey.PackDeleteSourceDir, listOf(v.dirPath)))

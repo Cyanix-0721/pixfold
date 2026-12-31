@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.DeliveryEndpoint
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.bench.acceptAllSuggestions
 import com.cyanix.pixfold.domain.comic.applyDirMetaSuggestions
 import com.cyanix.pixfold.domain.library.LibraryState
@@ -38,6 +39,8 @@ internal fun ColumnScope.WorkbenchInfoTabContent(
     scopedLibraryState: LibraryState,
     onEmitVolumeEdit: (ComicVolume) -> Unit,
     onSwitchToCbz: () -> Unit,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
 ) {
     if (endpoint == DeliveryEndpoint.PackToCbz) {
         MetadataPage(
@@ -49,6 +52,8 @@ internal fun ColumnScope.WorkbenchInfoTabContent(
             showVolumeSelector = false,
             showBatchSection = false,
             groupedLayout = true,
+            tagLibraryState = tagLibraryState,
+            onTagLibraryChange = onTagLibraryChange,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -122,6 +127,8 @@ internal fun WorkbenchInfoTwoPaneRightContent(
     scopedLibraryState: LibraryState,
     onEmitVolumeEdit: (ComicVolume) -> Unit,
     onSwitchToCbz: () -> Unit,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
 ) {
     if (endpoint == DeliveryEndpoint.PackToCbz) {
         MetadataPage(
@@ -135,6 +142,8 @@ internal fun WorkbenchInfoTwoPaneRightContent(
             groupedLayout = true,
             showQuickActionBar = false,
             maxContentWidth = 640.dp,
+            tagLibraryState = tagLibraryState,
+            onTagLibraryChange = onTagLibraryChange,
             modifier = Modifier.fillMaxSize(),
         )
     } else {

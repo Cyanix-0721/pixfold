@@ -169,10 +169,38 @@ class ComicMetadataTest {
     fun `xml field order is fixed`() {
         // 用起始标签前缀匹配:空值字段渲染为自闭合标签(<LanguageISO />),不带 ">"
         val xml = ComicInfo.build(aot2)
-        val order = listOf("<Title", "<Series", "<Number", "<Writer", "<LanguageISO")
+        val order = listOf("<Title", "<Series", "<Number", "<Writer", "<Tags", "<PageCount", "<LanguageISO")
             .map { xml.indexOf(it) }
-        assertTrue(order.all { it >= 0 }, "五个字段都应出现")
-        assertEquals(order.sorted(), order, "字段顺序必须为 Title→Series→Number→Writer→LanguageISO")
+        assertTrue(order.all { it >= 0 }, "七个受管字段都应出现（aot2 含真实页数）")
+        assertEquals(order.sorted(), order, "字段顺序必须遵循 ComicInfo v2.1 xs:sequence")
+    }
+
+    @Test
+    fun `pageCount omits when zero or unknown and live pageCount beats stale sourcePageCount`() {
+        val empty = aot2.copy(
+            pages = emptyList(),
+            pageOrder = com.cyanix.pixfold.domain.sort.pageOrderOf(emptyList()),
+            packedPageCount = null,
+            sourcePageCount = null,
+        )
+        val xmlEmpty = ComicInfo.build(empty)
+        assertFalse(xmlEmpty.contains("<PageCount"), "无页数时严禁写出 <PageCount /> 或 <PageCount>0</PageCount>")
+
+        val fallback = empty.copy(sourcePageCount = 42)
+        assertContains(ComicInfo.build(fallback), "  <PageCount>42</PageCount>")
+
+        val liveWins = aot2.copy(sourcePageCount = 999)
+        assertContains(ComicInfo.build(liveWins), "  <PageCount>${aot2.pageCount}</PageCount>")
+    }
+
+    @Test
+    fun `tags field does not produce pending issue and is preserved on applyDirMetaSuggestions`() {
+        val noTags = aot2.copy(tags = emptyList())
+        assertNull(noTags.pendingIssueOf(MetaField.Tags))
+        assertContains(ComicInfo.build(noTags), "  <Tags />")
+
+        val tagged = aot2.copy(tags = listOf("全彩", "短篇"))
+        assertEquals(listOf("全彩", "短篇"), applyDirMetaSuggestions(tagged).tags)
     }
 
     @Test

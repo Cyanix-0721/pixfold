@@ -64,11 +64,18 @@ import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.IDENTITY_META_FIELDS
 import com.cyanix.pixfold.domain.bench.NUMBERING_META_FIELDS
 import com.cyanix.pixfold.domain.bench.OUTPUT_META_FIELDS
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.bench.acceptAllSuggestions
+import com.cyanix.pixfold.domain.bench.addSavedTags
 import com.cyanix.pixfold.domain.bench.hasAnyDeviatedSuggestion
 import com.cyanix.pixfold.domain.bench.hasAnyDirSuggestion
+import com.cyanix.pixfold.domain.bench.recordTagUsage
+import com.cyanix.pixfold.domain.bench.removeRecentTag
+import com.cyanix.pixfold.domain.bench.removeSavedTag
+import com.cyanix.pixfold.domain.bench.toggleFavoriteTag
 import com.cyanix.pixfold.domain.comic.applyDirMetaSuggestions
 import com.cyanix.pixfold.domain.comic.defaultCbzName
+import com.cyanix.pixfold.domain.comic.mergeAppendedTags
 import com.cyanix.pixfold.domain.comic.setMetaValue
 import com.cyanix.pixfold.domain.comic.unchangedFromSuggestion
 import com.cyanix.pixfold.domain.comic.useSuggestion
@@ -84,6 +91,8 @@ import com.cyanix.pixfold.domain.model.MetaValue
 import com.cyanix.pixfold.domain.text.TextKey
 import com.cyanix.pixfold.ui.bench.HairlineDivider
 import com.cyanix.pixfold.ui.bench.QuietSection
+import com.cyanix.pixfold.ui.bench.TagChipsEditor
+import com.cyanix.pixfold.ui.bench.TagLibrarySheet
 import com.cyanix.pixfold.ui.components.ChipRowTags
 import com.cyanix.pixfold.ui.components.MetaActionButton
 import com.cyanix.pixfold.ui.components.PageActionBar
@@ -178,10 +187,18 @@ const val TAG_META_ACCEPT_ALL_SUGGESTIONS = "metadata-accept-all-suggestions"
 /** 分组信息页（S3）顶部「按目录结构获取」按钮。 */
 const val TAG_META_FROM_DIR = "metadata-from-dir"
 
-/** 分组信息页（S3）三个安静分组容器。 */
+/** 分组信息页（S3）四个安静分组容器。 */
 const val TAG_META_GROUP_IDENTITY = "metadata-group-identity"
 const val TAG_META_GROUP_NUMBERING = "metadata-group-numbering"
+const val TAG_META_GROUP_TAGS = "metadata-group-tags"
 const val TAG_META_GROUP_OUTPUT = "metadata-group-output"
+
+/** 标签编辑控件 testTag。 */
+const val TAG_META_TAGS_INPUT = "metadata-tags-input"
+const val TAG_META_TAGS_ADD = "metadata-tags-add"
+const val TAG_META_TAGS_LIBRARY = "metadata-tags-library"
+fun metaTagChipTag(name: String) = "metadata-tag-chip-$name"
+fun metaTagQuickPickTag(name: String) = "metadata-tag-quick-$name"
 
 /** 分组信息页（S3）默认折叠的扩展字段开关与内容区。 */
 const val TAG_META_EXTENDED_TOGGLE = "metadata-extended-toggle"
@@ -231,6 +248,9 @@ fun MetadataPage(
     showQuickActionBar: Boolean = true,
     /** 可选的表单区最大宽度（双栏宽屏下居中限宽如 `640.dp`）。 */
     maxContentWidth: Dp = Dp.Unspecified,
+    /** 跨工作区常用标签库状态与写入回调。 */
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
 ) {
     // **必须带 key**(2026-10-22 修)。
     //
@@ -268,6 +288,20 @@ fun MetadataPage(
     // 而回调不是 @Composable 上下文,取不到资源。按 rootPath 隔离，换工作区不留旧提示。
     var batchApplied by remember(libraryState.rootPath) { mutableStateOf<Pair<Int, Int>?>(null) }
     var extendedExpanded by remember(volume.id) { mutableStateOf(false) }
+    var tagLibrarySheetOpen by remember(volume.id) { mutableStateOf(false) }
+
+    val applyTags: (List<String>) -> Unit = { nextTags ->
+        update(updateVolume(state, setMetaValue(volume, MetaField.Tags, MetaValue.Tags(nextTags))))
+    }
+    val addTagsAndRecord: (List<String>) -> Unit = { toAdd ->
+        if (toAdd.isNotEmpty()) {
+            applyTags(mergeAppendedTags(volume.tags, toAdd))
+            onTagLibraryChange(recordTagUsage(tagLibraryState, toAdd))
+        }
+    }
+    val removeVolumeTag: (String) -> Unit = { target ->
+        applyTags(volume.tags.filterNot { it.equals(target, ignoreCase = true) })
+    }
 
     Column(
         modifier = modifier
@@ -362,6 +396,10 @@ fun MetadataPage(
                         volume = volume,
                         groupTag = TAG_META_GROUP_IDENTITY,
                         onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                        tagLibraryState = tagLibraryState,
+                        onAddTags = addTagsAndRecord,
+                        onRemoveTag = removeVolumeTag,
+                        onOpenTagLibrary = { tagLibrarySheetOpen = true },
                     )
                 }
 
@@ -372,7 +410,39 @@ fun MetadataPage(
                         volume = volume,
                         groupTag = TAG_META_GROUP_NUMBERING,
                         onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                        tagLibraryState = tagLibraryState,
+                        onAddTags = addTagsAndRecord,
+                        onRemoveTag = removeVolumeTag,
+                        onOpenTagLibrary = { tagLibrarySheetOpen = true },
                     )
+                }
+
+                item(key = "group-tags") {
+                    QuietSection(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag(TAG_META_GROUP_TAGS),
+                        contentPadding = PaddingValues(14.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TagsFieldHeader(
+                                title = stringResource(R.string.workbench_meta_group_tags),
+                                volume = volume,
+                                onOpenLibrary = { tagLibrarySheetOpen = true },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Tags))) },
+                            )
+                            HairlineDivider()
+                            TagsFieldBody(
+                                volume = volume,
+                                tagLibraryState = tagLibraryState,
+                                onAddTags = addTagsAndRecord,
+                                onRemoveTag = removeVolumeTag,
+                            )
+                        }
+                    }
                 }
 
                 item(key = "group-output") {
@@ -382,11 +452,16 @@ fun MetadataPage(
                         volume = volume,
                         groupTag = TAG_META_GROUP_OUTPUT,
                         onVolumeUpdate = { updated -> update(updateVolume(state, updated)) },
+                        tagLibraryState = tagLibraryState,
+                        onAddTags = addTagsAndRecord,
+                        onRemoveTag = removeVolumeTag,
+                        onOpenTagLibrary = { tagLibrarySheetOpen = true },
                     )
                 }
 
                 item(key = "extended-fields") {
                     ExtendedFieldsSection(
+                        volume = volume,
                         expanded = extendedExpanded,
                         onToggle = { extendedExpanded = !extendedExpanded },
                     )
@@ -458,6 +533,14 @@ fun MetadataPage(
                                     )
                                 },
                                 onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Language))) },
+                            )
+                            TagsFieldRow(
+                                volume = volume,
+                                tagLibraryState = tagLibraryState,
+                                onAddTags = addTagsAndRecord,
+                                onRemoveTag = removeVolumeTag,
+                                onOpenLibrary = { tagLibrarySheetOpen = true },
+                                onReset = { update(updateVolume(state, useSuggestion(volume, MetaField.Tags))) },
                             )
                             TextFieldRow(
                                 field = MetaField.CbzName,
@@ -558,6 +641,27 @@ fun MetadataPage(
                 },
             )
         }
+    }
+
+    if (tagLibrarySheetOpen) {
+        TagLibrarySheet(
+            selectedTags = volume.tags,
+            libraryState = tagLibraryState,
+            onToggleTag = { name ->
+                val alreadySelected = volume.tags.any { it.equals(name, ignoreCase = true) }
+                if (alreadySelected) {
+                    removeVolumeTag(name)
+                } else {
+                    addTagsAndRecord(listOf(name))
+                }
+            },
+            onAddSavedTags = { raw -> onTagLibraryChange(addSavedTags(tagLibraryState, raw)) },
+            onRemoveSavedTag = { name -> onTagLibraryChange(removeSavedTag(tagLibraryState, name)) },
+            onToggleFavorite = { name -> onTagLibraryChange(toggleFavoriteTag(tagLibraryState, name)) },
+            onPromoteRecent = { name -> onTagLibraryChange(addSavedTags(tagLibraryState, listOf(name))) },
+            onRemoveRecent = { name -> onTagLibraryChange(removeRecentTag(tagLibraryState, name)) },
+            onDismiss = { tagLibrarySheetOpen = false },
+        )
     }
 }
 
@@ -1187,6 +1291,10 @@ private fun MetadataFieldGroupCard(
     volume: ComicVolume,
     groupTag: String,
     onVolumeUpdate: (ComicVolume) -> Unit,
+    tagLibraryState: TagLibraryState,
+    onAddTags: (List<String>) -> Unit,
+    onRemoveTag: (String) -> Unit,
+    onOpenTagLibrary: () -> Unit,
 ) {
     QuietSection(
         modifier = Modifier
@@ -1212,6 +1320,10 @@ private fun MetadataFieldGroupCard(
                     field = field,
                     volume = volume,
                     onVolumeUpdate = onVolumeUpdate,
+                    tagLibraryState = tagLibraryState,
+                    onAddTags = onAddTags,
+                    onRemoveTag = onRemoveTag,
+                    onOpenTagLibrary = onOpenTagLibrary,
                 )
             }
         }
@@ -1223,6 +1335,10 @@ private fun MetaFieldEditorRow(
     field: MetaField,
     volume: ComicVolume,
     onVolumeUpdate: (ComicVolume) -> Unit,
+    tagLibraryState: TagLibraryState,
+    onAddTags: (List<String>) -> Unit,
+    onRemoveTag: (String) -> Unit,
+    onOpenTagLibrary: () -> Unit,
 ) {
     when (field) {
         MetaField.Title -> TextFieldRow(
@@ -1283,14 +1399,144 @@ private fun MetaFieldEditorRow(
             onValue = { onVolumeUpdate(setMetaValue(volume, MetaField.OutputDir, MetaValue.Text(it))) },
             onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.OutputDir)) },
         )
+
+        MetaField.Tags -> TagsFieldRow(
+            volume = volume,
+            tagLibraryState = tagLibraryState,
+            onAddTags = onAddTags,
+            onRemoveTag = onRemoveTag,
+            onOpenLibrary = onOpenTagLibrary,
+            onReset = { onVolumeUpdate(useSuggestion(volume, MetaField.Tags)) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TagsFieldHeader(
+    title: String,
+    volume: ComicVolume,
+    onOpenLibrary: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val fieldLabel = textOf(MetaField.Tags.textKey)
+    val resetCd = stringResource(R.string.meta_reset_cd, fieldLabel)
+    val libraryCd = stringResource(R.string.meta_tags_library_cd)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        FilledTonalButton(
+            onClick = onOpenLibrary,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag(TAG_META_TAGS_LIBRARY)
+                .semantics { contentDescription = libraryCd },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_bookmarks),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.meta_tags_library_btn),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        MetaActionButton(
+            icon = ImageVector.vectorResource(R.drawable.ic_undo),
+            description = resetCd,
+            onClick = onReset,
+            tag = metaResetTag(MetaField.Tags),
+            enabled = !unchangedFromSuggestion(volume, MetaField.Tags),
+        )
+    }
+}
+
+@Composable
+private fun TagsFieldBody(
+    volume: ComicVolume,
+    tagLibraryState: TagLibraryState,
+    onAddTags: (List<String>) -> Unit,
+    onRemoveTag: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TagChipsEditor(
+            tags = volume.tags,
+            libraryState = tagLibraryState,
+            onAddTags = onAddTags,
+            onRemoveTag = onRemoveTag,
+            inputTag = TAG_META_TAGS_INPUT,
+            addButtonTag = TAG_META_TAGS_ADD,
+            chipTag = ::metaTagChipTag,
+            quickPickTag = ::metaTagQuickPickTag,
+            resetKey = volume.id,
+        )
+        Text(
+            text = stringResource(
+                R.string.meta_suggestion_prefix,
+                suggestionValue(
+                    volume.tagsSug.value?.joinToString(", ")?.ifBlank { null },
+                    volume.tagsSug.source,
+                ),
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .testTag(metaSuggestionTag(MetaField.Tags)),
+        )
+    }
+}
+
+@Composable
+private fun TagsFieldRow(
+    volume: ComicVolume,
+    tagLibraryState: TagLibraryState,
+    onAddTags: (List<String>) -> Unit,
+    onRemoveTag: (String) -> Unit,
+    onOpenLibrary: () -> Unit,
+    onReset: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TagsFieldHeader(
+            title = stringResource(R.string.meta_tags_label),
+            volume = volume,
+            onOpenLibrary = onOpenLibrary,
+            onReset = onReset,
+        )
+        TagsFieldBody(
+            volume = volume,
+            tagLibraryState = tagLibraryState,
+            onAddTags = onAddTags,
+            onRemoveTag = onRemoveTag,
+        )
     }
 }
 
 /**
- * S3 默认折叠的扩展字段说明行（如实交代写入范围，不造假输入框）。
+ * S3 默认折叠的扩展字段说明行（如实交代写入范围、自动 PageCount 与已保留原包标签清单）。
  */
 @Composable
 private fun ExtendedFieldsSection(
+    volume: ComicVolume,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -1329,15 +1575,52 @@ private fun ExtendedFieldsSection(
         }
         if (expanded) {
             HairlineDivider(modifier = Modifier.padding(horizontal = 14.dp))
-            Text(
-                text = stringResource(R.string.workbench_meta_extended_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val srcPageCount = volume.sourcePageCount
+            val pageCountLine = when {
+                volume.pageCount > 0 -> stringResource(
+                    R.string.workbench_meta_extended_pagecount_auto,
+                    volume.pageCount,
+                )
+                srcPageCount != null && srcPageCount > 0 -> stringResource(
+                    R.string.workbench_meta_extended_pagecount_source,
+                    srcPageCount,
+                )
+                else -> stringResource(R.string.workbench_meta_extended_pagecount_none)
+            }
+            val preservedNames = remember(volume.extraComicInfoElements) {
+                volume.extraComicInfoElements.map { it.localName }.distinct()
+            }
+            val preservedLine = if (preservedNames.isNotEmpty()) {
+                stringResource(
+                    R.string.workbench_meta_extended_preserved_tags,
+                    preservedNames.joinToString(", "),
+                )
+            } else {
+                stringResource(R.string.workbench_meta_extended_no_preserved)
+            }
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .testTag(TAG_META_EXTENDED_CONTENT),
-            )
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.workbench_meta_extended_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = pageCountLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = preservedLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -45,6 +45,7 @@ import com.cyanix.pixfold.domain.bench.ActivityKind
 import com.cyanix.pixfold.domain.bench.BenchSection
 import com.cyanix.pixfold.domain.bench.ShelfBatchCapabilities
 import com.cyanix.pixfold.domain.bench.ShelfSeriesGroup
+import com.cyanix.pixfold.domain.bench.TagLibraryState
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
 import com.cyanix.pixfold.domain.bench.buildShelfGroups
 import com.cyanix.pixfold.domain.bench.computeBenchSummary
@@ -144,6 +145,9 @@ fun WorkspaceBenchScreen(
     workspaceTreeUri: String? = null,
     workspaceRootName: String = "",
     foregroundMetaEnqueuer: ((UpdateMetadataTaskRequest) -> Boolean)? = null,
+    tagLibraryState: TagLibraryState = TagLibraryState(),
+    onTagLibraryChange: (TagLibraryState) -> Unit = {},
+    onProbeVolumes: (suspend (List<ComicVolume>) -> List<ComicVolume>)? = null,
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, com.cyanix.pixfold.domain.plan.ExecutionReport) -> Unit = { _, _ -> },
     /** 仅用于单测/预览直达书架多选态。 */
@@ -178,6 +182,66 @@ fun WorkspaceBenchScreen(
     var showBatchMetaPanel by rememberSaveable(benchState.workspaceKey) { mutableStateOf(false) }
     var showBatchCbzPanel by rememberSaveable(benchState.workspaceKey) { mutableStateOf(false) }
     var lastBatchAppliedCount by remember(benchState.workspaceKey) { mutableStateOf<Int?>(null) }
+    var isProbingSelectedCbz by remember(benchState.workspaceKey) { mutableStateOf(false) }
+    var attemptedProbeIds by remember(benchState.workspaceKey) { mutableStateOf<Set<String>>(emptySet()) }
+
+    val batchCapabilities = remember(selectedShelfIds, shelfGroups, collectionsById, volumeByCollectionId) {
+        summarizeShelfBatchCapabilities(
+            selectedIds = selectedShelfIds,
+            shelfGroups = shelfGroups,
+            collectionsById = collectionsById,
+            volumeByCollectionId = volumeByCollectionId,
+        )
+    }
+
+    val activeBatchTargetVolumes = remember(
+        showBatchMetaPanel,
+        showBatchCbzPanel,
+        batchCapabilities,
+        volumeByCollectionId,
+    ) {
+        val ids = when {
+            showBatchCbzPanel -> batchCapabilities.updatableCbzVolumeIds
+            showBatchMetaPanel -> batchCapabilities.selectedVolumeIds
+            else -> emptyList()
+        }
+        ids.mapNotNull { volumeByCollectionId[it] }
+    }
+    val unprobedBatchKey = remember(activeBatchTargetVolumes, attemptedProbeIds) {
+        activeBatchTargetVolumes
+            .filter { !it.comicInfoProbed && it.id !in attemptedProbeIds }
+            .joinToString(",") { it.id }
+    }
+
+    LaunchedEffect(showBatchMetaPanel, showBatchCbzPanel, unprobedBatchKey, onProbeVolumes != null) {
+        val probe = onProbeVolumes
+        if (!showBatchMetaPanel && !showBatchCbzPanel) {
+            attemptedProbeIds = emptySet()
+            isProbingSelectedCbz = false
+            return@LaunchedEffect
+        }
+        if (probe == null || unprobedBatchKey.isEmpty()) {
+            isProbingSelectedCbz = false
+            return@LaunchedEffect
+        }
+        val unprobed = activeBatchTargetVolumes.filter { !it.comicInfoProbed && it.id !in attemptedProbeIds }
+        if (unprobed.isEmpty()) {
+            isProbingSelectedCbz = false
+            return@LaunchedEffect
+        }
+        isProbingSelectedCbz = true
+        try {
+            val probed = probe(unprobed)
+            onBatchVolumesUpdated(probed)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep panel usable even when an optional on-demand SAF probe fails.
+        } finally {
+            attemptedProbeIds = attemptedProbeIds + unprobed.map { it.id }
+            isProbingSelectedCbz = false
+        }
+    }
 
     LaunchedEffect(benchState.section, shelfGroups) {
         if (benchState.section != BenchSection.Shelf) {
@@ -188,15 +252,6 @@ fun WorkspaceBenchScreen(
             val reconciled = reconcileShelfSelection(selectedShelfIds, shelfGroups)
             if (reconciled != selectedShelfIds) selectedShelfIds = reconciled
         }
-    }
-
-    val batchCapabilities = remember(selectedShelfIds, shelfGroups, collectionsById, volumeByCollectionId) {
-        summarizeShelfBatchCapabilities(
-            selectedIds = selectedShelfIds,
-            shelfGroups = shelfGroups,
-            collectionsById = collectionsById,
-            volumeByCollectionId = volumeByCollectionId,
-        )
     }
     val shelfSelectionActive = benchState.section == BenchSection.Shelf &&
         workspaceState is WorkspaceState.Ready &&
@@ -608,6 +663,9 @@ fun WorkspaceBenchScreen(
                 }
                 BatchMetaEditPanel(
                     selectedVolumes = selectedVolumes,
+                    tagLibraryState = tagLibraryState,
+                    onTagLibraryChange = onTagLibraryChange,
+                    isProbingSelectedCbz = isProbingSelectedCbz,
                     onApply = { _, sheet ->
                         onBatchVolumesUpdated(sheet.updatedVolumes)
                         lastBatchAppliedCount = sheet.affectedVolumeCount
@@ -631,6 +689,7 @@ fun WorkspaceBenchScreen(
                     workspaceTreeUri = workspaceTreeUri,
                     workspaceRootName = workspaceRootName,
                     foregroundMetaEnqueuer = foregroundMetaEnqueuer,
+                    isProbingSelectedCbz = isProbingSelectedCbz,
                     onVolumeUpdated = { updated -> onBatchVolumesUpdated(listOf(updated)) },
                     onWorkspaceMutated = onWorkspaceMutated,
                     onActivityRecorded = onActivityRecorded,

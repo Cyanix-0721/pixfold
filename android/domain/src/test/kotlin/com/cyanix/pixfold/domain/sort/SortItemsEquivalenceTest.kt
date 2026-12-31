@@ -31,7 +31,7 @@ class SortItemsEquivalenceTest {
                         a.createdEpochMillis == null && b.createdEpochMillis == null -> 0
                         a.createdEpochMillis == null -> -1
                         b.createdEpochMillis == null -> 1
-                        else -> a.createdEpochMillis!!.compareTo(b.createdEpochMillis!!)
+                        else -> a.createdEpochMillis.compareTo(b.createdEpochMillis)
                     }
                     SortField.Size -> a.sizeBytes.compareTo(b.sizeBytes)
                 }

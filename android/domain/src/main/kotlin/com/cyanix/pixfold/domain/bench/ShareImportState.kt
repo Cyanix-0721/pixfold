@@ -2,6 +2,8 @@ package com.cyanix.pixfold.domain.bench
 
 import com.cyanix.pixfold.domain.model.ImageCollection
 import com.cyanix.pixfold.domain.model.SourceItem
+import com.cyanix.pixfold.domain.source.SUPPORTED_IMAGE_EXTENSIONS
+import com.cyanix.pixfold.domain.source.isSupportedImageMime
 
 /** 外部分享单条目的粗粒度类型（S8，规格 §4.7）。 */
 enum class SharedItemKind {
@@ -55,10 +57,6 @@ sealed interface ShareImportPlan {
     ) : ShareImportPlan
 }
 
-private val SHARED_IMAGE_EXTENSIONS: Set<String> = setOf(
-    "jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "jxl", "tif", "tiff", "heic", "heif",
-)
-
 private val CBZ_MIME_TYPES: Set<String> = setOf(
     "application/vnd.comicbook+zip",
     "application/x-cbz",
@@ -80,13 +78,13 @@ fun classifySharedItem(displayName: String, mimeType: String?): SharedItemKind {
     when {
         ext == "cbz" -> return SharedItemKind.Cbz
         ext == "zip" -> return SharedItemKind.Zip
-        ext in SHARED_IMAGE_EXTENSIONS -> return SharedItemKind.Image
+        ext in SUPPORTED_IMAGE_EXTENSIONS -> return SharedItemKind.Image
     }
     val normalizedMime = mimeType?.lowercase()?.substringBefore(';')?.trim().orEmpty()
     return when {
         normalizedMime in CBZ_MIME_TYPES -> SharedItemKind.Cbz
         normalizedMime in ZIP_MIME_TYPES -> SharedItemKind.Zip
-        normalizedMime.startsWith("image/") && normalizedMime != "image/svg+xml" -> SharedItemKind.Image
+        isSupportedImageMime(normalizedMime) -> SharedItemKind.Image
         else -> SharedItemKind.Unsupported
     }
 }
@@ -221,8 +219,11 @@ private fun imageExtFromMime(mimeType: String?): String {
         ?.removePrefix("image/")
         .orEmpty()
     return when (subtype) {
-        "jpeg", "pjpeg" -> "jpg"
-        "" -> "jpg"
+        "jpeg", "pjpeg", "" -> "jpg"
+        "x-ms-bmp", "bmp" -> "bmp"
+        "x-tiff", "tiff", "tif" -> "tiff"
+        "x-jxl", "jxl" -> "jxl"
+        "avif", "heic", "heif" -> subtype
         else -> subtype
     }
 }

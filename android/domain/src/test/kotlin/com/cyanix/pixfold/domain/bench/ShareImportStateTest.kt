@@ -171,4 +171,44 @@ class ShareImportStateTest {
         assertEquals("file:///cache/a.cbz", singleArc.collection.packedCbz?.uri)
         assertEquals("cbz", singleArc.collection.packedCbz?.ext)
     }
+
+    @Test
+    fun buildShareImportPlan_maps_extended_image_mimes_and_rejects_svg() {
+        val plan = buildShareImportPlan(
+            items = listOf(
+                SharedIncomingItem("file:///cache/1", "noext1", "image/avif", 10L),
+                SharedIncomingItem("file:///cache/2", "noext2", "image/heic", 10L),
+                SharedIncomingItem("file:///cache/3", "noext3", "image/heif", 10L),
+                SharedIncomingItem("file:///cache/4", "noext4", "image/jxl", 10L),
+                SharedIncomingItem("file:///cache/5", "noext5", "image/tiff", 10L),
+                SharedIncomingItem("file:///cache/6", "noext6", "image/x-ms-bmp", 10L),
+                SharedIncomingItem("file:///cache/7", "noext7", "image/jpeg", 10L),
+                SharedIncomingItem("file:///cache/8", "noext8", "image/svg+xml", 10L),
+            ),
+            batchId = "mime-ext",
+        )
+        val loose = assertIs<ShareImportPlan.LooseImagesWorkbench>(plan)
+        assertEquals(
+            listOf("avif", "heic", "heif", "jxl", "tiff", "bmp", "jpg"),
+            loose.collection.images.map { it.ext },
+        )
+        assertEquals(1, loose.source.ignoredCount)
+    }
+
+    @Test
+    fun buildShareImportPlan_maps_remaining_image_mimes_and_flags_temporary_copy() {
+        val plan = buildShareImportPlan(
+            items = listOf(
+                SharedIncomingItem("file:///cache/p", "p", "image/png", 10L),
+                SharedIncomingItem("file:///cache/w", "w", "image/webp", 10L),
+                SharedIncomingItem("file:///cache/g", "g", "image/gif", 10L),
+                SharedIncomingItem("file:///cache/b", "b", "image/bmp", 10L),
+                SharedIncomingItem("file:///cache/j", "j", "image/x-jxl", 10L),
+            ),
+            batchId = "mime-all",
+        )
+        val loose = assertIs<ShareImportPlan.LooseImagesWorkbench>(plan)
+        assertEquals(listOf("png", "webp", "gif", "bmp", "jxl"), loose.collection.images.map { it.ext })
+        assertTrue(loose.source.isTemporaryCopy)
+    }
 }

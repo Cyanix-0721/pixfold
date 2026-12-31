@@ -298,14 +298,14 @@ class HygieneAndShapeTokensTest {
             "CollectionSourceKind", "ShelfStatusKind", "TriageCandidate", "TriageTreeNode",
             "BenchSummary", "ShelfCollectionCard", "ShelfSeriesGroup", "WorkspaceBenchState",
             "WorkbenchTab", "DeliveryEndpoint", "MetadataFieldGroup", "FolderDeliverySummary",
-            "CbzDeliverySummary", "ShelfBatchCapabilities", "BatchMetaDraft", "BatchMetaRowDiff",
+            "CbzDeliverySummary", "ShelfBatchCapabilities", "BatchMetaTagsMode", "BatchMetaDraft", "BatchMetaRowDiff",
             "BatchMetaVolumeRevision", "BatchMetaRevisionSheet", "BatchCbzFieldChange",
             "BatchCbzVolumeDiff", "BatchCbzUpdateSheet", "NamingTemplate", "NamingTemplateCatalog",
             "RenameScope", "BatchRenameRow", "BatchRenameDeskSummary", "ActivityKind",
             "ActivityFilter", "ActivityRecord", "ActivityDayGroup", "PageBadgeKind",
             "ReplaceMatchMode", "AddPagePlacement", "BookPageEntry", "ReplacePair",
             "BookEditDraft", "SharedItemKind", "SharedIncomingItem", "ShareSourceInfo",
-            "ShareImportPlan",
+            "ShareImportPlan", "SavedTag", "TagLibraryState",
         ).map { "com.cyanix.pixfold.domain.bench.$it" }
 
         requiredBenchTypes.forEach { fqcn ->
@@ -317,6 +317,8 @@ class HygieneAndShapeTokensTest {
             "com.cyanix.pixfold.domain.bench.InMemoryActivityHistoryStore",
             "com.cyanix.pixfold.domain.bench.NamingTemplateStore",
             "com.cyanix.pixfold.domain.bench.InMemoryNamingTemplateStore",
+            "com.cyanix.pixfold.domain.bench.TagLibraryStore",
+            "com.cyanix.pixfold.domain.bench.InMemoryTagLibraryStore",
         )
         forbiddenBenchStores.forEach { fqcn ->
             assertFalse(

@@ -5,10 +5,6 @@ import com.cyanix.pixfold.domain.model.SourceItem
 import com.cyanix.pixfold.domain.pack.isComicInfoEntry
 import com.cyanix.pixfold.domain.sort.naturalCompare
 
-private val ARCHIVE_IMAGE_EXTENSIONS: Set<String> = setOf(
-    "jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "jxl", "tif", "tiff", "heic", "heif",
-)
-
 /**
  * 归档（ZIP / CBZ）中央目录中的单条记录（纯 Kotlin 值对象，零 Android 依赖）。
  */
@@ -96,9 +92,7 @@ fun isArchiveImageEntry(entryPath: String, isDirectory: Boolean = false): Boolea
         if (segment.startsWith('.') && segment != ".") return false
     }
     val fileName = segments.last()
-    val dotIndex = fileName.lastIndexOf('.')
-    if (dotIndex <= 0 || dotIndex == fileName.lastIndex) return false
-    return fileName.substring(dotIndex + 1).lowercase() in ARCHIVE_IMAGE_EXTENSIONS
+    return isSupportedImageExtension(fileName)
 }
 
 /**

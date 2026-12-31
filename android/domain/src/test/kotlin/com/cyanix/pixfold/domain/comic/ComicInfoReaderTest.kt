@@ -96,13 +96,46 @@ class ComicInfoReaderTest {
 
     @Test
     fun `a namespace prefixed document still reads its fields`() {
-        // 第三方工具可能加前缀。`getElementsByTagName` 在 namespace-aware 模式下
-        // 匹配的是**限定名**,所以带前缀的包读不到 —— 这里钉住「读不到也不崩,
-        // 且不会把别的字段读串」。真要支持前缀,须改成按 localName 遍历。
         val data = assertNotNull(
-            parseComicInfo("<ci:ComicInfo xmlns:ci='urn:x'><ci:Title>x</ci:Title></ci:ComicInfo>"),
+            parseComicInfo(
+                "<ci:ComicInfo xmlns:ci='urn:x'>" +
+                    "<ci:Title>x</ci:Title>" +
+                    "<ci:Custom attr=\"a&amp;b\">v</ci:Custom>" +
+                    "</ci:ComicInfo>",
+            ),
         )
-        assertNull(data.title, "带前缀的字段当前读不到 —— 已知限制,不是崩溃")
+        assertEquals("x", data.title, "受管字段按 localName 大小写不敏感读取")
+        assertEquals(1, data.extraElements.size)
+        val preserved = data.extraElements.single()
+        assertEquals("custom", preserved.localName)
+        assertTrue(preserved.xml.contains("xmlns:ci=\"urn:x\""), "未知前缀元素须自包含命名空间声明")
+        assertTrue(preserved.xml.contains("attr=\"a&amp;b\""))
+    }
+
+    @Test
+    fun `reads tags pagecount lowercase managed tags cdata and nested pages losslessly`() {
+        val xml = """
+            <ComicInfo>
+              <title>Lower</title>
+              <Summary><![CDATA[x<y]]></Summary>
+              <Tags>全彩, 短篇, full</Tags>
+              <PageCount>120</PageCount>
+              <Pages>
+                <Page Image="0" Type="FrontCover" />
+                <Page Image="1" Type="Story" />
+              </Pages>
+            </ComicInfo>
+        """.trimIndent()
+        val data = assertNotNull(parseComicInfo(xml))
+        assertEquals("Lower", data.title)
+        assertEquals(listOf("全彩", "短篇", "full"), data.tags)
+        assertEquals(120, data.pageCount)
+        assertEquals(listOf("summary", "pages"), data.extraElements.map { it.localName })
+        assertTrue(data.extraElements[0].xml.contains("<![CDATA[x<y]]>"))
+        assertTrue(data.extraElements[1].xml.contains("Type=\"FrontCover\""))
+
+        val zeroPages = assertNotNull(parseComicInfo("<ComicInfo><PageCount>0</PageCount></ComicInfo>"))
+        assertNull(zeroPages.pageCount, "PageCount <= 0 必须忽略为 null")
     }
 
     @Test
@@ -378,6 +411,57 @@ class ComicInfoReaderTest {
         val volume = volumeWith(title = "建议标题", series = "建议系列", writer = "建议作者")
         val filled = applyExistingComicInfo(listOf(volume), probeReturning(entry)).single()
         assertEquals("文件标题", filled.title)
+    }
+
+    @Test
+    fun `preserves local xmlns without duplicating, injects ancestor prefix on nested elements and attributes, and handles mixed content and split CDATA`() {
+        val xml = """
+            <ci:ComicInfo xmlns:ci="urn:x" xmlns:ext="urn:e">
+              <ci:Local xmlns:ci="urn:local">keep</ci:Local>
+              <Wrapper>
+                <ci:Inner>val</ci:Inner>
+              </Wrapper>
+              <AttrHolder ext:k="v">text</AttrHolder>
+              <Mixed>hello<Sub>world</Sub></Mixed>
+              <Note><![CDATA[a]]]]><![CDATA[>b]]></Note>
+              <BlankNest>
+                <Leaf>ok</Leaf>
+              </BlankNest>
+            </ci:ComicInfo>
+        """.trimIndent()
+        val data = assertNotNull(parseComicInfo(xml))
+        val byName = data.extraElements.associateBy { it.localName }
+
+        val localXml = byName.getValue("local").xml
+        assertEquals(1, localXml.split("xmlns:ci=").size - 1, "已自声明 xmlns:ci 时不应重复注入")
+        assertTrue(localXml.contains("xmlns:ci=\"urn:local\""))
+
+        val wrapperXml = byName.getValue("wrapper").xml
+        assertTrue(wrapperXml.contains("xmlns:ci=\"urn:x\""), "嵌套子元素引用祖先前缀时须在保留根注入 xmlns:ci")
+
+        val attrXml = byName.getValue("attrholder").xml
+        assertTrue(attrXml.contains("xmlns:ext=\"urn:e\""), "属性使用祖先前缀时须在保留根注入 xmlns:ext")
+
+        val mixedXml = byName.getValue("mixed").xml
+        assertTrue(mixedXml.contains("hello") && mixedXml.contains("<Sub>world</Sub>"))
+
+        val noteXml = byName.getValue("note").xml
+        assertTrue(noteXml.contains("a") && noteXml.contains("b"))
+        val reparsedNote = assertNotNull(parseComicInfo("<ComicInfo>\n  $noteXml\n</ComicInfo>"))
+        assertTrue(reparsedNote.extraElements.single().xml.contains("]]>"))
+    }
+
+    @Test
+    fun `applyExistingComicInfo updates tagsSug only when existing tags are non-empty`() {
+        val base = volumeWith(title = "T", series = "S", writer = "W")
+            .copy(tagsSug = Suggestion(listOf("旧建议"), "ComicInfo.xml"))
+        val emptyTags = applyExistingComicInfo(listOf(base), probeReturning(ComicInfoData(tags = emptyList()))).single()
+        assertEquals(listOf("旧建议"), emptyTags.tagsSug.value)
+        assertEquals(emptyList<String>(), emptyTags.tags)
+
+        val nonEmptyTags = applyExistingComicInfo(listOf(base), probeReturning(ComicInfoData(tags = listOf("新标签")))).single()
+        assertEquals(listOf("新标签"), nonEmptyTags.tagsSug.value)
+        assertEquals(COMIC_INFO_SOURCE, nonEmptyTags.tagsSug.source)
     }
 
     // ---------- 夹具 ----------

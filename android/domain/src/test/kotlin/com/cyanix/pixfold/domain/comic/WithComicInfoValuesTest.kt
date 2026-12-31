@@ -114,8 +114,43 @@ class WithComicInfoValuesTest {
      */
     @Test
     fun `rebuilding from a synced volume is a no-op`() {
-        val original = volume().copy(title = "标题 & <特殊> 字符", volume = 7, language = LangChoice.Zh)
+        val original = volume().copy(
+            title = "标题 & <特殊> 字符",
+            volume = 7,
+            language = LangChoice.Zh,
+            tags = listOf("全彩", "短篇"),
+            sourcePageCount = 12,
+            extraComicInfoElements = listOf(
+                com.cyanix.pixfold.domain.model.PreservedXmlElement("summary", "<Summary><![CDATA[x<y]]></Summary>"),
+                com.cyanix.pixfold.domain.model.PreservedXmlElement("pages", "<Pages>\n    <Page Image=\"0\" Type=\"FrontCover\" />\n  </Pages>"),
+            ),
+        )
         assertEquals(original, withComicInfoValues(original, ComicInfo.build(original)))
+
+        val dummyPage = com.cyanix.pixfold.domain.model.SourceItem(
+            id = "p1", collectionId = "v", dir = "", baseName = "1", ext = "jpg",
+            sizeBytes = 10L, modifiedEpochMillis = 0L, createdEpochMillis = null, seed = 1,
+        )
+        val withLivePages = original.copy(
+            pages = listOf(dummyPage),
+            pageOrder = com.cyanix.pixfold.domain.sort.pageOrderOf(listOf(dummyPage)),
+            sourcePageCount = null,
+        )
+        assertEquals(withLivePages, withComicInfoValues(withLivePages, ComicInfo.build(withLivePages)))
+    }
+
+    @Test
+    fun `applyBookEditToVolume clears sourcePageCount so deleting all pages omits PageCount`() {
+        val original = volume().copy(sourcePageCount = 15, packedPageCount = 15)
+        val draft = com.cyanix.pixfold.domain.bench.BookEditDraft(
+            basePages = emptyList(),
+            workingPages = emptyList(),
+            deletedCount = 15,
+        )
+        val updated = com.cyanix.pixfold.domain.bench.applyBookEditToVolume(original, draft)
+        assertNull(updated.packedPageCount)
+        assertNull(updated.sourcePageCount)
+        assertEquals(false, ComicInfo.build(updated).contains("<PageCount"))
     }
 
     @Test

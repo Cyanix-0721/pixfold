@@ -76,6 +76,7 @@ class TextKeyMappingTest {
                 TextKey.MetaFieldWriter,
                 TextKey.MetaFieldVolume,
                 TextKey.MetaFieldLanguage,
+                TextKey.MetaFieldTags,
                 TextKey.MetaFieldCbzName,
                 TextKey.MetaFieldOutputDir,
             ),

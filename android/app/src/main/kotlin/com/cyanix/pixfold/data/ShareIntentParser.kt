@@ -454,7 +454,7 @@ private fun queryOpenableMeta(appContext: Context, resolver: ContentResolver, ur
  */
 internal fun sniffFallbackMime(file: File): String? = runCatching {
     if (!file.isFile) return null
-    val header = ByteArray(12)
+    val header = ByteArray(32)
     val len = FileInputStream(file).use { input ->
         var offset = 0
         while (offset < header.size) {
@@ -491,9 +491,43 @@ internal fun sniffFallbackMime(file: File): String? = runCatching {
             header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
             header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() &&
             header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte() -> "image/webp"
+        len >= 2 && header[0] == 'B'.code.toByte() && header[1] == 'M'.code.toByte() -> "image/bmp"
+        len >= 4 && (
+            (header[0] == 0x49.toByte() && header[1] == 0x49.toByte() &&
+                header[2] == 0x2A.toByte() && header[3] == 0x00.toByte()) ||
+                (header[0] == 0x4D.toByte() && header[1] == 0x4D.toByte() &&
+                    header[2] == 0x00.toByte() && header[3] == 0x2A.toByte())
+            ) -> "image/tiff"
+        len >= 2 && header[0] == 0xFF.toByte() && header[1] == 0x0A.toByte() -> "image/jxl"
+        len >= 12 &&
+            header[0] == 0x00.toByte() && header[1] == 0x00.toByte() &&
+            header[2] == 0x00.toByte() && header[3] == 0x0C.toByte() &&
+            header[4] == 0x4A.toByte() && header[5] == 0x58.toByte() &&
+            header[6] == 0x4C.toByte() && header[7] == 0x20.toByte() &&
+            header[8] == 0x0D.toByte() && header[9] == 0x0A.toByte() &&
+            header[10] == 0x87.toByte() && header[11] == 0x0A.toByte() -> "image/jxl"
+        len >= 12 &&
+            header[4] == 'f'.code.toByte() && header[5] == 't'.code.toByte() &&
+            header[6] == 'y'.code.toByte() && header[7] == 'p'.code.toByte() -> sniffIsoBmffBrandMime(header, len)
         else -> null
     }
 }.getOrNull()
+
+private fun sniffIsoBmffBrandMime(header: ByteArray, len: Int): String? {
+    val brands = HashSet<String>()
+    brands += String(header, 8, 4, Charsets.US_ASCII).lowercase()
+    var pos = 16
+    while (pos + 4 <= len) {
+        brands += String(header, pos, 4, Charsets.US_ASCII).lowercase()
+        pos += 4
+    }
+    return when {
+        "avif" in brands || "avis" in brands -> "image/avif"
+        "heic" in brands || "heix" in brands || "hevc" in brands || "hevx" in brands -> "image/heic"
+        "heif" in brands || "heim" in brands || "heis" in brands || "mif1" in brands || "msf1" in brands -> "image/heif"
+        else -> null
+    }
+}
 
 private fun openStreamForUri(appContext: Context, resolver: ContentResolver, uri: Uri): InputStream? =
     if (uri.scheme == ContentResolver.SCHEME_FILE) {

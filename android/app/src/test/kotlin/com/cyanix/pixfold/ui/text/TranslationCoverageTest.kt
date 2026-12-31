@@ -299,6 +299,7 @@ class TranslationCoverageTest {
             "MetaFieldWriter",
             "MetaFieldVolume",
             "MetaFieldLanguage",
+            "MetaFieldTags",
             "WarnIllegalCharSeparator",
         )
 

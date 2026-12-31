@@ -51,6 +51,11 @@ val NUMBERING_META_FIELDS: List<MetaField> = listOf(
     MetaField.Language,
 )
 
+/** 标签元数据字段（写入 ComicInfo.xml，独立成卡渲染）。 */
+val TAGS_META_FIELDS: List<MetaField> = listOf(
+    MetaField.Tags,
+)
+
 /** 输出路径与文件名元数据字段（不写入 ComicInfo.xml）。 */
 val OUTPUT_META_FIELDS: List<MetaField> = listOf(
     MetaField.CbzName,
@@ -58,7 +63,8 @@ val OUTPUT_META_FIELDS: List<MetaField> = listOf(
 )
 
 /** 写入 ComicInfo.xml 的全部元数据字段。 */
-val COMIC_INFO_META_FIELDS: List<MetaField> = IDENTITY_META_FIELDS + NUMBERING_META_FIELDS
+val COMIC_INFO_META_FIELDS: List<MetaField> =
+    IDENTITY_META_FIELDS + NUMBERING_META_FIELDS + TAGS_META_FIELDS
 
 /**
  * 根据集合来源与系列归属给出默认交付终点（建议 ≠ 事实，用户可随时切换）。

@@ -229,6 +229,42 @@ class ShelfBatchStateTest {
     }
 
     @Test
+    fun `batch meta tags append replace clear and override semantics`() {
+        val v1 = comicVolumesFrom(listOf(folderCollection("v1", "V1")), "Root", { false }).single()
+            .copy(tags = listOf("全彩", "Short"))
+        val v2 = comicVolumesFrom(listOf(folderCollection("v2", "V2")), "Root", { false }).single()
+            .copy(tags = listOf("保留"), overridden = setOf(MetaField.Tags))
+
+        val appendSheet = buildBatchMetaRevisionSheet(
+            listOf(v1, v2),
+            BatchMetaDraft(tags = listOf("short", "汉化"), tagsMode = BatchMetaTagsMode.Append),
+        )
+        assertEquals(listOf("全彩", "Short", "汉化"), appendSheet.updatedVolumes[0].tags)
+        assertEquals(listOf("保留"), appendSheet.updatedVolumes[1].tags)
+        assertEquals(1, appendSheet.skippedExceptionVolumeCount)
+
+        val replaceClearDraft = BatchMetaDraft(tags = emptyList(), tagsMode = BatchMetaTagsMode.Replace)
+        assertTrue(replaceClearDraft.hasAnyActiveField)
+        val clearSheet = buildBatchMetaRevisionSheet(listOf(v1, v2), replaceClearDraft.copy(forceOverrideExceptions = true))
+        assertEquals(emptyList(), clearSheet.updatedVolumes[0].tags)
+        assertEquals(emptyList(), clearSheet.updatedVolumes[1].tags)
+        assertFalse(MetaField.Tags in clearSheet.updatedVolumes[1].overridden)
+    }
+
+    @Test
+    fun `batch cbz update sheet detects tag diffs`() {
+        val cbz = cbzCollection("cbz-t", "Tagged")
+        val vol = comicVolumesFrom(listOf(cbz), "Root", { true }).single().copy(
+            tagsSug = Suggestion(listOf("旧标签"), "ComicInfo"),
+            tags = listOf("新标签"),
+        )
+        val sheet = buildBatchCbzUpdateSheet(listOf(vol))
+        assertEquals(1, sheet.changedVolumeCount)
+        assertTrue(sheet.entries.single().fieldChanges.any { it.field == MetaField.Tags })
+        assertTrue(sheet.entries.single().plan.comicInfoXml.contains("<Tags>新标签</Tags>"))
+    }
+
+    @Test
     fun `batch meta revision covers writer title fallback seriesName and zero-change rows`() {
         val c1 = folderCollection("v1", "Vol 01")
         val c2 = folderCollection("v2", "Vol 02")
@@ -351,6 +387,52 @@ class ShelfBatchStateTest {
             expandedFolders = emptySet(),
         )
         assertEquals(state, restoreSelectedCollectionsToTriage(state, setOf("other")))
+    }
+    @Test
+    fun `batch meta revision covers tags volume cbzName title values, empty series group, and reconcile subset`() {
+        val c1 = folderCollection("sv1", "Vol 01")
+        val base = comicVolumesFrom(listOf(c1), "Root", { false }).single().copy(
+            title = "标题1",
+            volume = 5,
+            cbzFileName = "vol5.cbz",
+            tags = listOf("全彩"),
+        )
+        val sheet = buildBatchMetaRevisionSheet(
+            selectedVolumes = listOf(base),
+            draft = BatchMetaDraft(tags = listOf("短篇"), tagsMode = BatchMetaTagsMode.Append),
+        )
+        val diff = sheet.volumeRevisions.single().rows.single()
+        assertEquals("sv1", diff.volumeId)
+        assertEquals("全彩", diff.beforeText)
+        assertEquals("全彩, 短篇", diff.afterText)
+
+        val emptyGroup = ShelfSeriesGroup(
+            key = "empty",
+            name = "Empty",
+            isLooseGroup = false,
+            cards = emptyList(),
+        )
+        assertFalse(isSeriesFullySelected(setOf("sv1"), emptyGroup))
+
+        val nonEmptyGroup = ShelfSeriesGroup(
+            key = "g1",
+            name = "G1",
+            isLooseGroup = false,
+            cards = listOf(card("sv1"), card("sv2")),
+        )
+        assertEquals(setOf("sv1"), reconcileShelfSelection(setOf("sv1", "gone"), listOf(nonEmptyGroup)))
+
+        val cbzVol = comicVolumesFrom(listOf(cbzCollection("sv-c", "C")), "Root", { true }).single()
+        val cbzSheet = buildBatchCbzUpdateSheet(
+            listOf(
+                cbzVol.copy(
+                    titleSug = Suggestion("OldTitle", "ComicInfo"),
+                    title = "NewTitle",
+                    cbzFileName = "new.cbz",
+                ),
+            ),
+        )
+        assertEquals("OldTitle", cbzSheet.entries.single().fieldChanges.first { it.field == MetaField.Title }.beforeText)
     }
 }
 
