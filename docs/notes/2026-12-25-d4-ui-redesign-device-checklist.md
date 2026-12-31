@@ -192,7 +192,7 @@
 
 ## r14 真机核对项（`d4/rich-formats-and-metadata` · 2026-12-31 PJX110 Release R8 验收通过）
 
-> 分支：`d4/rich-formats-and-metadata`（基于 `96b0f29` + `CircleShape` 胶囊标签与 `#r14-1` 修复，未提交 / 未合并 `dev` / 未推送）；安装包 `app-release-debugsigned.apk`（`6,381,737 B`）。全程保护 `/sdcard/test`（`17` 目录/`2671` 文件 + 4 基线 CBZ）与 `/sdcard/test2/子産み島2&3_unzip.cbz`（`2346327 5078975334`），所有写盘/分享仅在临时造样 `r14_*` 上完成并已清除；前后基线字节级一致、`logcat -b crash -d` `0` 行、`/data/local/tmp` 残留 `0`。
+> 分支：`d4/rich-formats-and-metadata`（已合回 `dev`（`314f0ea`），分支已删，待推送）；安装包 `app-release-debugsigned.apk`（`6,381,737 B`）。全程保护 `/sdcard/test`（`17` 目录/`2671` 文件 + 4 基线 CBZ）与 `/sdcard/test2/子産み島2&3_unzip.cbz`（`2346327 5078975334`），所有写盘/分享仅在临时造样 `r14_*` 上完成并已清除；前后基线字节级一致、`logcat -b crash -d` `0` 行、`/data/local/tmp` 残留 `0`。
 
 - [x] **单本「信息」页 `标签` 卡片与 `扩展字段`**（2026-12-31 PJX110 Release R8 通过）：全部按钮 `≥ 48dp`（`标签库` `90.6×48.0dp`、`恢复建议值`/`+` `48.0×48.0dp`、输入框 `247.1×56.0dp`）；`CircleShape` 无边框 `secondaryContainer` 胶囊标签与描边快捷常用胶囊在竖屏、批量设置及横屏双栏（6 枚 `origA..3302`）均无裁切；`扩展字段` 正确显示 `PageCount：打包时自动写入（3 页）` 与 `已无损保留原包额外标签：summary, web, pages`；`交付` XML 预览顺序符合 Anansi v2.1。
 - [x] **常用标签库 `TagLibrarySheet` 与 R8 冷启持久化**（2026-12-31 PJX110 Release R8 通过）：顶部输入 `9901,9902` 经 Gboard 自动转全角 `，`，零丢字拆为 `9901`/`9902`（抽屉保持打开，按钮均 `48.0×48.0dp`）；收藏 `9901`、删 `9902` 后 `am force-stop` 冷启并切至 `test2`，**`9901` 仍保留在 `收藏` 且出现在 `快捷常用`**（实证 R8 `StoredSavedTag`/`StoredTagLibrary` keep 与跨工作区持久化生效）；卷上选用 `9901` 后从库删除仍保留卷芯片；收尾已清空全部测试标签。
