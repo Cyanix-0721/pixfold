@@ -7,6 +7,11 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ListItemColors
@@ -23,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -47,6 +53,24 @@ import kotlinx.coroutines.withContext
  * 从而补上 `1.dp` `outlineVariant` 描边来维持层级边界。
  */
 val LocalIsPureBlack = compositionLocalOf { false }
+
+/**
+ * 是否忽略各方向屏幕挖孔留白（`settings.ignoreDisplayCutout`）。
+ * 开启时 [pixFoldSafeDrawingInsets] 仅保留 `systemBars ∪ ime`，释放横屏侧边/顶底挖孔区域。
+ */
+val LocalIgnoreDisplayCutout = staticCompositionLocalOf { false }
+
+/**
+ * 响应 [LocalIgnoreDisplayCutout] 的安全区 [WindowInsets]。
+ * 外部显式传入 `contentInsets` 的测试与预览调用方不受影响。
+ */
+@Composable
+fun pixFoldSafeDrawingInsets(): WindowInsets =
+    if (LocalIgnoreDisplayCutout.current) {
+        WindowInsets.systemBars.union(WindowInsets.ime)
+    } else {
+        WindowInsets.safeDrawing
+    }
 
 /** 当前主题解析得到的种子色 ARGB；`null` 表示尚未由外层 [PixFoldTheme] 注入。 */
 val LocalThemeSeedArgb = compositionLocalOf<Int?> { null }
@@ -176,6 +200,7 @@ fun PixFoldTheme(
     CompositionLocalProvider(
         LocalIsPureBlack provides isPureBlack,
         LocalThemeSeedArgb provides seedArgb,
+        LocalIgnoreDisplayCutout provides settings.ignoreDisplayCutout,
     ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,

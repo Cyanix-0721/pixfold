@@ -20,6 +20,8 @@
     <string name="settings_color_spec">色彩标准</string>
     <string name="settings_pure_black">深色使用纯黑背景</string>
     <string name="settings_pure_black_desc">OLED 更省电；边框勾勒层级</string>
+    <string name="settings_ignore_cutout">忽略屏幕挖孔留白</string>
+    <string name="settings_ignore_cutout_desc">不避让挖孔，释放侧边空间</string>
     <string name="settings_section_language">语言</string>
     <string name="settings_language">语言</string>
     <string name="settings_section_behavior">行为</string>

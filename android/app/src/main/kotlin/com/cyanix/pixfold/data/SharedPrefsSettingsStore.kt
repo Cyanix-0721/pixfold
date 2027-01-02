@@ -42,6 +42,7 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
         preferredRefreshRateHz = readNullablePositiveInt(KEY_REFRESH_RATE_HZ),
         cleanCacheOnLaunch = readCleanCacheOnLaunch(),
         diskCacheLimitMb = readNullablePositiveInt(KEY_DISK_CACHE_LIMIT_MB),
+        ignoreDisplayCutout = prefs.getBoolean(KEY_IGNORE_DISPLAY_CUTOUT, false),
     )
 
     override fun save(settings: PixFoldSettings) {
@@ -64,6 +65,7 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
             putBoolean(KEY_CLEAN_CACHE_ON_LAUNCH, settings.cleanCacheOnLaunch)
             remove(KEY_DISK_CACHE_AUTO_CLEAN)
             putNullablePositiveInt(KEY_DISK_CACHE_LIMIT_MB, settings.diskCacheLimitMb)
+            putBoolean(KEY_IGNORE_DISPLAY_CUTOUT, settings.ignoreDisplayCutout)
         }
     }
 
@@ -115,5 +117,6 @@ class SharedPrefsSettingsStore(context: Context) : SettingsStore {
         const val KEY_CLEAN_CACHE_ON_LAUNCH = "clean_cache_on_launch"
         const val KEY_DISK_CACHE_AUTO_CLEAN = "disk_cache_auto_clean"
         const val KEY_DISK_CACHE_LIMIT_MB = "disk_cache_limit_mb"
+        const val KEY_IGNORE_DISPLAY_CUTOUT = "ignore_display_cutout"
     }
 }

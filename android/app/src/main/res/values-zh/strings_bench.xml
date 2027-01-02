@@ -408,6 +408,9 @@
     <!-- ============ 书架折叠检索与整理筛选 ============ -->
     <string name="shelf_search_cd">搜索与筛选书架</string>
     <string name="shelf_search_active_cd">搜索与筛选书架（已启用筛选）</string>
+    <string name="shelf_search_rail_idle">搜索与筛选</string>
+    <string name="shelf_search_rail_active">筛选中 · %1$d / %2$d</string>
+    <string name="shelf_filter_collapse">收起筛选</string>
     <string name="shelf_filter_query_placeholder">搜索标题、系列、作者、标签…</string>
     <string name="shelf_filter_query_clear_cd">清空搜索关键词</string>
     <string name="shelf_filter_probing">正在读取 CBZ 元数据…</string>

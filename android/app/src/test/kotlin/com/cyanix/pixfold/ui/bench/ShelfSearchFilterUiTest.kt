@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -311,5 +312,45 @@ class ShelfSearchFilterUiTest {
         val code = file.readLines().map { it.substringBefore("//") }.joinToString("\n")
         assertFalse(code.contains("horizontalScroll"), "ShelfFilterPanel 不得使用 horizontalScroll")
         assertFalse(code.contains("RoundedCornerShape("), "ShelfFilterPanel 不得硬编码 RoundedCornerShape(")
+    }
+
+    @Test
+    fun `portrait search button contentDescription reflects filterState isActive rather than expansion`() {
+        val sample = buildR15SampleShelf()
+        val idleCd = TestText.of(R.string.shelf_search_cd)
+        val activeCd = TestText.of(R.string.shelf_search_active_cd)
+        rule.setContent {
+            PixFoldNativeTestHost(settings = lightSettings) {
+                WorkspaceBenchScreen(
+                    workspaceState = WorkspaceState.Ready(sample.handle, sample.collections),
+                    benchState = sample.benchState,
+                    onBenchStateChange = {},
+                    onPickWorkspace = {},
+                    onOpenWorkspaceList = {},
+                    onStartScan = {},
+                    onOpenCollection = {},
+                    onOpenActivity = {},
+                    onOpenSettings = {},
+                    volumeByCollectionId = sample.volumes,
+                    tagLibraryState = sample.tagLibrary,
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        fun searchCd(): List<String> = rule.onNodeWithTag(TAG_BENCH_SEARCH)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.ContentDescription]
+
+        assertEquals(listOf(idleCd), searchCd(), "收起且未激活筛选时应播报默认搜索描述")
+
+        rule.onNodeWithTag(TAG_BENCH_SEARCH).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(idleCd), searchCd(), "展开但未激活任何筛选条件时不得误播报已启用筛选")
+
+        rule.onNodeWithTag(shelfTagFilterTag("全彩")).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(activeCd), searchCd(), "选中筛选条件后应播报已启用筛选")
     }
 }

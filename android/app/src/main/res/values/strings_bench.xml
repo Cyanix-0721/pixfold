@@ -436,6 +436,9 @@
     <!-- ============ Shelf search & filter ============ -->
     <string name="shelf_search_cd">Search and filter shelf</string>
     <string name="shelf_search_active_cd">Search and filter shelf (active)</string>
+    <string name="shelf_search_rail_idle">Search &amp; filter</string>
+    <string name="shelf_search_rail_active" tools:ignore="PluralsCandidate">Filtered · %1$d / %2$d</string>
+    <string name="shelf_filter_collapse">Hide filters</string>
     <string name="shelf_filter_query_placeholder">Search title, series, author, tag…</string>
     <string name="shelf_filter_query_clear_cd">Clear search text</string>
     <string name="shelf_filter_probing">Reading CBZ metadata…</string>

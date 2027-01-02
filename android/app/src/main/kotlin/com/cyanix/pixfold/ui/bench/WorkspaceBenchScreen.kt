@@ -1,26 +1,33 @@
 package com.cyanix.pixfold.ui.bench
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.BatchCbzUpdateSessionController
 import com.cyanix.pixfold.R
@@ -73,6 +81,7 @@ import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
 import com.cyanix.pixfold.ui.components.adaptiveShelfColumnCount
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 /** R8 安全的 `Set<String>` Saver（仅使用 `ArrayList<String>`）。 */
 private val StringSetSaver: Saver<Set<String>, ArrayList<String>> = Saver(
@@ -189,7 +198,7 @@ fun WorkspaceBenchScreen(
     initialShelfFilter: ShelfFilterState = ShelfFilterState(),
     /** 仅用于单测/预览默认展开书架筛选面板。 */
     initialShelfFilterExpanded: Boolean = false,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
 ) {
     val topInset = contentInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     val bodyInsets = contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
@@ -241,6 +250,12 @@ fun WorkspaceBenchScreen(
     }
     val visibleShelfIds = remember(shelfGroups) {
         shelfGroups.flatMap { group -> group.cards.map { it.collectionId } }.toSet()
+    }
+    val totalShelfCount = remember(unfilteredShelfGroups) {
+        unfilteredShelfGroups.sumOf { it.cards.size }
+    }
+    val matchedShelfCount = remember(shelfGroups) {
+        shelfGroups.sumOf { it.cards.size }
     }
     var selectedShelfIds by rememberSaveable(benchState.workspaceKey, stateSaver = StringSetSaver) {
         mutableStateOf(initialSelectedShelfIds)
@@ -413,7 +428,7 @@ fun WorkspaceBenchScreen(
     }
     val onClearShelfFilter: () -> Unit = { filterState = ShelfFilterState() }
     val searchIconButton: @Composable () -> Unit = {
-        val active = isFilterExpanded || filterState.isActive
+        val highlighted = isFilterExpanded || filterState.isActive
         IconButton(
             onClick = { isFilterExpanded = !isFilterExpanded },
             colors = if (!isFilterExpanded && filterState.isActive) {
@@ -426,12 +441,14 @@ fun WorkspaceBenchScreen(
             },
             modifier = Modifier
                 .testTag(TAG_BENCH_SEARCH)
-                .semantics { contentDescription = if (active) searchActiveCd else searchCd },
+                .semantics {
+                    contentDescription = if (filterState.isActive) searchActiveCd else searchCd
+                },
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_search),
                 contentDescription = null,
-                tint = if (active) {
+                tint = if (highlighted) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -477,9 +494,6 @@ fun WorkspaceBenchScreen(
                             BookplateTopBar(
                                 title = "PixFold",
                                 actions = {
-                                    if (showSearchButton) {
-                                        searchIconButton()
-                                    }
                                     IconButton(
                                         onClick = onOpenActivity,
                                         modifier = Modifier
@@ -575,14 +589,58 @@ fun WorkspaceBenchScreen(
                                         compactGrid = metrics.isCompactHeight,
                                         modifier = Modifier.padding(horizontal = 4.dp),
                                     )
-                                } else if (recentCollection != null && !filterState.isActive) {
-                                    ContinueLastRow(
-                                        collection = recentCollection,
-                                        volume = volumeByCollectionId[recentCollection.id],
-                                        probedSource = probedByCollectionId[recentCollection.id],
-                                        onClick = { onOpenCollection(recentCollection.id) },
-                                        compactLayout = true,
-                                    )
+                                } else {
+                                    if (isFilterExpanded && unfilteredShelfGroups.isNotEmpty()) {
+                                        ShelfRailSearchField(
+                                            filterState = filterState,
+                                            isProbing = isProbingShelfCbz,
+                                            probedCount = probedShelfCbzCount,
+                                            totalArchiveCount = shelfCbzVolumes.size,
+                                            onFilterChange = { filterState = it },
+                                        )
+                                    } else {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (unfilteredShelfGroups.isNotEmpty()) {
+                                                ShelfRailSearchButton(
+                                                    isFilterActive = filterState.isActive,
+                                                    matchedCount = matchedShelfCount,
+                                                    totalCount = totalShelfCount,
+                                                    contentDescriptionText = if (filterState.isActive) {
+                                                        searchActiveCd
+                                                    } else {
+                                                        searchCd
+                                                    },
+                                                    onClick = { isFilterExpanded = true },
+                                                )
+                                            }
+                                            if (filterState.isActive) {
+                                                TextButton(
+                                                    onClick = onClearShelfFilter,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag(TAG_SHELF_FILTER_CLEAR),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.shelf_filter_empty_clear),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
+                                            } else if (recentCollection != null) {
+                                                ContinueLastRow(
+                                                    collection = recentCollection,
+                                                    volume = volumeByCollectionId[recentCollection.id],
+                                                    probedSource = probedByCollectionId[recentCollection.id],
+                                                    onClick = { onOpenCollection(recentCollection.id) },
+                                                    compactLayout = true,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -615,50 +673,69 @@ fun WorkspaceBenchScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
 
-                            BenchSection.Shelf -> ShelfSectionContent(
-                                collections = readyState.collections,
-                                benchState = benchState,
-                                shelfGroups = shelfGroups,
-                                volumeByCollectionId = volumeByCollectionId,
-                                probedByCollectionId = probedByCollectionId,
-                                selectedShelfIds = selectedShelfIds,
-                                batchNoticeCount = lastBatchAppliedCount,
-                                onDismissBatchNotice = { lastBatchAppliedCount = null },
-                                onToggleSelect = { id ->
-                                    lastBatchAppliedCount = null
-                                    selectedShelfIds = toggleShelfSelection(selectedShelfIds, id)
-                                },
-                                onToggleSeries = { group ->
-                                    lastBatchAppliedCount = null
-                                    selectedShelfIds = toggleSeriesSelection(selectedShelfIds, group)
-                                },
-                                onBenchStateChange = onBenchStateChange,
-                                onOpenCollection = { id ->
-                                    onBenchStateChange(markRecentCollection(benchState, id))
-                                    onOpenCollection(id)
-                                },
-                                onOpenCollectionRename = { id ->
-                                    onBenchStateChange(markRecentCollection(benchState, id))
-                                    onOpenCollectionRename(id)
-                                },
-                                onOpenCollectionPack = { id ->
-                                    onBenchStateChange(markRecentCollection(benchState, id))
-                                    onOpenCollectionPack(id)
-                                },
-                                columns = adaptiveShelfColumnCount(rightPaneWidth),
-                                showContinueLastInList = false,
-                                filterState = filterState,
-                                isFilterExpanded = isFilterExpanded,
-                                isProbingFilterCbz = isProbingShelfCbz,
-                                probedFilterArchiveCount = probedShelfCbzCount,
-                                totalFilterArchiveCount = shelfCbzVolumes.size,
-                                unfilteredShelfGroups = unfilteredShelfGroups,
-                                availableFilterTags = availableFilterTags,
-                                onFilterChange = { filterState = it },
-                                onToggleFilterExpanded = { isFilterExpanded = !isFilterExpanded },
-                                onClearFilter = onClearShelfFilter,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            BenchSection.Shelf -> if (
+                                isFilterExpanded &&
+                                !shelfSelectionActive &&
+                                unfilteredShelfGroups.isNotEmpty()
+                            ) {
+                                ShelfFilterFullPane(
+                                    filterState = filterState,
+                                    matchedCount = matchedShelfCount,
+                                    totalCount = totalShelfCount,
+                                    seriesGroups = unfilteredShelfGroups,
+                                    availableTags = availableFilterTags,
+                                    onFilterChange = { filterState = it },
+                                    onCollapse = { isFilterExpanded = false },
+                                    onClearAll = onClearShelfFilter,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                ShelfSectionContent(
+                                    collections = readyState.collections,
+                                    benchState = benchState,
+                                    shelfGroups = shelfGroups,
+                                    volumeByCollectionId = volumeByCollectionId,
+                                    probedByCollectionId = probedByCollectionId,
+                                    selectedShelfIds = selectedShelfIds,
+                                    batchNoticeCount = lastBatchAppliedCount,
+                                    onDismissBatchNotice = { lastBatchAppliedCount = null },
+                                    onToggleSelect = { id ->
+                                        lastBatchAppliedCount = null
+                                        selectedShelfIds = toggleShelfSelection(selectedShelfIds, id)
+                                    },
+                                    onToggleSeries = { group ->
+                                        lastBatchAppliedCount = null
+                                        selectedShelfIds = toggleSeriesSelection(selectedShelfIds, group)
+                                    },
+                                    onBenchStateChange = onBenchStateChange,
+                                    onOpenCollection = { id ->
+                                        onBenchStateChange(markRecentCollection(benchState, id))
+                                        onOpenCollection(id)
+                                    },
+                                    onOpenCollectionRename = { id ->
+                                        onBenchStateChange(markRecentCollection(benchState, id))
+                                        onOpenCollectionRename(id)
+                                    },
+                                    onOpenCollectionPack = { id ->
+                                        onBenchStateChange(markRecentCollection(benchState, id))
+                                        onOpenCollectionPack(id)
+                                    },
+                                    columns = adaptiveShelfColumnCount(rightPaneWidth),
+                                    showContinueLastInList = false,
+                                    filterPlacement = ShelfFilterPlacement.None,
+                                    filterState = filterState,
+                                    isFilterExpanded = isFilterExpanded,
+                                    isProbingFilterCbz = isProbingShelfCbz,
+                                    probedFilterArchiveCount = probedShelfCbzCount,
+                                    totalFilterArchiveCount = shelfCbzVolumes.size,
+                                    unfilteredShelfGroups = unfilteredShelfGroups,
+                                    availableFilterTags = availableFilterTags,
+                                    onFilterChange = { filterState = it },
+                                    onToggleFilterExpanded = { isFilterExpanded = !isFilterExpanded },
+                                    onClearFilter = onClearShelfFilter,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     },
                 )
@@ -989,6 +1066,69 @@ private fun ReadyWorkspaceContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 横屏双栏书架左栏「搜索与筛选」控制按钮：使左栏顶栏恒定保持 2 枚全局图标，
+ * 避免在挖孔屏窄左栏中挤压 `PixFold` 标题。
+ */
+@Composable
+private fun ShelfRailSearchButton(
+    isFilterActive: Boolean,
+    matchedCount: Int,
+    totalCount: Int,
+    contentDescriptionText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (isFilterActive) {
+        stringResource(R.string.shelf_search_rail_active, matchedCount, totalCount)
+    } else {
+        stringResource(R.string.shelf_search_rail_idle)
+    }
+    val buttonModifier = modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .testTag(TAG_BENCH_SEARCH)
+        .semantics { contentDescription = contentDescriptionText }
+    if (isFilterActive) {
+        FilledTonalButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.withTnum(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = buttonModifier,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.withTnum(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

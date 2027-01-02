@@ -180,6 +180,54 @@ class SettingsAndLicensesPolishTest {
     }
 
     @Test
+    fun `settingsScreen ignore cutout description stays single line at 361dp in zh`() {
+        rule.setContent {
+            PixFoldNativeTestHost(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Light,
+                    accent = AccentChoice.Default,
+                ),
+                fontScale = 1.0f,
+            ) {
+                SettingsScreen(
+                    settings = PixFoldSettings(
+                        themeMode = ThemeMode.Light,
+                        accent = AccentChoice.Default,
+                    ),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TAG_SETTINGS_IGNORE_CUTOUT).performScrollTo()
+        rule.waitForIdle()
+
+        val descText = TestText.of(R.string.settings_ignore_cutout_desc)
+        val descNode = rule.onNodeWithText(descText, useUnmergedTree = true)
+        descNode.assertIsDisplayed()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        descNode.fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(layouts)
+        val layout = layouts.firstOrNull()
+        assertTrue(layout != null, "应能读取 settings_ignore_cutout_desc 的 TextLayoutResult")
+        assertEquals(
+            1,
+            layout.lineCount,
+            "361dp @ 1.0x 中文下 settings_ignore_cutout_desc 应保持单行（实际 lineCount=${layout.lineCount}, text=\"$descText\"）",
+        )
+
+        assertAllNodesFitViewport(rule)
+        assertAccessibleTargets(rule)
+    }
+
+    @Test
     @Config(sdk = [36], qualifiers = PixFoldUiTestDefaults.QUALIFIER_EN_PHONE)
     fun `settingsScreen pure black description wraps cleanly without orphan word at 361dp in en`() {
         rule.setContent {

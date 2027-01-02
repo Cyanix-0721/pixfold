@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -133,6 +132,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 /**
  * M3 禁用态内容的不透明度(Material Design 规范值 38%)。
@@ -179,6 +179,7 @@ const val TAG_SETTINGS_COLOR_STYLE = "settings-color-style"
 const val TAG_SETTINGS_COLOR_STYLE_SWATCH = "settings-color-style-swatch"
 const val TAG_SETTINGS_COLOR_SPEC = "settings-color-spec"
 const val TAG_SETTINGS_PURE_BLACK = "settings-pure-black"
+const val TAG_SETTINGS_IGNORE_CUTOUT = "settings-ignore-cutout"
 const val TAG_SETTINGS_LANGUAGE = "settings-language"
 
 /** 网格默认列数:竖屏 / 横屏两行(用户 2026-09-26 第二轮裁决「设置里竖屏横屏分出 2 个选项」)。 */
@@ -242,7 +243,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenLicenses: () -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     versionName: String = BuildConfig.VERSION_NAME,
     versionCode: Int = BuildConfig.VERSION_CODE,
     supportedRefreshRates: List<Int> = rememberSupportedRefreshRates(),
@@ -354,7 +355,7 @@ fun SettingsScreen(
                 iconTone = SettingIconTone.Appearance,
                 checked = settings.monetEnabled,
                 tag = TAG_SETTINGS_MONET,
-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 6),
                 recordThemeTransitionOrigin = true,
                 // 走 withMonet 而不是 copy(accent=...) —— 由模型统一维护
                 // "开 Monet 即强调色跟随系统"的不变式(见 PixFoldSettings)。
@@ -366,7 +367,7 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_palette,
                 iconTone = SettingIconTone.Appearance,
                 tag = TAG_SETTINGS_ACCENT,
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 6),
                 options = AccentChoice.entries.map { it to stringResource(accentLabel(it)) },
                 recordThemeTransitionOrigin = true,
                 onSelect = { onChange(settings.withAccent(it)) },
@@ -389,7 +390,7 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_tune,
                 iconTone = SettingIconTone.Appearance,
                 tag = TAG_SETTINGS_COLOR_STYLE,
-                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
                 options = ColorStyle.entries.map { it to stringResource(colorStyleLabel(it)) },
                 recordThemeTransitionOrigin = true,
                 onSelect = { onChange(settings.copy(colorStyle = it)) },
@@ -417,7 +418,7 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_layers,
                 iconTone = SettingIconTone.Appearance,
                 tag = TAG_SETTINGS_COLOR_SPEC,
-                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
                 options = ColorSpecVersion.entries.map { it to stringResource(colorSpecLabel(it)) },
                 recordThemeTransitionOrigin = true,
                 onSelect = { onChange(settings.copy(colorSpec = it)) },
@@ -438,9 +439,19 @@ fun SettingsScreen(
                 iconTone = SettingIconTone.Appearance,
                 checked = settings.pureBlack,
                 tag = TAG_SETTINGS_PURE_BLACK,
-                shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
+                shapes = ListItemDefaults.segmentedShapes(index = 4, count = 6),
                 recordThemeTransitionOrigin = true,
                 onCheckedChange = { onChange(settings.copy(pureBlack = it)) },
+            )
+            SwitchRow(
+                label = stringResource(R.string.settings_ignore_cutout),
+                description = stringResource(R.string.settings_ignore_cutout_desc),
+                iconRes = R.drawable.ic_fullscreen,
+                iconTone = SettingIconTone.Appearance,
+                checked = settings.ignoreDisplayCutout,
+                tag = TAG_SETTINGS_IGNORE_CUTOUT,
+                shapes = ListItemDefaults.segmentedShapes(index = 5, count = 6),
+                onCheckedChange = { onChange(settings.copy(ignoreDisplayCutout = it)) },
             )
         }
     }

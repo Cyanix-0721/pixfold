@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,6 +96,7 @@ import com.cyanix.pixfold.ui.workspace.WorkspaceState
 import com.cyanix.pixfold.ui.workspace.handleOrNull
 import com.cyanix.pixfold.ui.workspace.showsWorkspaceBar
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_STEP_TABS = "step-tabs"
 
@@ -162,7 +162,7 @@ enum class OrganizeStep(val labelRes: Int) {
 fun OrganizeSteps(
     collections: List<ImageCollection>,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     onActiveCollectionChange: (String) -> Unit = {},
     /**
      * 步骤级返回是否使用**预测性返回动画**(来自 `settings.predictiveBackAnimation`)。

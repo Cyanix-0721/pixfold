@@ -71,6 +71,8 @@ import com.cyanix.pixfold.domain.source.ProbedSource
 private const val SHELF_GRID_COLUMNS = 3
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal enum class ShelfFilterPlacement { Full, None }
+
 @Composable
 internal fun ShelfSectionContent(
     collections: List<ImageCollection>,
@@ -100,6 +102,7 @@ internal fun ShelfSectionContent(
     onFilterChange: (ShelfFilterState) -> Unit = {},
     onToggleFilterExpanded: () -> Unit = {},
     onClearFilter: () -> Unit = {},
+    filterPlacement: ShelfFilterPlacement = ShelfFilterPlacement.Full,
 ) {
     val safeColumns = columns.coerceAtLeast(1)
     val selectionActive = selectedShelfIds.isNotEmpty()
@@ -109,15 +112,18 @@ internal fun ShelfSectionContent(
     val matchedShelfCount = remember(shelfGroups) {
         shelfGroups.sumOf { it.cards.size }
     }
-    val showFilterSlot = isFilterExpanded || filterState.isActive
+    val showFilterSlot = when (filterPlacement) {
+        ShelfFilterPlacement.Full -> isFilterExpanded || filterState.isActive
+        ShelfFilterPlacement.None -> false
+    }
     val recentCollection = remember(benchState.recentCollectionId, collections) {
         benchState.recentCollectionId?.let { id -> collections.firstOrNull { it.id == id } }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(recentCollection?.id, batchNoticeCount, isFilterExpanded) {
+    LaunchedEffect(recentCollection?.id, batchNoticeCount, isFilterExpanded, filterPlacement) {
         if ((showContinueLastInList && recentCollection != null && !filterState.isActive) ||
             batchNoticeCount != null ||
-            isFilterExpanded
+            (filterPlacement != ShelfFilterPlacement.None && isFilterExpanded)
         ) {
             listState.scrollToItem(0)
         }
@@ -141,20 +147,23 @@ internal fun ShelfSectionContent(
         ) {
             if (showFilterSlot) {
                 item(key = "shelf-filter") {
-                    ShelfFilterPanel(
-                        filterState = filterState,
-                        isExpanded = isFilterExpanded,
-                        isProbing = isProbingFilterCbz,
-                        probedCount = probedFilterArchiveCount,
-                        totalArchiveCount = totalFilterArchiveCount,
-                        matchedCount = matchedShelfCount,
-                        totalCount = totalShelfCount,
-                        seriesGroups = unfilteredShelfGroups,
-                        availableTags = availableFilterTags,
-                        onFilterChange = onFilterChange,
-                        onToggleExpanded = onToggleFilterExpanded,
-                        onClearAll = onClearFilter,
-                    )
+                    when (filterPlacement) {
+                        ShelfFilterPlacement.Full -> ShelfFilterPanel(
+                            filterState = filterState,
+                            isExpanded = isFilterExpanded,
+                            isProbing = isProbingFilterCbz,
+                            probedCount = probedFilterArchiveCount,
+                            totalArchiveCount = totalFilterArchiveCount,
+                            matchedCount = matchedShelfCount,
+                            totalCount = totalShelfCount,
+                            seriesGroups = unfilteredShelfGroups,
+                            availableTags = availableFilterTags,
+                            onFilterChange = onFilterChange,
+                            onToggleExpanded = onToggleFilterExpanded,
+                            onClearAll = onClearFilter,
+                        )
+                        ShelfFilterPlacement.None -> Unit
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
             }

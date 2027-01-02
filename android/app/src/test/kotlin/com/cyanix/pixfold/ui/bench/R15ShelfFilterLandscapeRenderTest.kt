@@ -3,6 +3,7 @@ package com.cyanix.pixfold.ui.bench
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import com.cyanix.pixfold.domain.bench.ShelfFilterState
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
@@ -21,7 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * r15 书架折叠检索筛选面板横屏双栏预览（右栏顶部展开，左栏保持紧凑不溢出）。
+ * r15 书架折叠检索筛选面板横屏双栏预览（#r18-1 方案 A：模拟 PJX110 左侧 `56dp` = `196px` 挖孔留白，
+ * 验证左栏顶栏 `PixFold` 零截断与左栏控制按钮/继续上次行共存观感）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "zh-rCN-w794dp-h361dp-560dpi")
@@ -35,6 +37,12 @@ class R15ShelfFilterLandscapeRenderTest {
         themeMode = ThemeMode.Dark,
         accent = AccentChoice.Default,
         pureBlack = true,
+    )
+
+    private val lightSettings = PixFoldSettings(
+        themeMode = ThemeMode.Light,
+        accent = AccentChoice.Default,
+        pureBlack = false,
     )
 
     @Before
@@ -67,13 +75,71 @@ class R15ShelfFilterLandscapeRenderTest {
                     tagLibraryState = sample.tagLibrary,
                     initialShelfFilter = activeFilter,
                     initialShelfFilterExpanded = true,
-                    contentInsets = WindowInsets(0, 0, 0, 0),
+                    contentInsets = WindowInsets(left = 56.dp),
                 )
             }
         }
         rule.waitForIdle()
         rule.onRoot().captureRoboImage(
             filePath = LivePreviewConfig.snapshotPath("r15_shelf_filter_landscape_pureBlack"),
+        )
+    }
+
+    @Test
+    fun render_r15_shelf_filter_landscape_light() {
+        val sample = buildR15SampleShelf()
+        rule.setContent {
+            PixFoldNativeTestHost(settings = lightSettings) {
+                WorkspaceBenchScreen(
+                    workspaceState = WorkspaceState.Ready(sample.handle, sample.collections),
+                    benchState = sample.benchState,
+                    onBenchStateChange = {},
+                    onPickWorkspace = {},
+                    onOpenWorkspaceList = {},
+                    onStartScan = {},
+                    onOpenCollection = {},
+                    onOpenActivity = {},
+                    onOpenSettings = {},
+                    volumeByCollectionId = sample.volumes,
+                    tagLibraryState = sample.tagLibrary,
+                    initialShelfFilter = ShelfFilterState(requiredTags = setOf("全彩", "单行本")),
+                    initialShelfFilterExpanded = true,
+                    contentInsets = WindowInsets(left = 56.dp),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r15_shelf_filter_landscape_light"),
+        )
+    }
+
+    @Test
+    fun render_r15_shelf_filter_landscape_ignore_cutout() {
+        val sample = buildR15SampleShelf()
+        rule.setContent {
+            PixFoldNativeTestHost(settings = pureBlackSettings.copy(ignoreDisplayCutout = true)) {
+                WorkspaceBenchScreen(
+                    workspaceState = WorkspaceState.Ready(sample.handle, sample.collections),
+                    benchState = sample.benchState,
+                    onBenchStateChange = {},
+                    onPickWorkspace = {},
+                    onOpenWorkspaceList = {},
+                    onStartScan = {},
+                    onOpenCollection = {},
+                    onOpenActivity = {},
+                    onOpenSettings = {},
+                    volumeByCollectionId = sample.volumes,
+                    tagLibraryState = sample.tagLibrary,
+                    initialShelfFilter = ShelfFilterState(requiredTags = setOf("全彩", "单行本")),
+                    initialShelfFilterExpanded = true,
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r15_shelf_filter_landscape_ignore_cutout_pureBlack"),
         )
     }
 }

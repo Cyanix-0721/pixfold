@@ -1,14 +1,20 @@
 package com.cyanix.pixfold.ui.theme
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.cyanix.pixfold.domain.settings.AccentChoice
+import com.cyanix.pixfold.domain.settings.PixFoldSettings
+import com.cyanix.pixfold.domain.settings.ThemeMode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -88,5 +94,46 @@ class ThemeTest {
             spatial,
             "主题装的应是 MotionScheme.expressive(),而不是 standard",
         )
+    }
+
+    @Test
+    fun `PixFoldTheme exposes LocalIgnoreDisplayCutout and switches pixFoldSafeDrawingInsets`() {
+        var defaultFlag: Boolean? = null
+        var ignoredFlag: Boolean? = null
+        var defaultInsets: WindowInsets? = null
+        var ignoredInsets: WindowInsets? = null
+
+        rule.setContent {
+            PixFoldTheme(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Light,
+                    accent = AccentChoice.Default,
+                    ignoreDisplayCutout = false,
+                ),
+            ) {
+                defaultFlag = LocalIgnoreDisplayCutout.current
+                defaultInsets = pixFoldSafeDrawingInsets()
+            }
+            PixFoldTheme(
+                settings = PixFoldSettings(
+                    themeMode = ThemeMode.Light,
+                    accent = AccentChoice.Default,
+                    ignoreDisplayCutout = true,
+                ),
+            ) {
+                ignoredFlag = LocalIgnoreDisplayCutout.current
+                ignoredInsets = pixFoldSafeDrawingInsets()
+            }
+        }
+        rule.waitForIdle()
+
+        assertEquals(false, defaultFlag, "默认应关闭忽略挖孔")
+        assertEquals(true, ignoredFlag, "开启忽略挖孔后 LocalIgnoreDisplayCutout 应为 true")
+        assertNotEquals(
+            defaultInsets,
+            ignoredInsets,
+            "开启忽略挖孔应切换到 systemBars ∪ ime 而不是继续返回 safeDrawing",
+        )
+        assertFalse(defaultFlag == ignoredFlag)
     }
 }

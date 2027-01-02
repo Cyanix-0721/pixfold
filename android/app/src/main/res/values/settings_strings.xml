@@ -20,6 +20,8 @@
     <string name="settings_color_spec">Color standard</string>
     <string name="settings_pure_black">Pure black in dark theme</string>
     <string name="settings_pure_black_desc">Saves power on OLED; borders show hierarchy</string>
+    <string name="settings_ignore_cutout">Ignore display cutout padding</string>
+    <string name="settings_ignore_cutout_desc">Ignore cutouts to reclaim side space</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_language">Language</string>
     <string name="settings_section_behavior">Behavior</string>

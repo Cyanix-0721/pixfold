@@ -119,6 +119,7 @@ class SettingsScreenTest {
             TAG_SETTINGS_COLOR_STYLE,
             TAG_SETTINGS_COLOR_SPEC,
             TAG_SETTINGS_PURE_BLACK,
+            TAG_SETTINGS_IGNORE_CUTOUT,
             TAG_SETTINGS_LANGUAGE,
             TAG_SETTINGS_COLUMNS_PORTRAIT,
             TAG_SETTINGS_COLUMNS_LANDSCAPE,
@@ -168,6 +169,16 @@ class SettingsScreenTest {
         assertFalse(PixFoldSettings().pureBlack)
         tap(TAG_SETTINGS_PURE_BLACK)
         assertTrue(latest.pureBlack)
+    }
+
+    @Test
+    fun `ignore display cutout toggle defaults off and reports upward`() {
+        show()
+        assertFalse(PixFoldSettings().ignoreDisplayCutout)
+        tap(TAG_SETTINGS_IGNORE_CUTOUT)
+        assertTrue(latest.ignoreDisplayCutout)
+        tap(TAG_SETTINGS_IGNORE_CUTOUT)
+        assertFalse(latest.ignoreDisplayCutout)
     }
 
     @Test
@@ -376,6 +387,7 @@ class SettingsScreenTest {
             portraitDefaultColumns = 3,
             landscapeDefaultColumns = 5,
             language = AppLanguage.English,
+            ignoreDisplayCutout = true,
         )
         show(custom)
         tap(TAG_SETTINGS_RESET)

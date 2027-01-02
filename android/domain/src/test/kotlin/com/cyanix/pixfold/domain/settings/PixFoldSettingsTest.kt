@@ -33,6 +33,7 @@ class PixFoldSettingsTest {
         assertNull(s.landscapeDefaultColumns, "横屏默认列数同理,默认跟随自适应")
         assertEquals(AppLanguage.System, s.language)
         assertTrue(s.predictiveBackAnimation, "预测性返回动画默认开启")
+        assertFalse(s.ignoreDisplayCutout, "忽略挖孔默认关闭（遵循系统安全区避让）")
     }
 
     @Test
@@ -81,6 +82,7 @@ class PixFoldSettingsTest {
             portraitDefaultColumns = 3,
             landscapeDefaultColumns = 7,
             language = AppLanguage.English,
+            ignoreDisplayCutout = true,
         )
         val changed = base.copy(colorStyle = ColorStyle.Rainbow)
         assertEquals(ColorStyle.Rainbow, changed.colorStyle)
@@ -92,5 +94,6 @@ class PixFoldSettingsTest {
         assertEquals(3, changed.portraitDefaultColumns)
         assertEquals(7, changed.landscapeDefaultColumns)
         assertEquals(AppLanguage.English, changed.language)
+        assertTrue(changed.ignoreDisplayCutout)
     }
 }

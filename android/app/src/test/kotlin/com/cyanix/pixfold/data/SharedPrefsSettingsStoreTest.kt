@@ -46,6 +46,7 @@ class SharedPrefsSettingsStoreTest {
         const val KEY_CLEAN_CACHE_ON_LAUNCH = "clean_cache_on_launch"
         const val KEY_DISK_CACHE_AUTO_CLEAN_LEGACY = "disk_cache_auto_clean"
         const val KEY_DISK_CACHE_LIMIT_MB = "disk_cache_limit_mb"
+        const val KEY_IGNORE_DISPLAY_CUTOUT = "ignore_display_cutout"
 
         /**
          * 每个构造参数一个**非默认**样本值,顺序 = [PixFoldSettings] 的声明顺序,
@@ -65,6 +66,7 @@ class SharedPrefsSettingsStoreTest {
             "preferredRefreshRateHz" to 120,
             "cleanCacheOnLaunch" to false,
             "diskCacheLimitMb" to 1024,
+            "ignoreDisplayCutout" to true,
         )
     }
 
@@ -105,6 +107,7 @@ class SharedPrefsSettingsStoreTest {
         preferredRefreshRateHz = 120,
         cleanCacheOnLaunch = false,
         diskCacheLimitMb = 2048,
+        ignoreDisplayCutout = true,
     )
 
     /**
@@ -300,5 +303,18 @@ class SharedPrefsSettingsStoreTest {
             prefs().edit().putInt(KEY_DISK_CACHE_LIMIT_MB, illegal).commit()
             assertNull(store().load().diskCacheLimitMb, "非法缓存上限 $illegal 应回退为 null")
         }
+    }
+
+    @Test
+    fun `ignore display cutout defaults false and persists under own key`() {
+        assertEquals(false, store().load().ignoreDisplayCutout, "全新安装应默认不忽略挖孔")
+
+        store().save(PixFoldSettings(ignoreDisplayCutout = true))
+        assertEquals(true, prefs().getBoolean(KEY_IGNORE_DISPLAY_CUTOUT, false), "忽略挖孔应写入独立 key")
+        assertEquals(true, store().load().ignoreDisplayCutout)
+
+        store().save(PixFoldSettings(ignoreDisplayCutout = false))
+        assertEquals(false, prefs().getBoolean(KEY_IGNORE_DISPLAY_CUTOUT, true))
+        assertEquals(false, store().load().ignoreDisplayCutout)
     }
 }

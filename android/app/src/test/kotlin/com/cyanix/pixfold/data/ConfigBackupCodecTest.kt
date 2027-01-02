@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -39,7 +40,7 @@ class ConfigBackupCodecTest {
     }
 
     @Test
-    fun `encode and decode round-trips all 12 settings fields, multi-component templates, and tag library`() {
+    fun `encode and decode round-trips all 13 settings fields, multi-component templates, and tag library`() {
         val fullSettings = PixFoldSettings(
             themeMode = ThemeMode.Dark,
             accent = AccentChoice.Purple,
@@ -53,6 +54,7 @@ class ConfigBackupCodecTest {
             preferredRefreshRateHz = 120,
             cleanCacheOnLaunch = false,
             diskCacheLimitMb = 1024,
+            ignoreDisplayCutout = true,
         )
         val template = NamingTemplate(
             id = "user-tpl-1",
@@ -113,6 +115,7 @@ class ConfigBackupCodecTest {
         assertEquals(original.exportedAtEpochMs, decoded.exportedAtEpochMs)
         assertEquals(original.appVersionName, decoded.appVersionName)
         assertEquals(fullSettings, decoded.settings)
+        assertTrue(decoded.settings.ignoreDisplayCutout, "备份应保留 ignoreDisplayCutout 设置")
         assertEquals(1, decoded.userTemplates.size)
         val rtTpl = decoded.userTemplates.single()
         assertEquals("", rtTpl.scheme.rootDirName, "Template rootDirName must always be stripped")
@@ -223,6 +226,7 @@ class ConfigBackupCodecTest {
         """.trimIndent()
         val decoded = assertIs<BackupDecodeResult.Success>(decodeBackupJson(raw)).bundle
         assertEquals(PixFoldSettings(), decoded.settings)
+        assertFalse(decoded.settings.ignoreDisplayCutout, "旧备份缺失 ignoreDisplayCutout 时应回退为 false")
     }
 
     @Test

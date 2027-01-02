@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Card
@@ -45,6 +44,7 @@ import com.cyanix.pixfold.ui.theme.pixFoldCardContainerColor
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.WorkspaceBar
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 private const val DISABLED_CONTENT_ALPHA = 0.38f
 private val WORKFLOW_CARD_MIN_HEIGHT = 136.dp
@@ -67,7 +67,7 @@ private val WORKFLOW_CARD_MIN_HEIGHT = 136.dp
  *     不是用户视角的词 —— 用户看到的是"我要整理图片"而不是"我要走工作流 A";
  *  3. **描边**:见 [WorkflowEntry] 的 KDoc(纯黑模式下的**实测缺陷**)。
  *
- * @param contentInsets 系统栏 inset 来源;默认 [WindowInsets.safeDrawing]。
+ * @param contentInsets 系统栏 inset 来源;默认 [pixFoldSafeDrawingInsets]。
  *   可注入是为了**可测**:Robolectric 下系统 inset 恒为 0,若不注入就无法断言
  *   "内容确实让开了系统栏"(否则测试会因 16dp 内边距而假通过)。
  */
@@ -83,7 +83,7 @@ fun HomeScreen(
     /** 打包卡在根坐标系中的位置;返回时以它的中心作为缩放轴。 */
     onLibraryCardBounds: (Rect?) -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     /**
      * 工作区状态。`null` = **不接工作区**(不画条、不禁用大卡) ——
      * 与 [com.cyanix.pixfold.ui.organize.OrganizeSteps] /

@@ -205,6 +205,7 @@ object ConfigBackupCodec {
         val preferredRefreshRateHz: Int? = null,
         val cleanCacheOnLaunch: Boolean = true,
         val diskCacheLimitMb: Int? = null,
+        val ignoreDisplayCutout: Boolean = false,
     ) {
         fun toDomain(): PixFoldSettings = PixFoldSettings(
             themeMode = enumOrFallback(themeMode, ThemeMode.entries, ThemeMode.System),
@@ -219,6 +220,7 @@ object ConfigBackupCodec {
             preferredRefreshRateHz = preferredRefreshRateHz?.takeIf { it > 0 },
             cleanCacheOnLaunch = cleanCacheOnLaunch,
             diskCacheLimitMb = diskCacheLimitMb?.takeIf { it > 0 },
+            ignoreDisplayCutout = ignoreDisplayCutout,
         )
 
         companion object {
@@ -235,6 +237,7 @@ object ConfigBackupCodec {
                 preferredRefreshRateHz = s.preferredRefreshRateHz,
                 cleanCacheOnLaunch = s.cleanCacheOnLaunch,
                 diskCacheLimitMb = s.diskCacheLimitMb,
+                ignoreDisplayCutout = s.ignoreDisplayCutout,
             )
         }
     }

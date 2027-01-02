@@ -153,6 +153,24 @@ class R16SettingsBackupRenderTest {
         )
     }
 
+    @Test
+    fun render_r16_settings_appearance_cutout_pureBlack() {
+        renderSingle(pureBlackSettings.copy(ignoreDisplayCutout = true)) {
+            SettingsScreen(
+                settings = pureBlackSettings.copy(ignoreDisplayCutout = true),
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_IGNORE_CUTOUT).performScrollTo()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r16_settings_appearance_cutout_pureBlack"),
+        )
+    }
+
     private fun renderSingle(settings: PixFoldSettings, content: @Composable () -> Unit) {
         rule.setContent {
             PixFoldNativeTestHost(settings = settings) {
