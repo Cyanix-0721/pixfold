@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Settings screen strings (English, default / fallback).
+
+  ⚠️ Keep in sync with `values-zh/settings_strings.xml`: a key present in only one of
+  them fails lint (`MissingTranslation` / `ExtraTranslation`) because
+  `warningsAsErrors = true`.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme_mode">Theme</string>
+    <string name="settings_theme_system">Follow system</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_monet">Dynamic color</string>
+    <string name="settings_monet_desc">Extract colors from wallpaper (Android 12+)</string>
+    <string name="settings_accent">Accent color</string>
+    <string name="settings_color_style">Color style</string>
+    <string name="settings_color_spec">Color standard</string>
+    <string name="settings_pure_black">Pure black in dark theme</string>
+    <string name="settings_pure_black_desc">Saves power on OLED; borders show hierarchy</string>
+    <string name="settings_ignore_cutout">Ignore display cutout padding</string>
+    <string name="settings_ignore_cutout_desc">Ignore cutouts to reclaim side space</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_section_behavior">Behavior</string>
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_disk_cache_auto_clean">Auto-clean cache on launch</string>
+    <string name="settings_disk_cache_auto_clean_desc">Remove leftover share copies and repack staging files on launch</string>
+    <string name="settings_disk_cache_limit">Cache size limit</string>
+    <string name="cache_limit_unlimited">Unlimited</string>
+    <string name="cache_limit_mb">%1$d MB</string>
+    <string name="cache_limit_gb">%1$d GB</string>
+    <string name="settings_clear_share_cache">Clear temporary cache</string>
+    <string name="settings_clear_share_cache_empty">No temporary cache</string>
+    <string name="settings_clear_share_cache_desc">%1$s (%2$s)</string>
+    <string name="settings_clear_share_cache_clearing">Clearing…</string>
+    <string name="settings_clear_share_cache_done">Cleared %1$s (%2$s freed)</string>
+    <string name="settings_clear_share_cache_title">Clear temporary cache?</string>
+    <string name="settings_clear_share_cache_body">Removes temporary copies from system share and leftover repack staging files.\nOriginal files and saved CBZ are unaffected.</string>
+    <string name="settings_clear_share_cache_confirm">Clear</string>
+    <plurals name="settings_share_cache_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_dev_suffix">dev build</string>
+    <string name="settings_repo">Repository</string>
+    <string name="settings_repo_desc">Source and docs</string>
+    <string name="settings_release">Releases</string>
+    <string name="settings_release_desc">See the latest version</string>
+    <string name="settings_author">Author</string>
+    <string name="settings_licenses">Open source licenses</string>
+    <string name="settings_licenses_desc">Third-party components and notices</string>
+    <string name="settings_reset">Reset to defaults</string>
+    <string name="settings_reset_desc">Reset settings; optionally clear templates/tags</string>
+    <string name="settings_reset_title">Reset to defaults?</string>
+    <string name="settings_reset_body">Appearance, language, behavior, and cache settings will be restored.\nComic files, workspace grants, and activity history are never deleted.</string>
+    <string name="settings_reset_clear_templates">Clear custom templates (%1$d)</string>
+    <string name="settings_reset_clear_tags">Clear saved tag library (%1$d)</string>
+    <string name="settings_reset_cancel">Cancel</string>
+    <string name="settings_reset_confirm">Reset</string>
+    <string name="settings_export_backup">Export configuration backup</string>
+    <string name="settings_export_backup_desc" tools:ignore="PluralsCandidate">Settings · %1$d templates · %2$d tags</string>
+    <string name="settings_export_backup_done">Backup exported</string>
+    <string name="settings_export_backup_failed">Could not export backup file</string>
+    <string name="settings_import_backup">Import configuration backup</string>
+    <string name="settings_import_backup_desc">Restore settings, templates &amp; tags from JSON</string>
+    <string name="settings_import_backup_done">Configuration backup imported</string>
+    <string name="settings_import_preview_title">Import backup?</string>
+    <string name="settings_import_preview_meta">Exported: %1$s</string>
+    <string name="settings_import_preview_version">App version: %1$s</string>
+    <string name="settings_import_preview_counts" tools:ignore="PluralsCandidate">%1$d templates · %2$d saved tags · %3$d recent</string>
+    <string name="settings_import_preview_note">Comic files and workspace permissions are never changed.</string>
+    <string name="settings_import_mode_merge">Merge &amp; keep</string>
+    <string name="settings_import_mode_overwrite">Overwrite all</string>
+    <string name="settings_import_confirm">Import</string>
+    <string name="settings_import_error_title">Cannot read backup</string>
+    <string name="settings_import_error_too_large">The selected file exceeds the 2 MB backup limit.</string>
+    <string name="settings_import_error_invalid_json">Could not parse JSON. Make sure you chose a valid PixFold backup file.</string>
+    <string name="settings_import_error_unsupported_schema">This backup was created by a newer schema version and cannot be imported yet.</string>
+    <string name="settings_import_error_invalid_structure">This file is not a valid PixFold configuration backup.</string>
+    <string name="settings_import_error_read_failed">Failed to read the selected file.</string>
+    <string name="settings_open_failed">No app available to open this link</string>
+    <string name="settings_back">Back</string>
+    <string name="licenses_title">Open source licenses</string>
+    <string name="licenses_thanks">This app uses the following open source components. Thanks to their authors.</string>
+    <string name="licenses_own">This project</string>
+    <string name="licenses_third_party">Third-party components</string>
+    <plurals name="licenses_third_party_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- Enum value labels (English) -->
+    <string name="accent_default">Indigo</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_pink">Pink</string>
+    <string name="style_tonal_spot">TonalSpot</string>
+    <string name="style_vibrant">Vibrant</string>
+    <string name="style_expressive">Expressive</string>
+    <string name="style_neutral">Neutral</string>
+    <string name="style_monochrome">Monochrome</string>
+    <string name="style_fidelity">Fidelity</string>
+    <string name="style_content">Content</string>
+    <string name="style_rainbow">Rainbow</string>
+    <string name="style_fruit_salad">FruitSalad</string>
+    <string name="style_cmf">CMF</string>
+    <string name="spec_2021">SPEC_2021</string>
+    <string name="spec_2025">SPEC_2025</string>
+    <string name="spec_2026">SPEC_2026</string>
+    <string name="language_chinese">中文</string>
+    <string name="language_english">English</string>
+    <string name="settings_predictive_back">Predictive back animation</string>
+    <string name="settings_predictive_back_desc">Preview the exit while swiping back; off switches immediately</string>
+    <string name="settings_refresh_rate">Refresh rate</string>
+    <string name="settings_refresh_rate_system">Follow system</string>
+    <string name="settings_refresh_rate_hz">%1$d Hz</string>
+    <string name="settings_refresh_rate_system_current">Follow system (%1$d Hz)</string>
+    <string name="settings_battery_optimization">Ignore battery optimization</string>
+    <string name="settings_battery_optimization_ignored">Ignored · Background packing protected</string>
+    <string name="settings_battery_optimization_restricted">Restricted · Tap to allow background work</string>
+    <string name="settings_dont_kill_my_app">Background keep-alive guide</string>
+    <string name="settings_dont_kill_my_app_vendor_desc">Don\'t Kill My App · %1$s setup guide</string>
+    <string name="settings_dont_kill_my_app_generic_desc">Don\'t Kill My App · Vendor setup guides</string>
+    <string name="settings_columns_portrait">Default columns (portrait)</string>
+    <string name="settings_columns_landscape">Default columns (landscape)</string>
+    <string name="settings_columns_adaptive_value">Auto (%1$d)</string>
+    <string name="settings_columns_note">Applies to the grid view. The column button on the sort page overrides it for the current visit only.</string>
+    <string name="licenses_correction_title">License correction</string>
+    <string name="licenses_correction_body">The artifact POM for com.materialkolor:material-color-utilities declares MIT, but the module ships an Apache-2.0 LICENSE (ported from the official material-foundation/material-color-utilities). This app complies with Apache-2.0.</string>
+    <string name="licenses_open_link_body">Open this link in an external browser?\n\n%1$s</string>
+    <string name="licenses_open_link_confirm">Open</string>
+    <string name="licenses_open_link_cancel">Cancel</string>
+</resources>

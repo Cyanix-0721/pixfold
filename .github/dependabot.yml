@@ -1,0 +1,68 @@
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      kotlin-and-kotlinx:
+        patterns:
+          - "org.jetbrains.kotlin:*"
+          - "org.jetbrains.kotlinx:kotlinx-serialization-*"
+          - "org.jetbrains.kotlinx:kotlinx-coroutines-*"
+      androidx:
+        patterns:
+          - "androidx.*"
+      roborazzi:
+        patterns:
+          - "io.github.takahirom.roborazzi:*"
+      aboutlibraries:
+        patterns:
+          - "com.mikepenz:aboutlibraries*"
+
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # rust/pixfold-core/Cargo.toml 刻意锁定 jni = "0.21"（0.22 改为 EnvUnowned/with_env 风格）。
+      - dependency-name: "jni"
+        versions: [">= 0.22.0"]
+    groups:
+      rust-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

@@ -1,0 +1,64 @@
+[versions]
+agp = "9.4.1"
+kotlin = "2.4.20"
+composeBom = "2026.09.00"
+# BOM 2026.09.00 把 material3 钉在 1.4.0;expressive 组件只在 1.5.0 起才有,
+# 故单独覆盖 BOM 的版本为 1.5.0 正式版(aar-metadata 要求 minCompileSdk=37 / AGP 9.1.0,本项目已满足)。
+material3 = "1.5.0"
+activityCompose = "1.13.0"
+junit = "4.13.2"
+robolectric = "4.17"
+aboutLibraries = "15.2.0"
+materialKolor = "6.1.0"
+androidxTestExtJunit = "1.3.0"
+# Navigation 3(2026-11-14 全量迁移):1.2.1 稳定版,运行时 + Compose UI 两件套。
+navigation3 = "1.2.1"
+kotlinxSerializationCore = "1.11.0"
+# 与 core 同版本:两者必须同步升级,否则 Json 实现与 core 内部 API 会错配。
+kotlinxSerializationJson = "1.11.0"
+kotlinxCoroutines = "1.11.0"
+lifecycle = "2.11.0"
+coreKtx = "1.19.0"
+# Coil 3(图片加载);core artifact 不绑网络栈,本项目图片全走 SAF 的 content://,无需 coil-network-okhttp。
+coil = "3.6.3"
+# Roborazzi(无 ADB Phase 2 视觉回归截图):>= 1.78.0 修复 Gradle 9 + Configuration Cache(#969/#976)。
+roborazzi = "1.79.0"
+# PITest(无 ADB Phase 4 :domain 自动变异测试):1.19.0 支持 Gradle 9 + Configuration Cache。
+pitest = "1.19.0"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+aboutLibraries = { id = "com.mikepenz.aboutlibraries.plugin", version.ref = "aboutLibraries" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
+pitest = { id = "info.solidsoft.pitest", version.ref = "pitest" }
+
+[libraries]
+compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
+compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+# 显式版本优先于 compose-bom 的约束,见 [versions] 里的说明。
+compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+aboutlibraries-core = { group = "com.mikepenz", name = "aboutlibraries-core", version.ref = "aboutLibraries" }
+aboutlibraries-compose-m3 = { group = "com.mikepenz", name = "aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
+material-color-utilities = { group = "com.materialkolor", name = "material-color-utilities", version.ref = "materialKolor" }
+navigation3-runtime = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
+navigation3-ui = { group = "androidx.navigation3", name = "navigation3-ui", version.ref = "navigation3" }
+kotlinx-serialization-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-core", version.ref = "kotlinxSerializationCore" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
+lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
+core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+coil = { group = "io.coil-kt.coil3", name = "coil", version.ref = "coil" }
+roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      D2b「后台任务与进度」：打包任务跑在前台服务里（见 <service> 的注释）。
+
+      三条权限缺一不可：
+        · FOREGROUND_SERVICE           —— 启动前台服务的基础权限（API 28 起）。
+        · FOREGROUND_SERVICE_DATA_SYNC —— Android 14 起按类型细分。**少这条会在
+          startForeground 时抛 SecurityException**，而那时任务已经开始，用户会
+          看到它跑到一半就没了。
+        · POST_NOTIFICATIONS           —— Android 13 起通知是运行时权限。没有它
+          前台服务仍能运行（任务不中断），但**进度条看不见**；而「看得见」正是
+          这个阶段的验收要求，故必须声明并在界面上请求。
+
+      刻意**不**声明的：`WAKE_LOCK`（前台服务已保证进程不被回收，写 ZIP 期间
+      不强制锁屏常亮 —— 那会显著耗电且用户不需要屏幕亮着）、`READ/WRITE_EXTERNAL_STORAGE`
+      （SAF 的 tree URI 授权已覆盖，不需要宽泛存储权限）。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+      Live Update（系统状态栏胶囊 / 灵动岛风格）升格权限。
+
+      这是**普通权限**，不是运行时权限 —— 声明即生效，不弹窗、不需要用户点同意
+      （对比 `POST_NOTIFICATIONS` 是运行时权限）。官方「Live Updates」文档把
+      「请求 `android.permission.POST_PROMOTED_NOTIFICATIONS`」列为升格的硬条件之一，
+      缺这条则 `setRequestPromotedOngoing(true)` 无效，通知只会以普通样式挂在
+      通知中心里，不进胶囊区。
+
+      2026-10-19 真机教训（PJX110 / Android 16 / ColorOS）：首版**漏了这条**，
+      也漏了 `setRequestPromotedOngoing(true)`，于是打包通知只以普通通知出现；
+      当时误判成「ROM 不支持」，实际是自家少做了升格请求 —— 同机别的非国产应用
+      能正常显示实时活动即是反证。
+    -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!--
+      用户主动在「设置 → 行为 → 忽略电池优化」点击时弹系统原生一键确认窗（仅按需触发，
+      不首次启动弹窗打扰），用于减少大体积 CBZ 后台打包被国产 ROM 限频/强杀。
+      自用与 GitHub Release 分发，按规约显式压制 Play 向 BatteryLife 告警。
+    -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+    <!--
+      android:enableOnBackInvokedCallback="true" —— 启用 Android 13+ 的预测性返回
+      (predictive back)。targetSdk 33+ 默认即为 true,这里**显式声明**以表明意图:
+      应用已适配"系统提前拿到返回手势、绘制退场动画"的模型。
+
+      配套要求(缺一不可,否则预测性返回不会真正生效):
+        1. 用 `BackHandler`(androidx.activity)处理返回,而不是重写 onBackPressed ——
+           前者注册到 OnBackInvokedDispatcher,系统才能在**手势进行中**查询
+           "返回会去哪"并播放预览动画;
+        2. 各层级都要有返回去处(见 PixFoldApp / OrganizeSteps),
+           否则系统在根级直接执行"退出应用"。
+      真机实测(2026-09-18):未处理返回时,在"步骤2 命名结构"按返回会**直接退出应用**。
+
+      **版本注**:此处原先还有 `tools:targetApi="33"`,用于在 minSdk<33 时
+      压掉 lint 的 `UnusedAttribute`。当前 minSdk 为 **36**（36 ≥ 33）,
+      lint 不再需要这层豁免,故连同 `xmlns:tools` 一并删除。
+    -->
+    <!--
+      android:icon="@mipmap/ic_launcher" —— 自适应图标(三层:background / foreground /
+      monochrome),由系统按厂商遮罩裁形、Android 13+ 用 monochrome 层做"主题化图标"
+      (跟随壁纸取色)。资源只有一档 `mipmap-anydpi/`(无 `-v26`):自适应图标是 API 26 引入,
+      而本项目当前 minSdk 为 **36**,不存在需要旧版回退的系统。
+      图形为 M3E 现代双耳猫耳书（background/foreground/monochrome 三层纯矢量）。
+    -->
+    <application
+        android:name=".PixFoldApplication"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
+        android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
+        android:theme="@style/Theme.PixFold">
+        <!--
+          windowSoftInputMode="adjustResize"：显式固定为 resize，避免系统在 targetSdk 36 强制
+          edge-to-edge 下默认退化到 adjustPan。adjustPan 会在 IME 弹出时把整窗内容整体上移，而页面根
+          又用 windowInsetsPadding(safeDrawing)（含 ime）主动让开 —— 两者叠加会把底栏顶得比键盘高出一截、
+          底栏与键盘之间留出大片空白（2026-12-07 真机：命名页聚焦输入框复现，dumpsys 实证 adjust=pan +
+          ime 高 1047px）。resize 模式下系统不 pan，由 Compose 的 ime inset 统一让开一次。
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <!-- r6 实测：singleTop 在 ColorOS/Android 16 intentresolver (flg=0x1b0800c3, NEW_TASK|MULTIPLE_TASK)
+                 下会为热启动分享新建第二个任务栈，改 singleTask 统一经 onNewIntent 复用现有实例。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- S8 分享入口：单本 CBZ/ZIP 或单图直达；*/* 兜底兼容 QQ/微信等标错 MIME 的 .cbz。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          D2b「后台任务与进度」：打包任务跑在前台服务里，这样用户切到别的应用、
+          或系统回收 Activity 时，几次几十分钟的打包不会半途死掉（死掉会留下
+          没写完的 CBZ）。
+
+          foregroundServiceType="dataSync" —— 本服务确实是在写用户数据（CBZ 文件）。
+          **必须声明**：Android 14+ 若服务在 startForeground 时用了一个没在清单里
+          声明的类型，会抛 `MissingForegroundServiceTypeException` 直接崩。
+
+          exported="false"：只由本应用启动，不需要任何外部组件访问它。
+        -->
+        <service
+            android:name=".data.task.PackTaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

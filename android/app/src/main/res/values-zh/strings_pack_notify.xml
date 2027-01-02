@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  打包任务通知文案（中文）。与 `values/strings_pack_notify.xml` 逐键对应 ——
+  缺一个键 lint 的 `MissingTranslation` 会硬失败（`warningsAsErrors = true`）。
+-->
+<resources>
+    <string name="pack_notify_channel">打包任务</string>
+    <string name="pack_notify_channel_desc">漫画打包过程中的进度。在后台运行，离开应用也不会中断。</string>
+
+    <string name="pack_notify_title">正在打包漫画</string>
+    <string name="pack_notify_preparing">正在准备…</string>
+    <string name="pack_notify_counts">正在打包 %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_checking_single">正在打包 · 检查页 %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_checking_multi">正在打包 %1$d/%2$d · 检查页 %3$d/%4$d · %5$d%%</string>
+    <string name="pack_notify_writing_single">正在打包 · 写入页 %1$d/%2$d · %3$d%%</string>
+    <string name="pack_notify_writing_multi">正在打包 %1$d/%2$d · 写入页 %3$d/%4$d · %5$d%%</string>
+
+    <string name="pack_notify_done">打包完成</string>
+    <string name="pack_notify_done_single">已保存：%1$s</string>
+    <string name="pack_notify_cancelled">打包已取消</string>
+    <string name="pack_notify_rejected">无法开始打包</string>
+    <string name="pack_notify_failed">打包失败</string>
+
+    <string name="meta_update_notify_title">正在更新元数据</string>
+    <string name="meta_update_notify_counts">更新元数据 %1$d/%2$d · %3$d%%</string>
+    <string name="meta_update_notify_single_pages">更新元数据 · 条目 %1$d/%2$d · %3$d%%</string>
+    <string name="meta_update_notify_counts_pages">更新元数据 %1$d/%2$d · 条目 %3$d/%4$d · %5$d%%</string>
+    <string name="meta_update_notify_done">元数据更新完成</string>
+    <string name="meta_update_notify_done_single">已更新：%1$s</string>
+    <string name="meta_update_notify_cancelled">元数据更新已取消</string>
+    <string name="meta_update_notify_failed">元数据更新失败</string>
+</resources>

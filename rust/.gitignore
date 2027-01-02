@@ -1,0 +1,6 @@
+# Cargo 产物(含交叉编译的 Android .so)
+target/
+
+# 交叉编译产出的 jniLibs —— 由 Gradle 任务生成,不入库
+# (WHY:入库会让"改了 Rust 却忘了重编"变成静默的旧 so,测试全绿但跑的是旧代码)
+../android/app/src/main/jniLibs/
