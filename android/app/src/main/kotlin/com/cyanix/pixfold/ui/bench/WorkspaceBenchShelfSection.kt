@@ -58,6 +58,7 @@ import com.cyanix.pixfold.R
 import com.cyanix.pixfold.domain.bench.CollectionSourceKind
 import com.cyanix.pixfold.domain.bench.ShelfBatchCapabilities
 import com.cyanix.pixfold.domain.bench.ShelfCollectionCard
+import com.cyanix.pixfold.domain.bench.ShelfFilterState
 import com.cyanix.pixfold.domain.bench.ShelfSeriesGroup
 import com.cyanix.pixfold.domain.bench.ShelfStatusKind
 import com.cyanix.pixfold.domain.bench.WorkspaceBenchState
@@ -89,15 +90,35 @@ internal fun ShelfSectionContent(
     modifier: Modifier = Modifier,
     columns: Int = SHELF_GRID_COLUMNS,
     showContinueLastInList: Boolean = true,
+    filterState: ShelfFilterState = ShelfFilterState(),
+    isFilterExpanded: Boolean = false,
+    isProbingFilterCbz: Boolean = false,
+    probedFilterArchiveCount: Int = 0,
+    totalFilterArchiveCount: Int = 0,
+    unfilteredShelfGroups: List<ShelfSeriesGroup> = shelfGroups,
+    availableFilterTags: List<String> = emptyList(),
+    onFilterChange: (ShelfFilterState) -> Unit = {},
+    onToggleFilterExpanded: () -> Unit = {},
+    onClearFilter: () -> Unit = {},
 ) {
     val safeColumns = columns.coerceAtLeast(1)
     val selectionActive = selectedShelfIds.isNotEmpty()
+    val totalShelfCount = remember(unfilteredShelfGroups) {
+        unfilteredShelfGroups.sumOf { it.cards.size }
+    }
+    val matchedShelfCount = remember(shelfGroups) {
+        shelfGroups.sumOf { it.cards.size }
+    }
+    val showFilterSlot = isFilterExpanded || filterState.isActive
     val recentCollection = remember(benchState.recentCollectionId, collections) {
         benchState.recentCollectionId?.let { id -> collections.firstOrNull { it.id == id } }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(recentCollection?.id, batchNoticeCount) {
-        if ((showContinueLastInList && recentCollection != null) || batchNoticeCount != null) {
+    LaunchedEffect(recentCollection?.id, batchNoticeCount, isFilterExpanded) {
+        if ((showContinueLastInList && recentCollection != null && !filterState.isActive) ||
+            batchNoticeCount != null ||
+            isFilterExpanded
+        ) {
             listState.scrollToItem(0)
         }
     }
@@ -118,6 +139,26 @@ internal fun ShelfSectionContent(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            if (showFilterSlot) {
+                item(key = "shelf-filter") {
+                    ShelfFilterPanel(
+                        filterState = filterState,
+                        isExpanded = isFilterExpanded,
+                        isProbing = isProbingFilterCbz,
+                        probedCount = probedFilterArchiveCount,
+                        totalArchiveCount = totalFilterArchiveCount,
+                        matchedCount = matchedShelfCount,
+                        totalCount = totalShelfCount,
+                        seriesGroups = unfilteredShelfGroups,
+                        availableTags = availableFilterTags,
+                        onFilterChange = onFilterChange,
+                        onToggleExpanded = onToggleFilterExpanded,
+                        onClearAll = onClearFilter,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+
             if (batchNoticeCount != null) {
                 item(key = "batch-notice") {
                     QuietSection(
@@ -155,7 +196,7 @@ internal fun ShelfSectionContent(
                 }
             }
 
-            if (showContinueLastInList && recentCollection != null && !selectionActive) {
+            if (showContinueLastInList && recentCollection != null && !selectionActive && !filterState.isActive) {
                 item(key = "shelf-continue-last") {
                     ContinueLastRow(
                         collection = recentCollection,
@@ -169,18 +210,22 @@ internal fun ShelfSectionContent(
 
             if (shelfGroups.isEmpty()) {
                 item(key = "shelf-empty") {
-                    QuietSection {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.shelf_empty_title),
-                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.shelf_empty_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    if (unfilteredShelfGroups.isNotEmpty() && filterState.isActive) {
+                        ShelfFilterEmptySection(onClearAll = onClearFilter)
+                    } else {
+                        QuietSection {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = stringResource(R.string.shelf_empty_title),
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.shelf_empty_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
