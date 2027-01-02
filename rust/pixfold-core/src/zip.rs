@@ -1071,23 +1071,87 @@ public class ReadZip64 {
         );
 
         let uv_cache = dir.join("uv-cache");
-        let python = Command::new("uv")
-            .args([
-                "run",
-                "--no-project",
-                "python",
-                "-c",
-                "import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    assert z.read('001.jpg') == b'A'\n",
-            ])
-            .env("UV_CACHE_DIR", &uv_cache)
-            .arg(&zip_path)
-            .output()
-            .expect("uv 应可执行");
+        let python = run_python_check(
+            "uv",
+            "python3",
+            "import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    assert z.read('001.jpg') == b'A'\n",
+            &zip_path,
+            &uv_cache,
+        );
         assert!(
             python.status.success(),
             "Python zipfile 回读失败：stdout={} stderr={}",
             String::from_utf8_lossy(&python.stdout),
             String::from_utf8_lossy(&python.stderr)
+        );
+    }
+
+    fn run_python_check(
+        uv_program: &str,
+        fallback_program: &str,
+        py_script: &str,
+        zip_path: &std::path::Path,
+        uv_cache: &std::path::Path,
+    ) -> std::process::Output {
+        use std::io::ErrorKind;
+        use std::process::Command;
+
+        match Command::new(uv_program)
+            .args(["run", "--no-project", "python", "-c", py_script])
+            .env("UV_CACHE_DIR", uv_cache)
+            .arg(zip_path)
+            .output()
+        {
+            Ok(out) => out,
+            Err(err) if err.kind() == ErrorKind::NotFound => Command::new(fallback_program)
+                .args(["-c", py_script])
+                .arg(zip_path)
+                .output()
+                .unwrap_or_else(|e| {
+                    panic!("{uv_program} 不存在且 {fallback_program} 不可执行：{e}")
+                }),
+            Err(err) => panic!("{uv_program} 执行失败：{err}"),
+        }
+    }
+
+    #[test]
+    fn run_python_check_falls_back_when_uv_is_missing() {
+        use std::process::Command;
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/tmp");
+        let uv_cache = dir.join("uv-cache-fallback");
+
+        #[cfg(windows)]
+        let fallback = {
+            let out = Command::new("uv")
+                .args(["python", "find", "--no-project"])
+                .env("UV_CACHE_DIR", &uv_cache)
+                .output()
+                .expect("Windows 宿主应可通过 uv 定位 python");
+            assert!(
+                out.status.success(),
+                "uv python find 失败：stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        #[cfg(not(windows))]
+        let fallback = "python3".to_string();
+
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let out = run_python_check(
+            "pixfold-missing-uv-for-test",
+            &fallback,
+            "import pathlib, sys; assert pathlib.Path(sys.argv[1]).is_file()",
+            &target,
+            &uv_cache,
+        );
+        assert!(
+            out.status.success(),
+            "缺少 uv 时应回退到备用 python：stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
     }
 }
