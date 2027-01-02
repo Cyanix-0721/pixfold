@@ -29,7 +29,7 @@ PixFold turns manual judgment steps—image ordering, naming structure, volume g
 - **Rust core migration (IO + ZIP)** — Done
 - **D5 Core enhancements** (batch ops, templates, activity center, book editing, share import, tag library, shelf filtering, JSON backup, ignore cutout) — Done (long-term: desktop CLI + MCP and cross-device cloud sync)
 - **D4a UI polish** — Done (2027-01-02)
-- **Release (`dev` → `main`)** — Ready to release (CI signing and 3-ABI splits are configured; push `main` and a `v*` tag to publish)
+- **Release (`dev` → `main`)** — `v0.1.0` published (subsequent builds support 4-ABI `arm64-v8a` / `armeabi-v7a` / `x86_64` / `x86` + `universal` 5-APK splits)
 
 ## Architecture
 
@@ -53,7 +53,7 @@ cargo test --manifest-path rust/pixfold-core/Cargo.toml
 & "<Git>\bin\bash.exe" android/gate.sh --visual --rerun-tasks
 ```
 
-- **Prerequisites**: JDK 21 (`temurin-21` via `.mise.toml`), Android Studio / SDK (`android-36`/`37`, platform-tools, NDK r30 `30.0.16248370`), Rust `stable` (`aarch64-linux-android`, `x86_64-linux-android`), and **Visual Studio Build Tools 2026** (VCTools) on Windows. Full setup instructions and caveats live in [`docs/notes/environment.md`](docs/notes/environment.md) §12 (Chinese).
+- **Prerequisites**: JDK 21 (`temurin-21` via `.mise.toml`), Android Studio / SDK (`android-36`/`37`, platform-tools, NDK r30 `30.0.16248370`), Rust `stable` (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, `i686-linux-android`), and **Visual Studio Build Tools 2026** (VCTools) on Windows. Full setup instructions and caveats live in [`docs/notes/environment.md`](docs/notes/environment.md) §12 (Chinese).
 
 ## Documentation
 

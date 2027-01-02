@@ -18,8 +18,8 @@ description: 在 PixFold 中需要连接 Android 真机（PJX110）验证 UI 布
 - **唤醒常亮**：`input keyevent KEYCODE_WAKEUP` → `input keyevent 82` → `svc power stayon true` → `logcat -b crash -c`。
 - **安装**：
   - 最终验收首选 Release R8 签名包：`adb -s <serial> install -r android/app/build/outputs/apk/release/app-release-debugsigned.apk`
-  - 日常调试用 Debug 包：`adb -s <serial> install -r android/app/build/outputs/apk/debug/app-debug.apk`
-- **启动**：`adb -s <serial> shell monkey -p com.cyanix.pixfold -c android.intent.category.LAUNCHER 1`（`input keyevent 4` 可能直接退出应用）。
+  - 日常调试用 Debug 包：`adb -s <serial> install -r android/app/build/outputs/apk/debug/app-debug.apk`（包名 `com.cyanix.pixfold.debug`、桌面名 `PixFold Dev`，可与正式签名版 `com.cyanix.pixfold` 并存）
+- **启动**：`adb -s <serial> shell monkey -p com.cyanix.pixfold -c android.intent.category.LAUNCHER 1`（Debug 并存包改用 `com.cyanix.pixfold.debug`；`input keyevent 4` 可能直接退出应用）。
 
 ## 取证与产物路径
 

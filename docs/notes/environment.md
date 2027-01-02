@@ -344,7 +344,7 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
   ```
   winget install --id Microsoft.VisualStudio.BuildTools --exact --source winget --override "--wait --quiet --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
   rustup default stable
-  rustup target add aarch64-linux-android x86_64-linux-android --toolchain stable
+  rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android --toolchain stable
   ```
   （2026-12-24/25 追记：由早期 `stable-x86_64-pc-windows-gnu` + scoop `mingw-winlibs-ucrt` 迁回 `stable-x86_64-pc-windows-msvc`；`android/app/build.gradle.kts` 中 `cargoBuildAndroid` / `CargoHostBuildTask` / `cargoBuildHost` 默认值已同步更新为 `windows-msvc`。）
   另：`RUSTUP_HOME` 是 `C:\Users\Administrator\.rustup`（mise 的 rustup 也指这里）；mise 会注入 `RUSTUP_TOOLCHAIN`，
@@ -354,7 +354,7 @@ cd android && ./gate.sh :app:compileDebugKotlin   # 只编译,快速查语法
   ⚠️ **手动解压的 NDK 没有 `package.xml`，SDK Manager 认不到**（SDK Tools 里显示 Not Installed）—— 不要那样装。
   （2026-12-16 曾先手动解压 r28c 凑合，当天改为 AS 装的 r30，r28c 与下载残留已删。）
 - **Gradle 接线**：`:app` 有两个 Rust 任务（`android/app/build.gradle.kts` 末尾）：
-  `cargoBuildAndroid`（交叉编译 arm64-v8a / x86_64 的 `libpixfold_core.so` 进 jniLibs）、
+  `cargoBuildAndroid`（交叉编译 `arm64-v8a` / `armeabi-v7a` / `x86_64` / `x86` 的 `libpixfold_core.so` 进 jniLibs；`armv7-linux-androideabi` 映射到 NDK wrapper `armv7a-linux-androideabi`）、
   `cargoBuildHost`（Windows 的 `pixfold_core.dll` 给 JVM 单测，`java.library.path` 由 `testOptions.unitTests.all` 设）。
   cargo 路径/NDK 路径默认从 `ANDROID_HOME` / `LOCALAPPDATA` 推（不写死用户名），也可用 Gradle 属性 `pixfold.cargo` / `pixfold.ndk` / `pixfold.rustToolchain` 覆盖。
   改了 Rust 源码后直接跑 `gate.sh` 即可（`InputDirectory` 声明让任务自己重跑，不必手工 cargo）。

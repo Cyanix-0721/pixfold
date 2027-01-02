@@ -40,7 +40,7 @@ jobs:
       - name: Setup Rust stable with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -126,7 +126,7 @@ jobs:
       - name: Setup Rust stable with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -194,10 +194,12 @@ jobs:
           declare -A APK_MAP=(
             ["universal"]="app-universal-release.apk"
             ["arm64-v8a"]="app-arm64-v8a-release.apk"
+            ["armeabi-v7a"]="app-armeabi-v7a-release.apk"
             ["x86_64"]="app-x86_64-release.apk"
+            ["x86"]="app-x86-release.apk"
           )
 
-          for abi in universal arm64-v8a x86_64; do
+          for abi in universal arm64-v8a armeabi-v7a x86_64 x86; do
             src="${APK_DIR}/${APK_MAP[$abi]}"
             dst="${DIST_DIR}/PixFold-${TAG_NAME}-${abi}.apk"
             test -f "$src"
@@ -219,7 +221,7 @@ jobs:
                   if name.startswith("lib/") and name.count("/") >= 2 and name.endswith(".so")
               }
               names = set(zf.namelist())
-          expected = {"arm64-v8a", "x86_64"} if abi == "universal" else {abi}
+          expected = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"} if abi == "universal" else {abi}
           assert libs == expected, f"{abi}: expected ABIs {sorted(expected)}, got {sorted(libs)}"
           for required_abi in expected:
               so = f"lib/{required_abi}/libpixfold_core.so"

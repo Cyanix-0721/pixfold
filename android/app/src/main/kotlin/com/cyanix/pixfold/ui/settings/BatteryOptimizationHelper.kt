@@ -18,8 +18,9 @@ internal fun isIgnoringBatteryOptimizations(context: Context): Boolean {
 }
 
 /**
- * 方式 1：未忽略时优先发起系统原生一键忽略电池优化确认窗；
- * 已忽略或部分 ROM 不支持该 Intent 时，自动回退打开本应用详情页；
+ * 未忽略时优先发起系统原生一键忽略电池优化确认窗；
+ * 已忽略或部分 ROM 不支持该 Intent 时，优先打开系统电池优化设置页（不带 data URI，否则部分系统会抛 ActivityNotFoundException）；
+ * 系统电池优化设置页也不可用时，回退打开本应用详情页；
  * 仍无可用页面时弹 Toast 提示（绝不崩溃）。
  */
 @SuppressLint("BatteryLife")
@@ -38,14 +39,23 @@ internal fun openBatteryOptimizationRequest(context: Context, failedMessage: Str
     }
     if (launched) return
 
-    val fallbackLaunched = runCatching {
+    val batterySettingsLaunched = runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
+    if (batterySettingsLaunched) return
+
+    val appDetailsLaunched = runCatching {
         context.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         true
     }.getOrDefault(false)
-    if (!fallbackLaunched) {
+    if (!appDetailsLaunched) {
         Toast.makeText(context, failedMessage, Toast.LENGTH_SHORT).show()
     }
 }
