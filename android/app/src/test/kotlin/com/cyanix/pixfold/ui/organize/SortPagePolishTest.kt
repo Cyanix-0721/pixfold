@@ -201,7 +201,7 @@ class SortPagePolishTest {
     }
 
     private fun scrollGridTo(index: Int) {
-        rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
+        val _ = rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
             .config[SemanticsActions.ScrollToIndex].action?.invoke(index)
         rule.waitForIdle()
     }

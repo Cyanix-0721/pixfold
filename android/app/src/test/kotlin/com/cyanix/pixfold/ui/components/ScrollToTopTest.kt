@@ -502,5 +502,5 @@ private fun androidx.compose.ui.test.SemanticsNodeInteraction.performScrollToInd
     val key = androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex
     val node = fetchSemanticsNode()
     assertTrue(node.config.contains(key), "该容器应支持 ScrollToIndex")
-    node.config[key].action?.invoke(index)
+    val _ = node.config[key].action?.invoke(index)
 }

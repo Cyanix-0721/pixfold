@@ -168,7 +168,7 @@ class SettingsAndLicensesPolishTest {
         descNode.assertIsDisplayed()
 
         val layouts = mutableListOf<TextLayoutResult>()
-        descNode.fetchSemanticsNode()
+        val _ = descNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(layouts)
@@ -216,7 +216,7 @@ class SettingsAndLicensesPolishTest {
         descNode.assertIsDisplayed()
 
         val layouts = mutableListOf<TextLayoutResult>()
-        descNode.fetchSemanticsNode()
+        val _ = descNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(layouts)
@@ -265,7 +265,7 @@ class SettingsAndLicensesPolishTest {
         descNode.assertIsDisplayed()
 
         val layouts = mutableListOf<TextLayoutResult>()
-        descNode.fetchSemanticsNode()
+        val _ = descNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(layouts)

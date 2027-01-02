@@ -68,14 +68,14 @@ class CollectionSwitchScrollTest {
     /** 用语义动作把网格滚到第 [index] 项(替代真实手势,Robolectric 下更稳定)。 */
     private fun scrollGridTo(index: Int) {
         val grid = rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
-        grid.config[SemanticsActions.ScrollToIndex].action?.invoke(index)
+        val _ = grid.config[SemanticsActions.ScrollToIndex].action?.invoke(index)
         rule.waitForIdle()
     }
 
     /** 同上,但作用于**列表**视图 —— 两个视图各有自己的滚动状态,必须分别验证。 */
     private fun scrollListTo(index: Int) {
         val list = rule.onNodeWithTag(TAG_LIST).fetchSemanticsNode()
-        list.config[SemanticsActions.ScrollToIndex].action?.invoke(index)
+        val _ = list.config[SemanticsActions.ScrollToIndex].action?.invoke(index)
         rule.waitForIdle()
     }
 

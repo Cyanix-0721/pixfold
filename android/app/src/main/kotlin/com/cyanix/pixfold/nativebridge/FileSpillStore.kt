@@ -132,7 +132,7 @@ private class FileSpillSlot(
     override fun discard() {
         if (discarded) return
         discarded = true
-        runCatching { raf.close() }
+        val _ = runCatching { raf.close() }
         val removed = runCatching { deleteFile(file) }.getOrDefault(false) || !file.exists()
         onDiscard(removed)
     }

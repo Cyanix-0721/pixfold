@@ -111,7 +111,7 @@ class OrganizeUiPolishTest {
         )
 
         val layouts = mutableListOf<TextLayoutResult>()
-        summaryNode.fetchSemanticsNode()
+        val _ = summaryNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(layouts)
@@ -346,14 +346,14 @@ class OrganizeUiPolishTest {
         )
 
         val sepLayouts = mutableListOf<TextLayoutResult>()
-        sepNode.fetchSemanticsNode()
+        val _ = sepNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(sepLayouts)
         val sepLabelLayout = sepLayouts.firstOrNull { it.layoutInput.text.text == "分隔符" }
             ?: run {
                 val list = mutableListOf<TextLayoutResult>()
-                rule.onNode(
+                val _ = rule.onNode(
                     hasText("分隔符") and hasAnyAncestor(hasTestTag(compSepTag(0))),
                     useUnmergedTree = true,
                 ).fetchSemanticsNode()
@@ -378,7 +378,7 @@ class OrganizeUiPolishTest {
         )
 
         val caseLayouts = mutableListOf<TextLayoutResult>()
-        caseNode.fetchSemanticsNode()
+        val _ = caseNode.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(caseLayouts)

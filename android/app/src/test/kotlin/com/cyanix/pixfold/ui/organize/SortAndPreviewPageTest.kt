@@ -138,7 +138,7 @@ class SortAndPreviewPageTest {
         val seen = LinkedHashSet<String>()
         // 卡片数上界很小(6),逐屏滚到底即可;seen 保证不重复、且保持首次出现顺序
         for (i in 0 until 8) {
-            runCatching { scrollTo?.invoke(i) }
+            val _ = runCatching { scrollTo?.invoke(i) }
             rule.waitForIdle()
             rule.onAllNodesWithTag(TAG_GRID_CARD)
                 .fetchSemanticsNodes()

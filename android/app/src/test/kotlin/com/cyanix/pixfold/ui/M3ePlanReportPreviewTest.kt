@@ -356,12 +356,12 @@ class M3ePlanReportPreviewTest {
 
         val selectedResults = mutableListOf<TextLayoutResult>()
         val unselectedResults = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithTag("chip-weight-Alpha")
+        val _ = rule.onNodeWithTag("chip-weight-Alpha")
             .fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(selectedResults)
-        rule.onNodeWithTag("chip-weight-Beta")
+        val _ = rule.onNodeWithTag("chip-weight-Beta")
             .fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action

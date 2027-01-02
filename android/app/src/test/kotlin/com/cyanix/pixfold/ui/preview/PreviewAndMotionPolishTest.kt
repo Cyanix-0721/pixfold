@@ -588,7 +588,7 @@ class PreviewAndMotionPolishTest {
             R.string.home_workflow_b_subtitle to "打包漫画副标题",
         ).forEach { (resId, label) ->
             val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithText(TestText.of(resId), useUnmergedTree = true)
+            val _ = rule.onNodeWithText(TestText.of(resId), useUnmergedTree = true)
                 .fetchSemanticsNode()
                 .config[SemanticsActions.GetTextLayoutResult]
                 .action

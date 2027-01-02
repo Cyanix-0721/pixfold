@@ -194,7 +194,7 @@ class BatchRuleUiTest {
     private fun scrollGridToTop() {
         val action = androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex
         val node = rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
-        node.config[action].action?.invoke(0)
+        val _ = node.config[action].action?.invoke(0)
         rule.waitForIdle()
     }
 

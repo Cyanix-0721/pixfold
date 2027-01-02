@@ -116,7 +116,7 @@ class ExpressiveTypographyAndDialogsTest {
 
     private fun readTextLayout(node: SemanticsNodeInteraction): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        node.fetchSemanticsNode()
+        val _ = node.fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
             ?.invoke(results)

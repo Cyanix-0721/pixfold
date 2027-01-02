@@ -206,7 +206,7 @@ class LicensesScreenTest {
         shadowApp.clearNextStartedActivities()
 
         rule.onNodeWithTag(TAG_LICENSES_LIST).performScrollToNode(hasText("OfflineOnlyLib"))
-        runCatching { rule.onNodeWithText("OfflineOnlyLib").performClick() }
+        val _ = runCatching { rule.onNodeWithText("OfflineOnlyLib").performClick() }
         rule.waitForIdle()
 
         rule.onNodeWithTag(TAG_LICENSES_DIALOG).assertDoesNotExist()

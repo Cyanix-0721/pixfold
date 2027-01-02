@@ -281,12 +281,12 @@ private fun hasDoctype(xml: String): Boolean = xml.contains("<!doctype", ignoreC
  */
 private fun DocumentBuilderFactory.harden() {
     // 每一项都独立：设不上不影响其余项，更不影响后面的解析。
-    runCatching { isNamespaceAware = true }
-    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-    runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-    runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-    runCatching { isXIncludeAware = false }
-    runCatching { isExpandEntityReferences = false }
+    val _ = runCatching { isNamespaceAware = true }
+    val _ = runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+    val _ = runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+    val _ = runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    val _ = runCatching { isXIncludeAware = false }
+    val _ = runCatching { isExpandEntityReferences = false }
 }
 
 /**

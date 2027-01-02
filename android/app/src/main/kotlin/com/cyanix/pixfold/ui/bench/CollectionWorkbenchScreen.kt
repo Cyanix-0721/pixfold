@@ -1649,7 +1649,7 @@ private fun resolvePickedImageItem(
 ): SourceItem {
     var displayName: String? = null
     var sizeBytes = 0L
-    runCatching {
+    val _ = runCatching {
         context.contentResolver.query(
             uri,
             arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),

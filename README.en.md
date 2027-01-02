@@ -33,7 +33,7 @@ PixFold turns manual judgment steps—image ordering, naming structure, volume g
 
 ## Architecture
 
-- **`android/`**: Android project (`com.cyanix.pixfold`, `compileSdk = 37`, `minSdk = 36`). `domain/` is pure Kotlin JVM (sorting, naming, metadata, packing, planning; zero Android dependencies). `app/` holds Jetpack Compose UI and platform adapters (SAF, Coil thumbnails, Live Updates service, JSON backup).
+- **`android/`**: Android project (`com.cyanix.pixfold`, `compileSdk = 37.2`, `minSdk = 36`). `domain/` is pure Kotlin JVM (sorting, naming, metadata, packing, planning; zero Android dependencies). `app/` holds Jetpack Compose UI and platform adapters (SAF, Coil thumbnails, Live Updates service, JSON backup).
 - **`rust/pixfold-core/`**: Rust core library handling ZIP writing, streaming CBZ rewriting, CRC32, and the JNI bridge (covered by `proptest` property tests).
 - **`scripts/`**: `live_preview.py` (offline SSE UI preview gallery), `parse_release_tag.py` (SemVer release-tag parser), plus two legacy reference Python scripts (`batch_rename_images.py`, `batch_pack_cbz.py`; non-normative).
 - **`docs/`**: Product handbook, phase logs, research notes, specs, and plans (primarily Chinese).
@@ -53,7 +53,7 @@ cargo test --manifest-path rust/pixfold-core/Cargo.toml
 & "<Git>\bin\bash.exe" android/gate.sh --visual --rerun-tasks
 ```
 
-- **Prerequisites**: JDK 21 (`temurin-21` via `.mise.toml`), Android Studio / SDK (`android-36`/`37`, platform-tools, NDK r30 `30.0.16248370`), Rust `stable` (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, `i686-linux-android`), and **Visual Studio Build Tools 2026** (VCTools) on Windows. Full setup instructions and caveats live in [`docs/notes/environment.md`](docs/notes/environment.md) §12 (Chinese).
+- **Prerequisites**: JDK 21 (`temurin-21` via `.mise.toml`), Android Studio / SDK (`android-36`/`37.2`, platform-tools, NDK r30 `30.0.16248370`), Rust `stable` (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, `i686-linux-android`), and **Visual Studio Build Tools 2026** (VCTools) on Windows. Full setup instructions and caveats live in [`docs/notes/environment.md`](docs/notes/environment.md) §12 (Chinese).
 
 ## Documentation
 
