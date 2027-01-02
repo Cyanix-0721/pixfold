@@ -76,3 +76,8 @@ r10 真机核对（PJX110 / `192.168.8.3:4444`）验证通过 `#r9-1`、`#r8-3`�
 2. **`#r11-1` 双态进度条**：`OngoingProgressNotification` 改为 `.setStyledByProgress(true)`（r11 实拍证实 `false` 会使 ColorOS 16 把整段 `Segment(100)` 静态染成纯粉，无法区分 `11%` / `45%` / `100%`），仍保留单段着色且绝不调 `setColorized(true)`。
 3. **`#r11-2` 应用内弹窗口径一致**：`PackProgressDialog` 中心百分比改用 `computeTwoPhaseVolumeFraction`（检查 `0..30%`、写入 `30..100%`），缺页数据时回退 `progress.percent`。
 4. **设置页竖屏保活指南收短为单行**：标题改为 `后台保活指南` / `Background keep-alive guide`，`Don't Kill My App` 移入副标题。
+
+## 2027-01-02 追补：忽略电池优化回退页调整
+
+- `BatteryOptimizationHelper.openBatteryOptimizationRequest` 保持未忽略时优先发起一键忽略弹窗（`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` + `package:` URI）。
+- 已忽略或一键弹窗不可用时，优先跳转**系统电池优化设置页**（`Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`，不带 data URI，避免部分 ROM 抛 `ActivityNotFoundException`）；原应用详情页（`ACTION_APPLICATION_DETAILS_SETTINGS`）降为次级兜底，全失败仍弹 Toast。

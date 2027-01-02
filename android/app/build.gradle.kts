@@ -102,6 +102,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             if (hasCompleteReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
@@ -115,18 +118,11 @@ android {
         }
     }
 
-    packaging {
-        jniLibs {
-            // Rust 仅编译 64 位 ABI；统一排除依赖带入的无用 32 位 .so。
-            excludes += setOf("**/armeabi-v7a/**", "**/x86/**")
-        }
-    }
-
     splits {
         abi {
             isEnable = enableAbiSplits
             reset()
-            include("arm64-v8a", "x86_64")
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
             isUniversalApk = true
         }
     }
@@ -378,11 +374,16 @@ abstract class CargoNdkBuildTask : DefaultTask() {
      */
     private fun clangWrapperFor(clangDir: File, triple: String): File {
         val suffix = if (System.getProperty("os.name").lowercase().contains("win")) ".cmd" else ""
+        // Rust 的 32 位 ARM 目标是 armv7-linux-androideabi，而 NDK clang wrapper 前缀带 `a`。
+        val clangPrefix = when (triple) {
+            "armv7-linux-androideabi" -> "armv7a-linux-androideabi"
+            else -> triple
+        }
         for (api in listOf(24, 21)) {
-            val f = File(clangDir, "$triple$api-clang$suffix")
+            val f = File(clangDir, "$clangPrefix$api-clang$suffix")
             if (f.exists()) return f
         }
-        throw GradleException("在 $clangDir 里找不到 $triple 的 clang wrapper")
+        throw GradleException("在 $clangDir 里找不到 $triple（prefix=$clangPrefix）的 clang wrapper")
     }
 }
 
@@ -444,7 +445,9 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     targets.set(
         mapOf(
             "aarch64-linux-android" to "arm64-v8a",
+            "armv7-linux-androideabi" to "armeabi-v7a",
             "x86_64-linux-android" to "x86_64",
+            "i686-linux-android" to "x86",
         ),
     )
     outputDir.set(layout.buildDirectory.dir("rustJniLibs"))

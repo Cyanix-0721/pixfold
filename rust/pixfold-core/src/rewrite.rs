@@ -902,7 +902,7 @@ impl<R: Read> BufReader<R> {
                 // 合法 ZIP 中两个大小相等，畸形头不一致时也按 JDK 的语义处理。
                 let mut remaining = header.uncompressed_size;
                 while remaining > 0 {
-                    let want = (remaining as usize).min(buffer.len());
+                    let want = remaining.min(buffer.len() as u64) as usize;
                     if !self.read_exact_or_eof(&mut buffer[..want])? {
                         return Err(CoreError::Io("条目数据提前结束".to_string()));
                     }
@@ -1266,7 +1266,7 @@ fn copy_entry<W: Write, R: Read>(
         // 与 JDK ZipInputStream 对齐：STORED 的长度以未压缩大小为准。
         let mut remaining = header.uncompressed_size;
         while remaining > 0 {
-            let want = (remaining as usize).min(buffer.len());
+            let want = remaining.min(buffer.len() as u64) as usize;
             if !source.read_exact_or_eof(&mut buffer[..want])? {
                 return Err(CoreError::Io("条目数据提前结束".to_string()));
             }

@@ -29,7 +29,7 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 - **Rust 核心迁移（IO + ZIP）** — ✅ 完成
 - **D5 核心增强项**（批处理、模板、活动中心、改书、分享、标签库、检索筛选、JSON 备份、忽略挖孔）— ✅ 完成（远期留待桌面正式 CLI + MCP 与跨设备云同步）
 - **D4a UI 闭环与打磨** — ✅ 完成（2027-01-02）
-- **发版（`dev` → `main`）** — 🚀 发版就绪（CI 签名与三包 ABI 拆分已接入，推送 `main` 与 `v*` 标签即可出包）
+- **发版（`dev` → `main`）** — 🚀 已发布 `v0.1.0`（后续版本已扩展为四架构 `arm64-v8a`/`armeabi-v7a`/`x86_64`/`x86` + `universal` 五包 ABI 拆分）
 
 ## 架构
 
@@ -53,7 +53,7 @@ cargo test --manifest-path rust/pixfold-core/Cargo.toml
 & "<Git>\bin\bash.exe" android/gate.sh --visual --rerun-tasks
 ```
 
-- **开发环境前置**：JDK 21（`.mise.toml` 管理 `temurin-21`）、Android Studio / SDK（`android-36`/`37`、platform-tools、NDK r30 `30.0.16248370`）、Rust `stable`（`aarch64-linux-android`、`x86_64-linux-android`）及 Windows 下的 **Visual Studio Build Tools 2026**（VCTools）。完整安装步骤、环境变量与踩坑详见 [`docs/notes/environment.md`](docs/notes/environment.md) §12。
+- **开发环境前置**：JDK 21（`.mise.toml` 管理 `temurin-21`）、Android Studio / SDK（`android-36`/`37`、platform-tools、NDK r30 `30.0.16248370`）、Rust `stable`（`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`、`i686-linux-android`）及 Windows 下的 **Visual Studio Build Tools 2026**（VCTools）。完整安装步骤、环境变量与踩坑详见 [`docs/notes/environment.md`](docs/notes/environment.md) §12。
 
 ## 文档
 
