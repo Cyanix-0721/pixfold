@@ -20,7 +20,7 @@ kotlinxCoroutines = "1.11.0"
 lifecycle = "2.11.0"
 coreKtx = "1.19.0"
 # Coil 3(图片加载);core artifact 不绑网络栈,本项目图片全走 SAF 的 content://,无需 coil-network-okhttp。
-coil = "3.6.3"
+coil = "3.7.0"
 # Roborazzi(无 ADB Phase 2 视觉回归截图):>= 1.78.0 修复 Gradle 9 + Configuration Cache(#969/#976)。
 roborazzi = "1.79.0"
 # PITest(无 ADB Phase 4 :domain 自动变异测试):1.19.0 支持 Gradle 9 + Configuration Cache。
