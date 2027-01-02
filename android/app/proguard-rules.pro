@@ -145,3 +145,59 @@
 -keep class com.cyanix.pixfold.domain.pack.CancelledSignal {
     *;
 }
+
+# 5. 配置备份 JSON 序列化 DTO（ConfigBackupCodec.kt）
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupEnvelope {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupEnvelope$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupEnvelope$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSettings {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSettings$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSettings$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTemplate {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTemplate$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTemplate$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupComponent {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupComponent$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupComponent$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTagLibrary {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTagLibrary$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupTagLibrary$$serializer {
+    *;
+}
+-keep,includedescriptorclasses class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSavedTag {
+    *;
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSavedTag$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cyanix.pixfold.data.ConfigBackupCodec$StoredBackupSavedTag$$serializer {
+    *;
+}
