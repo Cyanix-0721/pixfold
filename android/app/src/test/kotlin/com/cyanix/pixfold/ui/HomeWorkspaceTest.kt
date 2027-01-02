@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -382,6 +383,10 @@ class HomeWorkspaceTest {
         assertEquals(0, source.loadCalls, "冷启动只能恢复句柄，扫描必须推迟到用户点进工作流")
 
         rule.onNodeWithText(organizeTitle).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            source.loadCalls == 1 &&
+                rule.onAllNodesWithTag(TAG_SORT_PAGE).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
 
         assertEquals(1, source.loadCalls, "点整理卡后必须只加载一次当前工作区")

@@ -46,6 +46,7 @@ class ReadyWorkspaceSource(
     private val entries = mutableListOf(WorkspaceEntry(handle, pinned = false))
 
     /** 真正遍历目录的次数。懒启动测试靠它证明冷启动没有预扫。 */
+    @Volatile
     var loadCalls: Int = 0
         private set
 
