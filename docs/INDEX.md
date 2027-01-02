@@ -104,6 +104,8 @@
 | [`superpowers/plans/2026-12-27-r7-polish-and-r8-check.md`](superpowers/plans/2026-12-27-r7-polish-and-r8-check.md) | **已完成（r13 真机验收通过并合回 `dev`，`874db04`）** | r13 收尾打磨实施计划（Task 1–7、`14/14` 几何断言、`12/12` M1–M12 变异、五道闸门、Release R8 与二次真机验收） |
 | [`superpowers/specs/2026-12-30-rich-formats-and-metadata-design.md`](superpowers/specs/2026-12-30-rich-formats-and-metadata-design.md) | **已完成 r14 真机验收并合回 `dev`（`314f0ea`）** | r14 图片格式统一与 32B 魔数嗅探、`ComicInfo.xml` `<Tags>`/`<PageCount>`/第三方未知标签无损保真、`BottomUpSheet` 常用标签库与书架按需探测设计规格 |
 | [`superpowers/plans/2026-12-30-rich-formats-and-metadata.md`](superpowers/plans/2026-12-30-rich-formats-and-metadata.md) | **已完成 r14 真机验收并合回 `dev`（`314f0ea`）** | r14 实施计划（Phase 1 Task 1–5 + Phase 2 Task 6 + `CircleShape` 胶囊标签 + `#r14-1` 修复、M1–M12 变异、五闸与真机闭环） |
+| [`superpowers/specs/2026-12-31-d4-d5-final-polish-design.md`](superpowers/specs/2026-12-31-d4-d5-final-polish-design.md) | **已拍板待实施（规划分支 `d4/final-polish-plans`）** | 发版前收口三切片设计规格：书架「放大镜」折叠检索与多维筛选、`设置 → 存储` JSON 配置备份/恢复/统一恢复默认设置、边缘 UI 抽检与 `HANDBOOK.md` §9.8/§11 收口 |
+| [`superpowers/plans/2026-12-31-d4-d5-final-polish.md`](superpowers/plans/2026-12-31-d4-d5-final-polish.md) | **待实施（按 Slice 1 → Slice 2 → Slice 3 分支落地）** | 发版前收口三切片实施计划（Task 1–9、5 条 Review Focus、M1–M10 变异、R8 keep 规则、§7.4 出图与五道闸门） |
 
 ### 附：项目级 skill（`.agents/skills/`）
 
