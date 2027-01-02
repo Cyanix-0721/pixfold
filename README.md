@@ -6,7 +6,7 @@
 
 PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输出策略」这些需要人工判断的步骤，做成可预览、可逐项编辑、可批量设置后单项覆盖、执行前可审阅完整计划的流程；自动化只提出建议，最终结果由用户确认。
 
-> 当前阶段 **D4a 进行中**（UI 细节打磨）；D0–D3、D4b、工作流 A/B/C、Rust 核心迁移与 D5 核心增强项均已完成并真机验收。逐轮台账见 [`docs/INDEX.md`](docs/INDEX.md)，产品权威见 [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md)。
+> 当前状态：**Android MVP 与核心增强已全部完成（发版就绪）**——D0–D4（含 D4a UI 闭环与 D4b 真实文件闭环）、工作流 A/B/C、Rust 核心迁移、D5 核心增强项与 GitHub Actions 自动签名发版链均已完成验收。逐轮台账见 [`docs/INDEX.md`](docs/INDEX.md)，产品权威见 [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md)。
 
 ## 功能概览
 
@@ -28,14 +28,14 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 - **工作流 A/B/C**（整理 / 打包 / 就地更新 CBZ 元数据）— ✅ 完成
 - **Rust 核心迁移（IO + ZIP）** — ✅ 完成
 - **D5 核心增强项**（批处理、模板、活动中心、改书、分享、标签库、检索筛选、JSON 备份、忽略挖孔）— ✅ 完成（远期留待桌面正式 CLI + MCP 与跨设备云同步）
-- **D4a UI 打磨** — 进行中
-- **发版（`dev` → `main`）** — 待 MVP 彻底打磨收尾后评估
+- **D4a UI 闭环与打磨** — ✅ 完成（2027-01-02）
+- **发版（`dev` → `main`）** — 🚀 发版就绪（CI 签名与三包 ABI 拆分已接入，推送 `main` 与 `v*` 标签即可出包）
 
 ## 架构
 
 - **`android/`**：Android 工程（`com.cyanix.pixfold`，`compileSdk = 37`、`minSdk = 36`）。`domain/` 为纯 Kotlin JVM（排序、命名、元数据、打包与计划等领域逻辑，零 Android 依赖）；`app/` 为 Jetpack Compose UI 与平台层（SAF、Coil 缩略图、Live Updates 服务、JSON 备份）。
 - **`rust/pixfold-core/`**：Rust 核心库，负责 ZIP 写入、CBZ 流式重写、CRC32 计算与 JNI 桥接（含 `proptest` 属性对抗测试）。
-- **`scripts/`**：`live_preview.py`（免手机 SSE UI 预览画廊）及两个历史 Python 参考脚本（`batch_rename_images.py`、`batch_pack_cbz.py`，非最终规范）。
+- **`scripts/`**：`live_preview.py`（免手机 SSE UI 预览画廊）、`parse_release_tag.py`（SemVer 发版标签解析）及两个历史 Python 参考脚本（`batch_rename_images.py`、`batch_pack_cbz.py`，非最终规范）。
 - **`docs/`**：产品权威、阶段留痕、调研与规格计划（详见文末）。
 
 ## 构建与验证

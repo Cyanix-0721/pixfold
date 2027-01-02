@@ -2,7 +2,7 @@
 
 > PixFold：图片整理与 CBZ 制作工作台（**GUI 只做 Android**，Windows / Linux 仅作 CLI）。产品定位、约束、领域模型、路线与验收的唯一权威是 [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md)；当前阶段以 HANDBOOK §9.1 为准。
 >
-> **当前阶段：D4a 进行中**（不设退出日期；MVP 彻底实现后评估发版）。逐轮裁决、缺陷、闸门读数与变异结果查 [`docs/INDEX.md`](docs/INDEX.md)「历轮台账」，阶段留痕查 `docs/phases/`。
+> **当前阶段：MVP（D0–D4 + D5 核心增强）已完成，发版就绪**（CI 签名发版链已接入，`dev → main` 准备发布首个正式版）。逐轮裁决、缺陷、闸门读数与变异结果查 [`docs/INDEX.md`](docs/INDEX.md)「历轮台账」，阶段留痕查 `docs/phases/`。
 >
 > 头部只放「当前阶段一句话 + 指针」；会话 / 换机交接用 `/handoff` 生成临时文档，历史进度不进头部。
 
@@ -27,7 +27,7 @@
 - `docs/superpowers/`：D1–D5 设计规格（`specs/`）与实施计划（`plans/`）。
 - `android/`：Android 原生工程（`com.cyanix.pixfold`），`domain/` 纯 Kotlin JVM + `app/` Compose。
 - `rust/pixfold-core/`：Rust 核心库（ZIP 写入、CBZ 流式重写、CRC32、JNI 桥）。
-- `scripts/`：`live_preview.py`（离线预览画廊）及两个非规范参考 Python 脚本（`batch_*.py`）。
+- `scripts/`：`live_preview.py`（离线预览画廊）、`parse_release_tag.py`（SemVer 发版标签解析）及两个非规范参考 Python 脚本（`batch_*.py`）。
 - `.mise.toml`：工具版本声明（纯配置，说明见 `docs/notes/environment.md` §12.2）。
 - 归档分支 `archive-flutter-verify`：旧原型整树快照（仅溯源用）。
 

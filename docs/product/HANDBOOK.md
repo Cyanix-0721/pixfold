@@ -3,7 +3,7 @@
 > 本文件由 `HANGOFF.md` 于 2026-11-16 拆分而来，承载产品决策 / 约束 / 领域模型 / 验收标准的**唯一权威**。环境实况见 [`docs/notes/environment.md`](../notes/environment.md)，已裁决（§11 第 9–18 条）历史见 [`docs/notes/decisions-archive.md`](../notes/decisions-archive.md)。
 
 > 项目名：**PixFold**
-> 状态：**设计阶段**（2026-09-03 立项；2026-09-08 D2 SAF spike 5/5 验收；2026-09-10 重审后换栈为 Android 原生；**2026-09-16 D1 在新栈启动重建**——分支拓扑与七阶段切分见 §9.2，构建链已在 temurin-17 下实证）
+> 状态：**设计阶段**（2026-09-03 立项；2026-09-08 D2 SAF spike 5/5 验收；2026-09-10 重审后换栈为 Android 原生；**2026-09-16 D1 在新栈启动重建**——分支拓扑与七阶段切分见 §9.2，构建链已在 temurin-17 下实证；**2027-01-02 D4a/D4b 与 D5 核心增强项均完成验收并接入 CI 签名发版链，进入正式发版就绪态（`dev` → `main`）**）
 > 目标平台：**Android（唯一 GUI 平台）**；Windows / Linux 不再作为 GUI 目标平台
 > 技术栈：**Kotlin + Jetpack Compose（Android 原生，2026-09-10 重审锁定，替换 09-08 的 Flutter + Dart；判定见 §8.2）**
 > 分支模型（2026-09-16 起）：`ready`（设计文档线）→ **`dev`（开发主线）** → 阶段分支 `d1/pN`（完成即合回 `dev`）；D1 全绿后 `dev` → `main` 发 release，此后开发继续在 `dev`。详见 §9.2
@@ -579,9 +579,9 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 | D2a SAF 闭环 spike      | ✅ 完成(提前,2026-09-08) | §8.3 五项验收 5/5                                                       |
 | D2b 完整平台能力        | ✅ **五项齐,真机 4/5 完整**(2026-10-20;`dataSync` 前台服务 + Live Update 升格 + 完成通知双渠道;**第 5 项「大归档写入」已用 4.73 GiB / 1599 页真机实测通过** —— Zip64 EOCD `version_needed=45`、`cd_offset=5,078,882,575`,Kuro Reader 可开 1/1599→1599/1599;第 1 项只测到 56 张,详见 §9 D2b「逐项取证状态」) | **五项**:缩略图策略 / 后台任务与进度 / 授权失效恢复 / 存储空间预检与不足退路 / 大归档写入(Zip64·中断·文件系统上限),均须真机可复现且有失败路径提示(2026-09-19 校正:原文写"三项"但实列五项,系列举不全;§10《平台》已把后两项列为验收标准。Windows/Linux 验证项与 §7/§10"桌面无验收项"矛盾,已移出——见 D2b 节)。**2026-10-12 夜间离线推进**:第 4 项「存储空间预检」领域层已落地(`domain/storage/SpaceCheck.kt`,22 tests,3 变异全捕获);第 5 项「Zip64 需求判定 + 中断半成品识别」领域层已落地(`domain/pack/Zip64Assessment.kt`,22 tests,3 变异全捕获)。两项的平台层接线(真机验证)仍待 D2b 后续。**2026-10-18 D2a 平台层在 `android/` 里重建(只读闭环)**:`domain/source/`(SourceDoc / WorkspaceSource 端口 / `collectionsFrom` 分组,21 tests)+ `app/data/saf/`(AndroidSafSource 递归遍历 / SafTreeStore 持久授权 / AndroidThumbnailSource `loadThumbnail`)+ `ui/workspace/`(WorkspaceState 映射 / WorkspaceController / WorkspaceBar)+ 5 处缩略图改走 `ItemThumb`(真实图失败回退程序化)。第 1 项「千级缩略图策略」的**只读部分**与第 3 项「授权失效恢复」的**最小形态**(SecurityException → `LoadResult.Denied` → 工作区条给重选入口)已落地;后台任务与进度、千级并发/缓存上限、写入侧仍待。**真机核对顺延至 2026-10-19**。**2026-10-19 凌晨 D2b 第 1 项「千级缩略图生成策略」领域层+平台策略落地**:`domain/thumb/ThumbBudget.kt`(21 tests)+ `ui/workspace/ThumbnailCache.kt`(按字节淘汰的 LRU,11 tests)+ `ui/workspace/CachingThumbnailSource.kt`(缓存/并发闸门/在途请求合并,10 tests);平台实现 `AndroidThumbnailSource` 退回成**只管读**(`loadThumbnail`)的纯实现。**同时第 3 项「授权失效恢复」补上决策层**:领域状态机 `domain/source/WorkspaceRecovery.kt`(17 tests)+ 自动重试策略(`Denied`/`Failed` 都先试一次,`Revoked` 不试;重试仍失败才落 `Denied(autoRetried=1)` 并换文案)+ `WorkspaceController` 的 IO 调度器可注入 + `WorkspaceControllerTest`(8 tests)。四道闸门 app **554** / domain **542** / lint 零告警 / APK **34,421,019 B**,变异 M1–M8 全 KILLED(首轮 M4/M5/M6 存活 = 断言不足,已补)。**同时第 2 项「后台任务与进度」领域层落地**:`domain/task/TaskProgress.kt`(26 tests)= 进度快照(失败项也推进进度,否则失败 30% 时进度条卡在 70%)+ 上报节流六条判据(首次必报/完成必报/失败数变化必报/倒退必报/跨 5 个点/超 250ms)+ `@Volatile` 中断令牌(只在一项开始前检查,避免留半个文件)+ 结果判定**先判完成再判取消**(取消瞬间恰好跑完时报「已取消」是骗人的)。四道闸门 app **554** / domain **568** / lint 零告警 / APK **34,421,078 B**,变异 M1–M10(其中 M8 为**等价变异**,据此删掉一条冗余判据)。平台层接线与真机验证仍待。**2026-10-19 真机核对**(PJX110 / Android 16 / zh-CN / 测试工作区 `/storage/emulated/0/test`):缩略图策略 ✅ 真实页面缩略图已加载(Native Heap 24MB / PSS 115MB)、授权失效恢复 ✅ `am force-stop` 后重启自动恢复工作区、**工作区实时刷新 ✅ 回前台重扫 56→55 生效**。同时真机暴露并修掉三类真实缺陷:①热切换工作区白屏(无参 `remember` 播种 + 静默 `?: return`);②集合分级错误(一级子目录≠一本书,改为「直接含图片的目录 = 集合」+ 两级芯片);③重命名后 `order` 保留旧元数据(`ExternalStorageProvider` 重命名不换 `documentUri`)。四道闸门 app **582** / domain **699** / lint 零告警 / APK **34,563,062 B**,变异 M1–M11(M8 SURVIVED 且刻意保留 = `notifyForDescendants` 无离线断言)。**2026-10-19 芯片两级化续做**:步骤 2 命名页加集合芯片行(与步骤 1 **共用同一 `activeId`**,真机三跳验证)、工作流 B 元数据页卷芯片改两级(`domain/comic/VolumeGroups.kt` 13 tests,与 `groupCollections` 复用同一组前缀常量;步骤 3 打包预览页刻意不改 —— 勾选状态与两级叠加无法表达「系列里几卷被排除」)。抽出第二层通用底层 `ui/components/TwoLevelChipRows<T>` 并**实测出真实缺陷**:它没有自带 `Column`,非 `Column` 容器下两行芯片 bounds 完全重合、点击命中最上层(1 级 `A` 与 2 级 `A/第01卷` 都在 `(67,42)-(185,154)`)⇒ 已修。四道闸门 app **587** / domain **712** / lint 零告警 / APK **35,228,506 B**,变异 M11–M18(M13 查出冗余守卫并删除、M16 查出断言太弱并改断选中态)。 |
 | D3 领域核心与适配层     | ✅ **完成**(2026-10-05) | 三项退出条件**逐条达成**:① **打包核心**落地并单测通过(CBZ 生成/写入计划 `PackagePlan`/`OperationPlan` 语义、执行报告 `ExecutionReport`、撤销记录 `UndoRecord`);② **适配层边界有可执行检查**(`domain/` 零 Android 依赖 —— `AdapterBoundaryTest` 四层断言 + 自检,随 `:domain:test` 常跑,经真实注入变异验证**四层皆可红**、0 逃逸);③ `domain/` 既有测试基线**连续**(全分支零测试文件删除,现 **483 项**全绿,不以重写替代)。**真机验证层级**:阶段分支共 **5 轮**真机核对(轮 23 覆盖度审计:`WARN_ICONS` 中文覆盖 8/11 → **11/11**;轮 25 O1 撤销范围对话框两档视觉分级**逐位复核** —— 浅色安全档透明底 + `#B3261E` 描边 vs 危险档 `#B3261E` 填充、深色安全档透明底 + `#F2B8B5` 描边 vs 危险档 `#8C1D18` 填充);**打包核心仍未端到端**(原型不连真实文件系统,见下方 D3 节追记)。详见下方 D3 节 |
-| **D4a** UI 层真实功能    | 🔄 **进行中**(2026-09-20 起;2026-10-26 用户裁决:**不算完成** —— 「UI 还有很多细节要打磨」,不设退出日期) | **不依赖文件系统**的真实功能:设置页、主题体系、i18n、开源许可页等。**无前置依赖**(与 D1 一脉相承),故可先做。**2026-10-26 状态裁决**:已落地项(设置页/主题体系/全量 i18n/开源许可页)都在,但用户判定**细节打磨未完成**,故保持 🔄 |
+| **D4a** UI 层真实功能    | ✅ **完成**（2027-01-02 用户裁决收口发版；已完成 S0–S9、横屏双栏、分享加载态、流体云、r14、发版前收口三切片与 M3E 1.5.0/SPEC_2026 真机验收，关闭 2026-10-26 暂停发版裁决） | **不依赖文件系统**的真实功能与 UI 闭环（设置页、主题体系、i18n、开源许可页及工作台界面打磨）。2026-10-26 曾裁决暂不完成、不设退出日期；后续经 S0–S9、横屏双栏、分享加载态、流体云、r14、发版前收口三切片及 r20–r21 全部验收，于 2027-01-02 收口标 ✅ |
 | **D4b** 真实文件闭环    | ✅ **完成**(2026-10-26 用户裁决;退出条件 = Android 完成一次**真实文件**的端到端闭环,已逐条取证:真实改名+撤销、真实产出 CBZ(**38,085,495 B** / **79,764,587 B**)、**4.73 GiB + Zip64**、CBZ 阅读器兼容 Kuro Reader Pro 1.6.7、计划页预检、Series 三条语义、通知直达、双层圆环进度弹窗) | Android 完成一次**真实文件**的端到端闭环(扫描→预览→排序→元数据→**真实产出 CBZ**)。**硬依赖 D2b + D3**;打包真实产出、SAF 读写、真实扫描均在此段。**未纳入本段**:工作流 C(更新已有 CBZ)的就地更新入口 —— **已于 2026-10-26 深夜独立完成**(它不属于本段退出条件),见 §4 工作流 C、§9.7 与 §9.8 |
-| D5 增强功能             | ⬜ 待办                 | 按需排期,不阻塞 D4                                                      |
+| D5 增强功能             | ✅ **核心增强项已完成**（详见 §9.8；仅余远期跨设备云同步与安卓发版后桌面正式 CLI + MCP） | 批处理、命名模板、工作流 C、活动中心、改书、分享、扩展格式/标签库、书架筛选、JSON 备份与忽略挖孔均已完成真机验收 |
 
 > **决策门(2026-09-10 更新;① 于 2026-09-21 重述)**:① ~~**正式工程创建**的触发 = D1 退出条件达成~~ 
 > → **重述(2026-09-21)**:D1 退出条件**已达成**,且用户确认 **D1 的 UI 即 D4 MVP 的基座**,
@@ -616,7 +616,7 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 | **设置与主题体系**（D4 提前启动） | ✅ 已实施并真机核对 | [`docs/phases/settings-and-theme.md`](../../docs/phases/settings-and-theme.md) |
 | **D2** 平台能力验证 | ✅ D2a 09-08 / D2b 五项齐、真机 5/5 | [`docs/phases/d2-platform.md`](../../docs/phases/d2-platform.md) |
 | **D3** 领域核心与适配层 | ✅ 完成 2026-10-05 | [`docs/phases/d3-domain-core.md`](../../docs/phases/d3-domain-core.md) |
-| **D4** MVP 闭环 | 🔄 D4b ✅ 完成 / D4a 进行中 | [`docs/phases/d4-mvp.md`](../../docs/phases/d4-mvp.md)（早期留痕）；后续轮次与 `d4/ui-redesign` 见 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」与 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md) |
+| **D4** MVP 闭环 | ✅ 完成（D4b 2026-10-26 / D4a 2027-01-02 收口，发版就绪） | [`docs/phases/d4-mvp.md`](../../docs/phases/d4-mvp.md)（早期留痕）；后续轮次与 `d4/ui-redesign` 见 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」与 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md) |
 | **D5** 增强功能 | ✅ 核心增强项已完成（含 S4–S8、r14 及发版前收口三切片 Slice 1–3 真机验收；仅余跨设备自动云同步与安卓发版后桌面正式 CLI + MCP） | 见下 §9.8 及 [`docs/superpowers/specs/2026-12-31-d4-d5-final-polish-design.md`](../superpowers/specs/2026-12-31-d4-d5-final-polish-design.md) |
 
 **历轮索引**（历史引用 `§9.1「<轮次名>」` 一律落到此表）
@@ -647,7 +647,7 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 > `d3` = [`d3-domain-core.md`](../../docs/phases/d3-domain-core.md)。
 > **D4 的历轮留痕**：2026-10-19 起至工作流 C 在 [`docs/phases/d4-mvp.md`](../../docs/phases/d4-mvp.md)；
 > 后续 D4a 打磨、Rust 核心迁移与 `d4/ui-redesign`（S0–S9 与离线质量加固，已完成 r1–r12 真机验收并合回 `dev`，合并提交 `e6a35e3`）逐轮索引在 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」，
-> 联合真机总验收清单见 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md)。因 D4a 仍在进行中，不在上表逐条列出。
+> 联合真机总验收清单见 [`docs/notes/2026-12-25-d4-ui-redesign-device-checklist.md`](../notes/2026-12-25-d4-ui-redesign-device-checklist.md)。2026-10-26 之后的逐轮留痕登记在 [`docs/INDEX.md`](../../docs/INDEX.md)「历轮台账」，不在上表逐条重复。
 
 **编号规则（防止编号再次错位）**
 
@@ -707,7 +707,7 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 >
 > 打包核心轮与追记（R1–R5 裁决、i18n 契约、警示图标矢量化）→ [`docs/phases/d3-domain-core.md`](../../docs/phases/d3-domain-core.md)。
 
-### 9.7 D4 🔄 MVP 闭环（D4b ✅ 完成 2026-10-26 / D4a 进行中）
+### 9.7 D4 ✅ MVP 闭环（D4b ✅ 完成 2026-10-26 / D4a ✅ 2027-01-02）
 
 > **分两段（2026-09-21 用户确认）**：**D4a** 不依赖文件系统，可先于 D2b/D3 推进；
 > **D4b** 硬依赖 D2b + D3，是真正的 MVP 出口。
@@ -717,6 +717,8 @@ Android 第一版应优先保证“选目录 → 预览 → 手工确认 → 生
 > - **D4b = ✅ 完成**：退出条件「Android 完成一次**真实文件**的端到端闭环」逐条取证通过，已记入 §9 门槛表与 §9.1 索引表。
 > - **D4a = 🔄 进行中，不算完成**：功能项（设置页 / 主题体系 / 全量 i18n / 开源许可页）都已落地，但用户判定**细节打磨未完成**，故**不设退出日期**、不标 ✅。补齐项另立轮次，不阻塞 D4b。
 > - **发版门槛 = MVP 彻底实现之后**（不是现在）：当前 `main` 仍停在初始提交，`dev` 领先但**不发 release**。
+>
+> **✅ 2027-01-02 发版裁决（D4a 收口，进入正式发版就绪态）**：D4a UI 闭环打磨（S0–S9、横屏双栏、分享加载态、流体云、r14、发版前收口三切片、r20–r21 M3E 1.5.0/SPEC_2026）及 r23 GitHub Actions 签名发版与三包 ABI 拆分链已全部验收完成；D4a 标为 ✅ 完成，关闭 2026-10-26 暂停发版门槛，可按 §9.2 拓扑合入 `main` 并推送 `v*` 标签正式发版。
 > - **原「未纳入 D4b 的一项」已关闭（2026-10-26 深夜）**：工作流 C（给已有 CBZ 就地更新 ComicInfo.xml）已实现，
 >   规格 [`docs/superpowers/specs/2026-10-26-cbz-update-design.md`](../../docs/superpowers/specs/2026-10-26-cbz-update-design.md)、
 >   计划 [`docs/superpowers/plans/2026-10-26-cbz-update.md`](../../docs/superpowers/plans/2026-10-26-cbz-update.md)，

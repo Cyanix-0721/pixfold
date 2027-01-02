@@ -6,7 +6,7 @@ A graphical workbench for organizing comic/image collections and building CBZ ar
 
 PixFold turns manual judgment steps—image ordering, naming structure, volume grouping, `ComicInfo.xml` metadata, and output policies—into a reviewable workflow with live previews, batch defaults with per-item overrides, and explicit execution plans. Automation only suggests; the user confirms every result.
 
-> Current phase: **D4a in progress** (UI polish). D0–D3, D4b, Workflows A/B/C, the Rust core migration, and core D5 enhancements are complete and verified on device. See [`docs/INDEX.md`](docs/INDEX.md) for the round-by-round ledger and [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md) for the authoritative product handbook (documents under `docs/` are primarily in Chinese).
+> Current status: **Android MVP & core enhancements complete (release-ready)** — D0–D4 (including D4a UI polish and D4b real-file end-to-end), Workflows A/B/C, the Rust core migration, core D5 enhancements, and the GitHub Actions signed release pipeline are complete and verified. See [`docs/INDEX.md`](docs/INDEX.md) for the round-by-round ledger and [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md) for the authoritative product handbook (documents under `docs/` are primarily in Chinese).
 
 ## Key Features
 
@@ -28,14 +28,14 @@ PixFold turns manual judgment steps—image ordering, naming structure, volume g
 - **Workflows A/B/C** (organize / pack / in-place CBZ metadata update) — Done
 - **Rust core migration (IO + ZIP)** — Done
 - **D5 Core enhancements** (batch ops, templates, activity center, book editing, share import, tag library, shelf filtering, JSON backup, ignore cutout) — Done (long-term: desktop CLI + MCP and cross-device cloud sync)
-- **D4a UI polish** — In progress
-- **Release (`dev` → `main`)** — Pending final MVP polish
+- **D4a UI polish** — Done (2027-01-02)
+- **Release (`dev` → `main`)** — Ready to release (CI signing and 3-ABI splits are configured; push `main` and a `v*` tag to publish)
 
 ## Architecture
 
 - **`android/`**: Android project (`com.cyanix.pixfold`, `compileSdk = 37`, `minSdk = 36`). `domain/` is pure Kotlin JVM (sorting, naming, metadata, packing, planning; zero Android dependencies). `app/` holds Jetpack Compose UI and platform adapters (SAF, Coil thumbnails, Live Updates service, JSON backup).
 - **`rust/pixfold-core/`**: Rust core library handling ZIP writing, streaming CBZ rewriting, CRC32, and the JNI bridge (covered by `proptest` property tests).
-- **`scripts/`**: `live_preview.py` (offline SSE UI preview gallery) plus two legacy reference Python scripts (`batch_rename_images.py`, `batch_pack_cbz.py`; non-normative).
+- **`scripts/`**: `live_preview.py` (offline SSE UI preview gallery), `parse_release_tag.py` (SemVer release-tag parser), plus two legacy reference Python scripts (`batch_rename_images.py`, `batch_pack_cbz.py`; non-normative).
 - **`docs/`**: Product handbook, phase logs, research notes, specs, and plans (primarily Chinese).
 
 ## Build & Verification
