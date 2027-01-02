@@ -37,4 +37,6 @@ __pycache__/
 !.env.example
 *.keystore
 *.jks
+*.p12
 signing.properties
+keystore.properties

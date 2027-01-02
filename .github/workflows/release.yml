@@ -1,0 +1,273 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Dry-run release tag (e.g. v0.1.0-rc.1); uploads artifacts without publishing a GitHub Release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/parse_release_tag.py "$TAG_NAME"
+
+      - name: Run Python script tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Rust stable with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run Android four gates
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:lintDebug :app:testDebugUnitTest :domain:test :app:assembleDebug \
+            -Ppixfold.ndk="$ANDROID_HOME/ndk/30.0.16248370" \
+            --no-daemon --stacktrace
+
+      - name: Upload failure reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-verify-failure-reports
+          path: |
+            android/app/build/reports/lint-results-debug.xml
+            android/app/build/test-results/testDebugUnitTest/**
+            android/domain/build/test-results/test/**
+          retention-days: 7
+
+  release:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Parse release tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          python3 scripts/parse_release_tag.py "$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Validate signing secrets are present
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Rust stable with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${RUNNER_TEMP}/pixfold-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+      - name: Build signed Release APKs
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pixfold-release.p12
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease \
+            -Ppixfold.versionName="$VERSION_NAME" \
+            -Ppixfold.versionCode="$VERSION_CODE" \
+            -Ppixfold.enableAbiSplits=true \
+            -Ppixfold.ndk="$ANDROID_HOME/ndk/30.0.16248370" \
+            --no-daemon --stacktrace
+
+      - name: Cleanup keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/pixfold-release.p12"
+
+      - name: Verify APKs, ABIs, R8 mapping & checksums
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="android/app/build/outputs/apk/release"
+          DIST_DIR="${RUNNER_TEMP}/dist"
+          BT_DIR="${ANDROID_HOME}/build-tools/37.0.0"
+          rm -rf "$DIST_DIR"
+          mkdir -p "$DIST_DIR"
+
+          declare -A APK_MAP=(
+            ["universal"]="app-universal-release.apk"
+            ["arm64-v8a"]="app-arm64-v8a-release.apk"
+            ["x86_64"]="app-x86_64-release.apk"
+          )
+
+          for abi in universal arm64-v8a x86_64; do
+            src="${APK_DIR}/${APK_MAP[$abi]}"
+            dst="${DIST_DIR}/PixFold-${TAG_NAME}-${abi}.apk"
+            test -f "$src"
+            cp "$src" "$dst"
+            echo "=== Checking ${dst} ==="
+            "${BT_DIR}/apksigner" verify --verbose "$dst"
+            "${BT_DIR}/zipalign" -c -P 16 -v 4 "$dst"
+            BADGING="$("${BT_DIR}/aapt2" dump badging "$dst")"
+            echo "$BADGING" | grep -F "versionCode='${VERSION_CODE}'"
+            echo "$BADGING" | grep -F "versionName='${VERSION_NAME}'"
+            python3 - "$abi" "$dst" <<'PY'
+          import sys, zipfile
+
+          abi, path = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(path) as zf:
+              libs = {
+                  name.split("/")[1]
+                  for name in zf.namelist()
+                  if name.startswith("lib/") and name.count("/") >= 2 and name.endswith(".so")
+              }
+              names = set(zf.namelist())
+          expected = {"arm64-v8a", "x86_64"} if abi == "universal" else {abi}
+          assert libs == expected, f"{abi}: expected ABIs {sorted(expected)}, got {sorted(libs)}"
+          for required_abi in expected:
+              so = f"lib/{required_abi}/libpixfold_core.so"
+              assert so in names, f"{abi}: missing {so}"
+          print(f"{abi}: ABIs OK -> {sorted(libs)}")
+          PY
+          done
+
+          MAPPING="android/app/build/outputs/mapping/release/mapping.txt"
+          test -f "$MAPPING"
+          grep -q "StoredBackupEnvelope" "$MAPPING"
+          grep -q "PixFoldNative" "$MAPPING"
+
+          (cd "$DIST_DIR" && sha256sum PixFold-*.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+
+      - name: Upload mapping artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-mapping-${{ steps.version.outputs.tag_name }}
+          path: |
+            android/app/build/outputs/mapping/release/mapping.txt
+            android/app/build/outputs/apk/release/output-metadata.json
+          retention-days: 90
+
+      - name: Upload dry-run APKs
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run-apks-${{ steps.version.outputs.tag_name }}
+          path: ${{ runner.temp }}/dist/*
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "$TAG_NAME" \
+            --verify-tag \
+            --title "PixFold ${TAG_NAME}" \
+            --generate-notes \
+            "${EXTRA_ARGS[@]}" \
+            "${RUNNER_TEMP}/dist"/PixFold-*.apk \
+            "${RUNNER_TEMP}/dist/SHA256SUMS.txt"
