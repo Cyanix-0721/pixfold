@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,6 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_ACTIVITY_ROOT = "activity-root"
 const val TAG_ACTIVITY_LIST = "activity-list"
@@ -98,7 +98,7 @@ fun ActivityCenterScreen(
     onRetryFailed: suspend (ActivityRecord) -> ActivityRecord?,
     modifier: Modifier = Modifier,
     initialRecordId: String? = null,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
 ) {
     var filter by rememberSaveable(stateSaver = ActivityFilterSaver) { mutableStateOf(ActivityFilter.All) }
     var selectedRecordId by rememberSaveable(initialRecordId) { mutableStateOf(initialRecordId) }

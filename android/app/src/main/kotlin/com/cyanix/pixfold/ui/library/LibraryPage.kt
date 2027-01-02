@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,6 +58,7 @@ import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.workspace.WorkspaceBar
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
 import com.cyanix.pixfold.ui.workspace.showsWorkspaceBar
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_LIBRARY_PAGE = "library-page"
 
@@ -127,7 +127,7 @@ fun LibraryPage(
     state: LibraryState,
     onStateChange: (LibraryState) -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     onNext: (() -> Unit)? = null,
     /**
      * 工作区状态（D2b）。`null` = **不显示**工作区条。

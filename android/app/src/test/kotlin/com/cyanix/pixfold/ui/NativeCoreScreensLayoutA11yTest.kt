@@ -32,6 +32,7 @@ import com.cyanix.pixfold.ui.library.TAG_METADATA_LIST
 import com.cyanix.pixfold.ui.library.TAG_PACK_LIST
 import com.cyanix.pixfold.ui.library.packPageRowTag
 import com.cyanix.pixfold.ui.settings.SettingsScreen
+import com.cyanix.pixfold.ui.settings.TAG_SETTINGS_LICENSES
 import com.cyanix.pixfold.ui.settings.TAG_SETTINGS_RESET
 import com.cyanix.pixfold.ui.workspace.WorkspaceState
 import kotlin.math.abs
@@ -318,8 +319,14 @@ class NativeCoreScreensLayoutA11yTest {
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
-        // 滚到底部「恢复默认设置」，完整覆盖下半屏的开关、操作行与底部按钮
+        // 滚到「存储」区「恢复默认设置」，覆盖存储与配置备份组
         rule.onNodeWithTag(TAG_SETTINGS_RESET).performScrollTo()
+        rule.waitForIdle()
+        assertAllNodesFitViewport(rule)
+        assertAccessibleTargets(rule)
+
+        // 再滚到底部「开源许可」，完整覆盖「关于」分组
+        rule.onNodeWithTag(TAG_SETTINGS_LICENSES).performScrollTo()
         rule.waitForIdle()
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)

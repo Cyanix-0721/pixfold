@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -99,6 +98,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 internal fun mergeProbedArchivePagesForBatchPack(
     volumes: List<ComicVolume>,
@@ -834,7 +834,7 @@ internal fun ActivityCompletionSnackbar(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(pixFoldSafeDrawingInsets())
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
         contentAlignment = Alignment.BottomCenter,
     ) {

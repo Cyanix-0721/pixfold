@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -58,6 +57,7 @@ import com.cyanix.pixfold.ui.components.PageActionBar
 import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.text.warnIcon
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_NAMING_PAGE = "naming-page"
 const val TAG_NAMING_TITLE = "naming-title"
@@ -114,7 +114,7 @@ fun NamingPage(
     collection: ImageCollection,
     order: PageOrderState,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     initialState: NamingState? = null,
     onStateChange: (NamingState) -> Unit = {},
     onBack: (() -> Unit)? = null,

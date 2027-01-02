@@ -433,4 +433,33 @@
     <string name="batch_meta_tags_replace_empty_hint">Leave tags empty in Replace mode to clear all tags on selected volumes.</string>
     <string name="batch_meta_probing_cbz">Reading existing ComicInfo.xml from selected CBZ files…</string>
 
+    <!-- ============ Shelf search & filter ============ -->
+    <string name="shelf_search_cd">Search and filter shelf</string>
+    <string name="shelf_search_active_cd">Search and filter shelf (active)</string>
+    <string name="shelf_search_rail_idle">Search &amp; filter</string>
+    <string name="shelf_search_rail_active" tools:ignore="PluralsCandidate">Filtered · %1$d / %2$d</string>
+    <string name="shelf_filter_collapse">Hide filters</string>
+    <string name="shelf_filter_query_placeholder">Search title, series, author, tag…</string>
+    <string name="shelf_filter_query_clear_cd">Clear search text</string>
+    <string name="shelf_filter_probing">Reading CBZ metadata…</string>
+    <string name="shelf_filter_probing_count" tools:ignore="PluralsCandidate">Reading CBZ metadata (%1$d / %2$d)…</string>
+    <string name="shelf_filter_section_status">Status</string>
+    <string name="shelf_filter_section_series">Series</string>
+    <string name="shelf_filter_section_tags">Tags (match all)</string>
+    <string name="shelf_filter_status_all">All</string>
+    <string name="shelf_filter_status_folders">Folders</string>
+    <string name="shelf_filter_status_cbz">CBZ only</string>
+    <string name="shelf_filter_status_pending">Needs review</string>
+    <string name="shelf_filter_status_untagged">Untagged</string>
+    <string name="shelf_filter_series_all">All series</string>
+    <string name="shelf_filter_tags_expand" tools:ignore="PluralsCandidate">All %1$d tags</string>
+    <string name="shelf_filter_tags_collapse">Show fewer</string>
+    <string name="shelf_filter_match_count" tools:ignore="PluralsCandidate">%1$d / %2$d matched</string>
+    <string name="shelf_filter_summary" tools:ignore="PluralsCandidate">Filtered: %1$d / %2$d</string>
+    <string name="shelf_filter_expand">Expand</string>
+    <string name="shelf_filter_clear">Clear</string>
+    <string name="shelf_filter_empty_title">No matching items</string>
+    <string name="shelf_filter_empty_body">Adjust or clear filters to show all shelf items.</string>
+    <string name="shelf_filter_empty_clear">Clear filters</string>
+
 </resources>

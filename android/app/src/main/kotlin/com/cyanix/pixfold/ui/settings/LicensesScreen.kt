@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -53,6 +52,7 @@ import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_LICENSES_PAGE = "licenses-page"
 const val TAG_LICENSES_BACK = "licenses-back"
@@ -122,7 +122,7 @@ internal fun resolveLibraryUrl(library: Library): String? {
 fun LicensesScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     librariesOverride: Libs? = null,
 ) {
     val context = LocalContext.current

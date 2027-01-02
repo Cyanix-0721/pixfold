@@ -6,7 +6,7 @@
   them fails lint (`MissingTranslation` / `ExtraTranslation`) because
   `warningsAsErrors = true`.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="settings_title">Settings</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_mode">Theme</string>
@@ -20,6 +20,8 @@
     <string name="settings_color_spec">Color standard</string>
     <string name="settings_pure_black">Pure black in dark theme</string>
     <string name="settings_pure_black_desc">Saves power on OLED; borders show hierarchy</string>
+    <string name="settings_ignore_cutout">Ignore display cutout padding</string>
+    <string name="settings_ignore_cutout_desc">Ignore cutouts to reclaim side space</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_language">Language</string>
     <string name="settings_section_behavior">Behavior</string>
@@ -53,10 +55,34 @@
     <string name="settings_licenses">Open source licenses</string>
     <string name="settings_licenses_desc">Third-party components and notices</string>
     <string name="settings_reset">Reset to defaults</string>
+    <string name="settings_reset_desc">Reset settings; optionally clear templates/tags</string>
     <string name="settings_reset_title">Reset to defaults?</string>
-    <string name="settings_reset_body">All appearance, language, behavior and storage settings will be restored.</string>
+    <string name="settings_reset_body">Appearance, language, behavior, and cache settings will be restored.\nComic files, workspace grants, and activity history are never deleted.</string>
+    <string name="settings_reset_clear_templates">Clear custom templates (%1$d)</string>
+    <string name="settings_reset_clear_tags">Clear saved tag library (%1$d)</string>
     <string name="settings_reset_cancel">Cancel</string>
     <string name="settings_reset_confirm">Reset</string>
+    <string name="settings_export_backup">Export configuration backup</string>
+    <string name="settings_export_backup_desc" tools:ignore="PluralsCandidate">Settings · %1$d templates · %2$d tags</string>
+    <string name="settings_export_backup_done">Backup exported</string>
+    <string name="settings_export_backup_failed">Could not export backup file</string>
+    <string name="settings_import_backup">Import configuration backup</string>
+    <string name="settings_import_backup_desc">Restore settings, templates &amp; tags from JSON</string>
+    <string name="settings_import_backup_done">Configuration backup imported</string>
+    <string name="settings_import_preview_title">Import backup?</string>
+    <string name="settings_import_preview_meta">Exported: %1$s</string>
+    <string name="settings_import_preview_version">App version: %1$s</string>
+    <string name="settings_import_preview_counts" tools:ignore="PluralsCandidate">%1$d templates · %2$d saved tags · %3$d recent</string>
+    <string name="settings_import_preview_note">Comic files and workspace permissions are never changed.</string>
+    <string name="settings_import_mode_merge">Merge &amp; keep</string>
+    <string name="settings_import_mode_overwrite">Overwrite all</string>
+    <string name="settings_import_confirm">Import</string>
+    <string name="settings_import_error_title">Cannot read backup</string>
+    <string name="settings_import_error_too_large">The selected file exceeds the 2 MB backup limit.</string>
+    <string name="settings_import_error_invalid_json">Could not parse JSON. Make sure you chose a valid PixFold backup file.</string>
+    <string name="settings_import_error_unsupported_schema">This backup was created by a newer schema version and cannot be imported yet.</string>
+    <string name="settings_import_error_invalid_structure">This file is not a valid PixFold configuration backup.</string>
+    <string name="settings_import_error_read_failed">Failed to read the selected file.</string>
     <string name="settings_open_failed">No app available to open this link</string>
     <string name="settings_back">Back</string>
     <string name="licenses_title">Open source licenses</string>

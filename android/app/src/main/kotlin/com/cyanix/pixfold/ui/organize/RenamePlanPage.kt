@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -63,6 +62,7 @@ import com.cyanix.pixfold.ui.plan.planRowTag
 import com.cyanix.pixfold.ui.plan.planSkipTag
 import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.text.textOfOrNull
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_A_PLAN_PAGE = "organize-plan-page"
 const val TAG_A_PLAN_LIST = "organize-plan-list"
@@ -95,7 +95,7 @@ fun RenamePlanPage(
     onCancelConfirm: () -> Unit,
     onExecute: () -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     onBack: (() -> Unit)? = null,
     /**
      * 执行中(D4b 真实改名)。

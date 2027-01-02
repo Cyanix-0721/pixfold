@@ -405,4 +405,33 @@
     <string name="batch_meta_tags_replace_empty_hint">覆盖模式下留空标签将清空所选卷的全部标签。</string>
     <string name="batch_meta_probing_cbz">正在读取所选 CBZ 原有 ComicInfo.xml…</string>
 
+    <!-- ============ 书架折叠检索与整理筛选 ============ -->
+    <string name="shelf_search_cd">搜索与筛选书架</string>
+    <string name="shelf_search_active_cd">搜索与筛选书架（已启用筛选）</string>
+    <string name="shelf_search_rail_idle">搜索与筛选</string>
+    <string name="shelf_search_rail_active">筛选中 · %1$d / %2$d</string>
+    <string name="shelf_filter_collapse">收起筛选</string>
+    <string name="shelf_filter_query_placeholder">搜索标题、系列、作者、标签…</string>
+    <string name="shelf_filter_query_clear_cd">清空搜索关键词</string>
+    <string name="shelf_filter_probing">正在读取 CBZ 元数据…</string>
+    <string name="shelf_filter_probing_count">正在读取 CBZ 元数据（%1$d / %2$d）…</string>
+    <string name="shelf_filter_section_status">状态</string>
+    <string name="shelf_filter_section_series">系列</string>
+    <string name="shelf_filter_section_tags">标签（同时包含）</string>
+    <string name="shelf_filter_status_all">全部</string>
+    <string name="shelf_filter_status_folders">仅文件夹</string>
+    <string name="shelf_filter_status_cbz">仅 CBZ</string>
+    <string name="shelf_filter_status_pending">有待确认项</string>
+    <string name="shelf_filter_status_untagged">无标签</string>
+    <string name="shelf_filter_series_all">全部系列</string>
+    <string name="shelf_filter_tags_expand">全部 %1$d 个标签</string>
+    <string name="shelf_filter_tags_collapse">收起标签</string>
+    <string name="shelf_filter_match_count">命中 %1$d / %2$d 项</string>
+    <string name="shelf_filter_summary">筛选中：命中 %1$d / %2$d 项</string>
+    <string name="shelf_filter_expand">展开</string>
+    <string name="shelf_filter_clear">清空</string>
+    <string name="shelf_filter_empty_title">没有匹配的图集</string>
+    <string name="shelf_filter_empty_body">调整或清空筛选条件即可查看全部图集。</string>
+    <string name="shelf_filter_empty_clear">清空筛选条件</string>
+
 </resources>

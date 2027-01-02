@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -102,6 +101,7 @@ import com.cyanix.pixfold.ui.components.PixFoldStatusPill
 import com.cyanix.pixfold.ui.components.VolumeChipRows
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 /**
  * 字段编辑器的最大显示行数。
@@ -225,7 +225,7 @@ fun MetadataPage(
     libraryState: LibraryState,
     onLibraryChange: (LibraryState) -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     onNext: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     /**

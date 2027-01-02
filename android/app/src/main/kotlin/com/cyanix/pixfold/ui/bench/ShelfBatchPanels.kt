@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -148,6 +147,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_BATCH_META_PANEL = "batch-meta-panel"
 const val TAG_BATCH_META_SERIES = "batch-meta-series"
@@ -194,7 +194,7 @@ fun BatchMetaEditPanel(
     tagLibraryState: TagLibraryState = TagLibraryState(),
     onTagLibraryChange: (TagLibraryState) -> Unit = {},
     isProbingSelectedCbz: Boolean = false,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     imeVisibleOverride: Boolean? = null,
 ) {
     var draft by remember { mutableStateOf(initialDraft) }
@@ -954,7 +954,7 @@ fun BatchCbzUpdatePanel(
     onVolumeUpdated: (ComicVolume) -> Unit = {},
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     sessionController: BatchCbzUpdateSessionController? = null,
     imeVisibleOverride: Boolean? = null,
     workspaceTreeUri: String? = null,
@@ -1504,7 +1504,7 @@ fun BatchPackScreen(
     modifier: Modifier = Modifier,
     foregroundPackLauncher: com.cyanix.pixfold.ui.library.ForegroundPackLauncher? = null,
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     probingArchives: Boolean = false,
 ) {
     var activeVolumeId by remember {

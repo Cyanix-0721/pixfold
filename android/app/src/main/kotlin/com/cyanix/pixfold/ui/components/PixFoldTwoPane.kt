@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -44,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 val TWO_PANE_MIN_WIDTH: Dp = 600.dp
 val COMPACT_HEIGHT_THRESHOLD: Dp = 480.dp
@@ -117,7 +117,7 @@ fun adaptiveShelfColumnCount(
 @Composable
 fun PixFoldResponsiveContainer(
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     content: @Composable (metrics: PixFoldLayoutMetrics) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -149,7 +149,7 @@ fun PixFoldResponsiveContainer(
 @Composable
 fun PixFoldTwoPaneScaffold(
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     imeVisibleOverride: Boolean? = null,
     header: @Composable ColumnScope.() -> Unit,
     leftBody: @Composable ColumnScope.() -> Unit,

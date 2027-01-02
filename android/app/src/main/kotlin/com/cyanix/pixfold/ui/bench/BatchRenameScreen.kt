@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -123,6 +122,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_RENAME_DESK_ROOT = "rename-desk-root"
 const val TAG_RENAME_DESK_TEMPLATES = "rename-desk-templates"
@@ -170,7 +170,7 @@ fun BatchRenameScreen(
     onWorkspaceMutated: () -> Unit = {},
     onActivityRecorded: (ActivityKind, ExecutionReport) -> Unit = { _, _ -> },
     initialTemplateSheetOpen: Boolean = false,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
 ) {
     val folderCollections = remember(allFolderCollections) {
         allFolderCollections.filterNot { it.isArchive }

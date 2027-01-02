@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -65,6 +64,7 @@ import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
 import com.cyanix.pixfold.ui.theme.dangerOutlineBorder
 import com.cyanix.pixfold.ui.theme.dangerOutlineButtonColors
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_REPORT_PAGE = "report-page"
 const val TAG_REPORT_LIST = "report-list"
@@ -129,7 +129,7 @@ fun ExecutionReportPage(
     onUndoScope: (UndoScope) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     /**
      * 撤销正在执行（D4b）。
      *

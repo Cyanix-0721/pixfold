@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -45,6 +44,7 @@ import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldSectionCard
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
 import com.cyanix.pixfold.ui.components.PixFoldTwoPaneScaffold
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_SHARE_BANNER = "share-banner"
 const val TAG_SHARE_PICK_SAVE_DIR = "share-pick-save-dir"
@@ -165,7 +165,7 @@ fun ShareLandingScreen(
     onOpenCollection: (String) -> Unit,
     onBackToHome: () -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
 ) {
     val topTitle = when (plan) {
         is ShareImportPlan.MultiArchivePicker ->

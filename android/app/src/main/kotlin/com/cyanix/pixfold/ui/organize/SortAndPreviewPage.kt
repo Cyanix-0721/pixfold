@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -92,6 +91,7 @@ import com.cyanix.pixfold.ui.components.orientationWidth
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.theme.pixFoldCardContainerColor
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_SORT_PAGE = "sort-page"
 const val TAG_GRID = "view-grid"
@@ -232,7 +232,7 @@ fun SortAndPreviewPage(
     collections: List<ImageCollection>,
     modifier: Modifier = Modifier,
     initialMode: ViewMode = ViewMode.Grid,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     onOpenPreview: (Int) -> Unit = {},
     initialCollectionId: String? = null,
     onActiveCollectionChange: (String) -> Unit = {},

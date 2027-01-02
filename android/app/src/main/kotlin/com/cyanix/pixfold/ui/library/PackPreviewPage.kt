@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -88,6 +87,7 @@ import com.cyanix.pixfold.ui.text.WarnLine
 import com.cyanix.pixfold.ui.text.textOf
 import com.cyanix.pixfold.ui.text.warnIcon
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_PACK_PAGE = "pack-page"
 const val TAG_PACK_LIST = "pack-list"
@@ -223,7 +223,7 @@ fun PackPreviewPage(
     libraryState: LibraryState,
     onLibraryChange: (LibraryState) -> Unit,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     conflictPolicy: OutputConflictPolicy = OutputConflictPolicy.Rename,
     sourcePolicy: SourcePolicy = SourcePolicy.Keep,
     cleanEmptyDirs: Boolean = false,

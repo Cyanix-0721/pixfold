@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -145,6 +144,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 const val TAG_WORKBENCH_ROOT = "workbench-root"
 const val TAG_WORKBENCH_BACK = "workbench-back"
@@ -242,7 +242,7 @@ fun CollectionWorkbenchScreen(
     shareSource: ShareSourceInfo? = null,
     saveDestinationName: String? = null,
     onPickSaveDestination: (() -> Unit)? = null,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
 ) {
     val colId = collection?.id
     var activeTab by rememberSaveable(colId, initialTab, stateSaver = WorkbenchTabSaver) {

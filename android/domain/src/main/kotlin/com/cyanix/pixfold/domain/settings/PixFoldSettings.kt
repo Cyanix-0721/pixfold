@@ -151,6 +151,12 @@ data class PixFoldSettings(
      * 磁盘临时缓存大小上限（MB）。`null` = 不限制（默认）。
      */
     val diskCacheLimitMb: Int? = null,
+    /**
+     * 是否忽略各方向屏幕挖孔留白（仍保留系统状态栏、导航条与软键盘安全区）。
+     *
+     * 默认 `false`（遵循系统安全区避让挖孔）；开启后横屏等场景可释放挖孔侧边空间。
+     */
+    val ignoreDisplayCutout: Boolean = false,
 ) {
     /**
      * 是否使用系统动态取色(Monet)。

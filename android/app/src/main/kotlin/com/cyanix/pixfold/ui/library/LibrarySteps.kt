@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -107,6 +106,7 @@ import com.cyanix.pixfold.domain.pack.CbzMetaUpdater
 import com.cyanix.pixfold.domain.pack.UpdateFailure
 import com.cyanix.pixfold.domain.pack.UpdatePreflight
 import com.cyanix.pixfold.ui.plan.ExecutionReportPage
+import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 /**
  * 把「预检拒绝」翻成一句能操作的话（D2b）。
@@ -187,7 +187,7 @@ fun LibrarySteps(
     rootPath: String,
     volumes: List<ComicVolume>,
     modifier: Modifier = Modifier,
-    contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     /**
      * 步骤级返回是否使用**预测性返回动画**(来自 `settings.predictiveBackAnimation`)。
      * 默认 true(与设置默认值一致);false 时工作流子 NavDisplay 的手势转场被关掉,
