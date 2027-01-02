@@ -60,7 +60,7 @@ class RuleAutoApplyPageTest {
     private fun firstCardName(): String {
         val action = SemanticsActions.ScrollToIndex
         val grid = rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode()
-        grid.config[action].action?.invoke(0)
+        val _ = grid.config[action].action?.invoke(0)
         rule.waitForIdle()
 
         val key = SemanticsProperties.ContentDescription
@@ -137,7 +137,7 @@ class RuleAutoApplyPageTest {
         // 先下滑,使回顶按钮出现(证明确实不在顶部)
         val action = SemanticsActions.ScrollToIndex
         // trip 集合 30 张,滚动到最后一项(index 29)以离开顶部
-        rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode().config[action].action?.invoke(29)
+        val _ = rule.onNodeWithTag(TAG_GRID).fetchSemanticsNode().config[action].action?.invoke(29)
         rule.waitForIdle()
         assertTrue(
             rule.onAllNodesWithTag(TAG_SCROLL_TO_TOP, useUnmergedTree = true)

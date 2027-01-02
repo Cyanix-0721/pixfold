@@ -103,7 +103,7 @@ class ShelfSearchFilterLandscapeUiTest {
         rule.waitForIdle()
 
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText("PixFold", useUnmergedTree = true)
+        val _ = rule.onNodeWithText("PixFold", useUnmergedTree = true)
             .fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action

@@ -189,7 +189,7 @@ fun writeCbz(
                 missing += page
                 continue
             }
-            runCatching { stream.close() }
+            val _ = runCatching { stream.close() }
             checked++
             onPageChecked(checked, plan.pages.size)
         }

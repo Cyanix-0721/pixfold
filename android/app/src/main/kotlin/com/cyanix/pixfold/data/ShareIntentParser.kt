@@ -155,7 +155,7 @@ fun clearAllSharedImports(cacheDir: File): SharedImportsCacheStats {
     if (root.exists() && root.isDirectory) {
         val children = root.listFiles() ?: emptyArray()
         for (child in children) {
-            runCatching { child.deleteRecursively() }
+            val _ = runCatching { child.deleteRecursively() }
         }
     }
     val after = measureSharedImportsCache(cacheDir)
@@ -176,7 +176,7 @@ fun cleanupStaleSharedImports(
     val children = root.listFiles() ?: return
     for (child in children) {
         if (nowEpochMillis - child.lastModified() > maxAgeMillis) {
-            runCatching { child.deleteRecursively() }
+            val _ = runCatching { child.deleteRecursively() }
         }
     }
 }
@@ -255,7 +255,7 @@ fun stageSharedRequestToCache(
     try {
         request.uris.forEachIndexed { index, uri ->
             if (isCancelled()) {
-                runCatching { batchDir.deleteRecursively() }
+                val _ = runCatching { batchDir.deleteRecursively() }
                 return emptyList()
             }
             val meta = preQueries[index]
@@ -308,7 +308,7 @@ fun stageSharedRequestToCache(
                 )
             }
             if (isCancelled()) {
-                runCatching { batchDir.deleteRecursively() }
+                val _ = runCatching { batchDir.deleteRecursively() }
                 return emptyList()
             }
             if (staged != null) {
@@ -327,7 +327,7 @@ fun stageSharedRequestToCache(
             }
         }
     } catch (e: CancellationException) {
-        runCatching { batchDir.deleteRecursively() }
+        val _ = runCatching { batchDir.deleteRecursively() }
         throw e
     }
     applyDiskCachePolicy(
@@ -384,7 +384,7 @@ private fun stageSingleUri(
                 var total = 0L
                 while (true) {
                     if (isCancelled()) {
-                        runCatching { dest.delete() }
+                        val _ = runCatching { dest.delete() }
                         return null
                     }
                     val n = input.read(buf)
@@ -397,10 +397,10 @@ private fun stageSingleUri(
             }
         } ?: return null
     } catch (e: CancellationException) {
-        runCatching { dest.delete() }
+        val _ = runCatching { dest.delete() }
         throw e
     } catch (t: Throwable) {
-        runCatching { dest.delete() }
+        val _ = runCatching { dest.delete() }
         throw t
     }
 

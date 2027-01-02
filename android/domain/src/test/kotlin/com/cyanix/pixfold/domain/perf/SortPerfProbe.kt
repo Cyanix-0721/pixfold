@@ -27,9 +27,9 @@ class SortPerfProbe {
     }
 
     private fun bench(label: String, warm: Int = 3, runs: Int = 5, block: () -> Any?) {
-        repeat(warm) { block() }
+        repeat(warm) { val _ = block() }
         val times = (1..runs).map {
-            val t0 = System.nanoTime(); block(); (System.nanoTime() - t0) / 1_000_000.0
+            val t0 = System.nanoTime(); val _ = block(); (System.nanoTime() - t0) / 1_000_000.0
         }.sorted()
         println("PERF %-46s min=%7.1fms  median=%7.1fms  max=%7.1fms".format(label, times.first(), times[times.size/2], times.last()))
     }

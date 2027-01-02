@@ -75,7 +75,11 @@ if (hasAnyReleaseSigning && !hasCompleteReleaseSigning) {
 
 android {
     namespace = "com.cyanix.pixfold"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.cyanix.pixfold"

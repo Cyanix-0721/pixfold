@@ -1,28 +1,28 @@
 [versions]
-agp = "9.4.1"
-kotlin = "2.4.20"
-composeBom = "2026.09.00"
-# BOM 2026.09.00 把 material3 钉在 1.4.0;expressive 组件只在 1.5.0 起才有,
-# 故单独覆盖 BOM 的版本为 1.5.0 正式版(aar-metadata 要求 minCompileSdk=37 / AGP 9.1.0,本项目已满足)。
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+# BOM 2026.12.00 已将 material3 同步至 1.5.0;仍保留显式声明以锁定 M3E 版本
+# (aar-metadata 要求 minCompileSdk=37 / AGP 9.1.0,本项目 compileSdk=37.2 / AGP 9.5.3 已满足)。
 material3 = "1.5.0"
 activityCompose = "1.13.0"
 junit = "4.13.2"
-robolectric = "4.17"
-aboutLibraries = "15.2.0"
+robolectric = "4.18.1"
+aboutLibraries = "15.3.0"
 materialKolor = "6.1.0"
 androidxTestExtJunit = "1.3.0"
 # Navigation 3(2026-11-14 全量迁移):1.2.1 稳定版,运行时 + Compose UI 两件套。
 navigation3 = "1.2.1"
-kotlinxSerializationCore = "1.11.0"
+kotlinxSerializationCore = "1.13.0"
 # 与 core 同版本:两者必须同步升级,否则 Json 实现与 core 内部 API 会错配。
-kotlinxSerializationJson = "1.11.0"
+kotlinxSerializationJson = "1.13.0"
 kotlinxCoroutines = "1.11.0"
 lifecycle = "2.11.0"
-coreKtx = "1.19.0"
+coreKtx = "1.20.0"
 # Coil 3(图片加载);core artifact 不绑网络栈,本项目图片全走 SAF 的 content://,无需 coil-network-okhttp。
-coil = "3.6.3"
+coil = "3.7.0"
 # Roborazzi(无 ADB Phase 2 视觉回归截图):>= 1.78.0 修复 Gradle 9 + Configuration Cache(#969/#976)。
-roborazzi = "1.79.0"
+roborazzi = "1.85.0"
 # PITest(无 ADB Phase 4 :domain 自动变异测试):1.19.0 支持 Gradle 9 + Configuration Cache。
 pitest = "1.19.0"
 

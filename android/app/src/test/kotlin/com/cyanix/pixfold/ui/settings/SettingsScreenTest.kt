@@ -96,7 +96,7 @@ class SettingsScreenTest {
      */
     private fun tap(tag: String) {
         val node = rule.onNodeWithTag(tag)
-        runCatching { node.performScrollTo() }
+        val _ = runCatching { node.performScrollTo() }
         node.performClick()
         rule.waitForIdle()
     }
@@ -275,7 +275,7 @@ class SettingsScreenTest {
 
         val styleRow = rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE)
         styleRow.assertIsNotEnabled()
-        runCatching { styleRow.performClick() }
+        val _ = runCatching { styleRow.performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_CHOICE_DIALOG).assertDoesNotExist()
 

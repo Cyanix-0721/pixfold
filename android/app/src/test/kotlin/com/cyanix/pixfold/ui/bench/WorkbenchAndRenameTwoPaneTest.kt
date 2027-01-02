@@ -273,7 +273,7 @@ class WorkbenchAndRenameTwoPaneTest {
             if (key.name == "GetTextLayoutResult") {
                 @Suppress("UNCHECKED_CAST")
                 val action = value as androidx.compose.ui.semantics.AccessibilityAction<(MutableList<TextLayoutResult>) -> Boolean>
-                action.action?.invoke(titleLayouts)
+                val _ = action.action?.invoke(titleLayouts)
             }
         }
         assertTrue(
@@ -288,7 +288,7 @@ class WorkbenchAndRenameTwoPaneTest {
             if (key.name == "GetTextLayoutResult") {
                 @Suppress("UNCHECKED_CAST")
                 val action = value as androidx.compose.ui.semantics.AccessibilityAction<(MutableList<TextLayoutResult>) -> Boolean>
-                action.action?.invoke(countLayouts)
+                val _ = action.action?.invoke(countLayouts)
             }
         }
         val countLayout = countLayouts.firstOrNull()

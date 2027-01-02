@@ -51,7 +51,7 @@ fun clearDiskCache(
     val locked = protectedIds + skipIds
     for (item in scanned) {
         if (item.entry.id !in locked) {
-            runCatching { item.file.deleteRecursively() }
+            val _ = runCatching { item.file.deleteRecursively() }
         }
     }
     val after = measureDiskCache(cacheDir)
@@ -94,7 +94,7 @@ fun applyDiskCachePolicy(
     if (toDelete.isEmpty()) return SharedImportsCacheStats(0, 0L)
     for (item in scanned) {
         if (item.entry.id in toDelete) {
-            runCatching { item.file.deleteRecursively() }
+            val _ = runCatching { item.file.deleteRecursively() }
         }
     }
     val after = measureDiskCache(cacheDir)

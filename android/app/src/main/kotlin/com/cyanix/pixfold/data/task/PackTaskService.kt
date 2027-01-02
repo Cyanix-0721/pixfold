@@ -780,7 +780,7 @@ class PackTaskService : Service() {
         activeToken = null
         PackTaskBus.requestCancel()
         if (shouldSettle) {
-            runCatching {
+            val _ = runCatching {
                 snapshot?.let { store.save(it.finished(PackTaskPhase.Aborted, now, detail)) }
                 val settled = PackTaskSettled.Error(detail)
                 if (token != null) {

@@ -49,8 +49,8 @@ class TempFileSpillStore(private val directory: File) : SpillStore {
         override fun discard() {
             if (discarded) return
             discarded = true
-            runCatching { raf.close() }
-            runCatching { file.delete() }
+            val _ = runCatching { raf.close() }
+            val _ = runCatching { file.delete() }
         }
     }
 }

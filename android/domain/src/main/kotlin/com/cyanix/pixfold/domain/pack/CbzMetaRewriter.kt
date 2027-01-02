@@ -258,7 +258,7 @@ object CbzMetaRewriter {
             zip.closeEntry()
         } finally {
             // 失败路径也必须清掉临时资源 —— 清理者不能把原始错误盖掉，故忽略其结果。
-            runCatching { spill?.discard() }
+            val _ = runCatching { spill?.discard() }
         }
     }
 

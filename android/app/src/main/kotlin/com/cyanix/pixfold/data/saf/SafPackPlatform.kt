@@ -72,7 +72,7 @@ class SafCbzOutputSink(
     override fun openFor(plan: VolumePackPlan): OutputStream? {
         // 每次新卷开始前先清空上一卷留下的目标引用：否则若本卷在 createDocument 阶段抛异常，
         // catch 里的 cleanupLastOpened() 会误删上一卷已经成功写出的 CBZ！
-        pendingStageFile?.let { runCatching { it.delete() } }
+        pendingStageFile?.let { val _ = runCatching { it.delete() } }
         pendingStageFile = null
         pendingOverwriteTarget = null
         lastOpenedUri = null
@@ -216,7 +216,7 @@ class SafCbzOutputSink(
         pendingOverwriteTarget = null
         lastOpenedPlanOutput = null
         if (stage != null) {
-            runCatching { stage.delete() }
+            val _ = runCatching { stage.delete() }
         }
     }
 

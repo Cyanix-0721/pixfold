@@ -212,7 +212,7 @@ private fun writeOne(
             missing += page
             continue
         }
-        runCatching { stream.close() }
+        val _ = runCatching { stream.close() }
         checked++
         onPageChecked(checked, cbzPlan.pages.size)
     }

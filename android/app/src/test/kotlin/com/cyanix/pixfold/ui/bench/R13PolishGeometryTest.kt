@@ -727,7 +727,7 @@ class R13PolishGeometryTest {
 
     private fun textLayoutOf(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText(text)
+        val _ = rule.onNodeWithText(text)
             .fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action
@@ -746,7 +746,7 @@ class R13PolishGeometryTest {
 
     private fun textLayoutOfTag(tag: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithTag(tag)
+        val _ = rule.onNodeWithTag(tag)
             .fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult]
             .action

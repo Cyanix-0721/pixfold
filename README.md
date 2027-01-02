@@ -33,7 +33,7 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 
 ## 架构
 
-- **`android/`**：Android 工程（`com.cyanix.pixfold`，`compileSdk = 37`、`minSdk = 36`）。`domain/` 为纯 Kotlin JVM（排序、命名、元数据、打包与计划等领域逻辑，零 Android 依赖）；`app/` 为 Jetpack Compose UI 与平台层（SAF、Coil 缩略图、Live Updates 服务、JSON 备份）。
+- **`android/`**：Android 工程（`com.cyanix.pixfold`，`compileSdk = 37.2`、`minSdk = 36`）。`domain/` 为纯 Kotlin JVM（排序、命名、元数据、打包与计划等领域逻辑，零 Android 依赖）；`app/` 为 Jetpack Compose UI 与平台层（SAF、Coil 缩略图、Live Updates 服务、JSON 备份）。
 - **`rust/pixfold-core/`**：Rust 核心库，负责 ZIP 写入、CBZ 流式重写、CRC32 计算与 JNI 桥接（含 `proptest` 属性对抗测试）。
 - **`scripts/`**：`live_preview.py`（免手机 SSE UI 预览画廊）、`parse_release_tag.py`（SemVer 发版标签解析）及两个历史 Python 参考脚本（`batch_rename_images.py`、`batch_pack_cbz.py`，非最终规范）。
 - **`docs/`**：产品权威、阶段留痕、调研与规格计划（详见文末）。
@@ -53,7 +53,7 @@ cargo test --manifest-path rust/pixfold-core/Cargo.toml
 & "<Git>\bin\bash.exe" android/gate.sh --visual --rerun-tasks
 ```
 
-- **开发环境前置**：JDK 21（`.mise.toml` 管理 `temurin-21`）、Android Studio / SDK（`android-36`/`37`、platform-tools、NDK r30 `30.0.16248370`）、Rust `stable`（`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`、`i686-linux-android`）及 Windows 下的 **Visual Studio Build Tools 2026**（VCTools）。完整安装步骤、环境变量与踩坑详见 [`docs/notes/environment.md`](docs/notes/environment.md) §12。
+- **开发环境前置**：JDK 21（`.mise.toml` 管理 `temurin-21`）、Android Studio / SDK（`android-36`/`37.2`、platform-tools、NDK r30 `30.0.16248370`）、Rust `stable`（`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`、`i686-linux-android`）及 Windows 下的 **Visual Studio Build Tools 2026**（VCTools）。完整安装步骤、环境变量与踩坑详见 [`docs/notes/environment.md`](docs/notes/environment.md) §12。
 
 ## 文档
 

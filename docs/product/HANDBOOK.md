@@ -347,13 +347,12 @@ UndoRecord      可撤销操作所需的逆向信息
 - Google 当前的"最新 MD"是 **Material 3 Expressive(M3E)**(`MaterialExpressiveTheme` / `MotionScheme` /
   `ButtonGroup` / `SplitButton` / `LoadingIndicator` / `MaterialShapes` 等)。
 - **当前基准 = `material3:1.5.0`（stable 正式版，2027-01-02 由 `1.5.0-rc01` 升级，见下）**。
-  Compose BOM `2026.09.00` 仍锁 `1.4.0`,故在 `android/gradle/libs.versions.toml` 里
-  **单独给 `compose-material3` 指定 `version.ref = "material3"`**(显式版本优先于 BOM 约束),
-  仍显式覆盖 BOM 启用 M3E。亦**不存在**独立的 `material3-expressive` 构件(仓库返回 404)。
+  Compose BOM `2026.12.00` 已同步将 `material3` 约束在 `1.5.0`（此前 BOM `2026.09.00` 锁在 `1.4.0`），
+  `android/gradle/libs.versions.toml` 仍保留显式 `version.ref = "material3"` 以锁定 M3E 版本。亦**不存在**独立的 `material3-expressive` 构件(仓库返回 404)。
   （2026-11-08 历史引入时基准为 `1.5.0-rc01`，实测依赖解析为 `1.4.0 -> 1.5.0-rc01`。）
 - **运行期门槛 = minSdk 24**(解 aar 的 `AndroidManifest.xml` 得 `<uses-sdk android:minSdkVersion="24" />`),
   Android 16(API 36)远高于此,**能跑**。真正的门槛在**构建期**:aar-metadata 要求
-  `minCompileSdk=37` / `minAndroidGradlePluginVersion=9.1.0`,本项目 `compileSdk = 37`、AGP 9.4.1 已满足。
+  `minCompileSdk=37` / `minAndroidGradlePluginVersion=9.1.0`,本项目现为 `compileSdk = 37.2`、AGP `9.5.3` 已满足（2027-01-02 r28 由 `37` / `9.4.1` 升级，接纳 Compose BOM `2026.12.00` 与 Coil `3.7.0` 的 `37.1+` 门槛）。
 - ⚠️ **2026-09-16 的旧结论被 2026-11-08 一手复核证伪**:当时记的是"stable `1.4.0` 里 M3E 相关类型
   全部标记 `internal`、应用层无法调用"。实际 javap 1.4.0 的 `MaterialThemeKt` 有
   `public static final void MaterialExpressiveTheme(...)`,`MotionScheme` 接口与

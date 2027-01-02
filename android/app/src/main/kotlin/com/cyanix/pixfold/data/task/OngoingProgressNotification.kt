@@ -99,7 +99,7 @@ internal object OngoingProgressNotification {
         if (!shortText.isNullOrEmpty()) {
             // 升格后的胶囊文本。只在 API 36+ 有意义，minSdk = 36 ⇒ 无兼容分支。
             // 用 runCatching 兜住：这是纯装饰位，构造失败绝不该让整个任务崩掉。
-            runCatching {
+            val _ = runCatching {
                 builder.setShortCriticalText(shortText.take(SHORT_TEXT_MAX))
             }
         }

@@ -95,7 +95,7 @@ class AppLanguageTest {
 
         // 语言行 → English
         val row = rule.onNodeWithTag(TAG_SETTINGS_LANGUAGE)
-        runCatching { row.performScrollTo() }
+        val _ = runCatching { row.performScrollTo() }
         row.performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_LANGUAGE-${AppLanguage.entries.indexOf(AppLanguage.English)}"))

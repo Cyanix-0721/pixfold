@@ -120,7 +120,7 @@ class UiPolishRoundRegressionTest {
             if (key.name == "GetTextLayoutResult") {
                 @Suppress("UNCHECKED_CAST")
                 val action = value as androidx.compose.ui.semantics.AccessibilityAction<(MutableList<TextLayoutResult>) -> Boolean>
-                action.action?.invoke(layouts)
+                val _ = action.action?.invoke(layouts)
             }
         }
         assertTrue(layouts.isNotEmpty(), "应能拿到 S7 统计文本的排版结果")
@@ -295,7 +295,7 @@ class UiPolishRoundRegressionTest {
             if (key.name == "GetTextLayoutResult") {
                 @Suppress("UNCHECKED_CAST")
                 val action = value as androidx.compose.ui.semantics.AccessibilityAction<(MutableList<TextLayoutResult>) -> Boolean>
-                action.action?.invoke(layouts)
+                val _ = action.action?.invoke(layouts)
             }
         }
         assertTrue(layouts.isNotEmpty(), "应能拿到 S7 1.3x 统计文本排版结果")
@@ -343,7 +343,7 @@ class UiPolishRoundRegressionTest {
                 if (key.name == "GetTextLayoutResult") {
                     @Suppress("UNCHECKED_CAST")
                     val action = value as androidx.compose.ui.semantics.AccessibilityAction<(MutableList<TextLayoutResult>) -> Boolean>
-                    action.action?.invoke(layouts)
+                    val _ = action.action?.invoke(layouts)
                 }
             }
             assertTrue(layouts.isNotEmpty(), "应能拿到 $name 的排版结果")
