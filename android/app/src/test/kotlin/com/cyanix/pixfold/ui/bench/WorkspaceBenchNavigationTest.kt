@@ -123,6 +123,9 @@ class WorkspaceBenchNavigationTest {
         rule.onAllNodesWithTag(TAG_BENCH_TAB_TRIAGE).assertCountEquals(0)
 
         rule.onNodeWithTag(TAG_BENCH_START_SCAN).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithTag(TAG_BENCH_TAB_TRIAGE).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
 
         assertEquals(1, source.loadCalls, "点击开始扫描后应触发一次加载")
@@ -134,6 +137,9 @@ class WorkspaceBenchNavigationTest {
     fun `triage tree supports expand collapse grouping confirm split and merge`() {
         val source = ReadyWorkspaceSource(collections = sampleCollections())
         rule.setContent { PixFoldApp(workspaceSource = source) }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithTag(TAG_BENCH_TAB_TRIAGE).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
 
         // 顶层作者/分组目录默认展开，可收起与再展开
@@ -184,6 +190,9 @@ class WorkspaceBenchNavigationTest {
     fun `shelf opens workbench supports preview endpoint isolation delivery switch and retains state on back`() {
         val source = ReadyWorkspaceSource(collections = sampleCollections())
         rule.setContent { PixFoldApp(workspaceSource = source) }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithTag(TAG_BENCH_TAB_TRIAGE).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
 
         // 一键确认高置信候选 -> 自动切到书架
