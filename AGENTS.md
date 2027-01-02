@@ -60,9 +60,10 @@
 6. **Android SAF 优先验证**:目录授权、遍历、读写、缩略图、后台任务。
 7. **UI 符合最新 Material Design**(§6.5):用 material3 语义角色(颜色/排版/形状),不硬编码;
    支持深色模式;Android 12+ 动态取色;触控 ≥48dp;纯图标按钮给 `contentDescription`。
-   **当前基准 = material3 1.5.0-rc01**(2026-11-08 用户裁决,单独指定版本覆盖 BOM,启用 M3E
+   **当前基准 = material3 1.5.0（stable 正式版，2027-01-02 由 `1.5.0-rc01` 升级）**(仍单独指定版本覆盖 BOM,启用 M3E
    `MaterialExpressiveTheme` + `MotionScheme.expressive()`;运行期 minSdk 24、构建期要求
-   compileSdk 37/AGP 9.1.0 均已满足;详见 §6.5)。**非 stable,版本须锁死**。
+   compileSdk 37/AGP 9.1.0 均已满足;配色算法采用 `material-color-utilities 6.1.0`,支持
+   `SPEC_2021`/`SPEC_2025`/`SPEC_2026` 与 `CMF`;详见 §6.5)。
 
 ## 3. 领域词汇
 

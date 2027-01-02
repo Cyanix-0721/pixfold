@@ -56,7 +56,7 @@ import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
  * M3E 有机形状徽章：将 [androidx.compose.material3.MaterialShapes] 的 [RoundedPolygon]
  * 裁成容器底形，居中渲染 24dp 矢量图标。
  *
- * 仅此处按需 `@OptIn(ExperimentalMaterial3ExpressiveApi::class)`（`material3 1.5.0-rc01` 中
+ * 仅此处按需 `@OptIn(ExperimentalMaterial3ExpressiveApi::class)`（`material3 1.5.0` 中
  * `RoundedPolygon.toShape()` 仍带此标记）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

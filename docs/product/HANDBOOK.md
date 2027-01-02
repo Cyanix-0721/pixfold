@@ -346,11 +346,11 @@ UndoRecord      可撤销操作所需的逆向信息
 
 - Google 当前的"最新 MD"是 **Material 3 Expressive(M3E)**(`MaterialExpressiveTheme` / `MotionScheme` /
   `ButtonGroup` / `SplitButton` / `LoadingIndicator` / `MaterialShapes` 等)。
-- **当前基准 = `material3:1.5.0-rc01`(2026-11-08 用户裁决引入,见下)**。
+- **当前基准 = `material3:1.5.0`（stable 正式版，2027-01-02 由 `1.5.0-rc01` 升级，见下）**。
   Compose BOM `2026.09.00` 仍锁 `1.4.0`,故在 `android/gradle/libs.versions.toml` 里
   **单独给 `compose-material3` 指定 `version.ref = "material3"`**(显式版本优先于 BOM 约束),
-  实测依赖解析为 `androidx.compose.material3:material3:1.4.0 -> 1.5.0-rc01`。
-  亦**不存在**独立的 `material3-expressive` 构件(仓库返回 404)。
+  仍显式覆盖 BOM 启用 M3E。亦**不存在**独立的 `material3-expressive` 构件(仓库返回 404)。
+  （2026-11-08 历史引入时基准为 `1.5.0-rc01`，实测依赖解析为 `1.4.0 -> 1.5.0-rc01`。）
 - **运行期门槛 = minSdk 24**(解 aar 的 `AndroidManifest.xml` 得 `<uses-sdk android:minSdkVersion="24" />`),
   Android 16(API 36)远高于此,**能跑**。真正的门槛在**构建期**:aar-metadata 要求
   `minCompileSdk=37` / `minAndroidGradlePluginVersion=9.1.0`,本项目 `compileSdk = 37`、AGP 9.4.1 已满足。
@@ -361,10 +361,10 @@ UndoRecord      可撤销操作所需的逆向信息
   真正缺的只是**expressive 组件**(上述 `FloatingToolbarKt` / `LoadingIndicatorKt` / `ButtonGroupKt` /
   `SplitButtonKt` / `ToggleButtonKt` / `MaterialShapes` / `FloatingActionButtonMenuKt`,
   1.4.0 全无、1.5.0-rc01 全有)。
-- **本阶段决定(用户 2026-11-08 拍板,选项乙)**:**引入 `1.5.0-rc01` 覆盖 BOM,启用 M3E** ——
+- **本阶段决定(2026-11-08 引入 `1.5.0-rc01`,2027-01-02 升至 `1.5.0` 正式版)**:**显式覆盖 BOM,启用 M3E** ——
   `Theme.kt` 由 `MaterialTheme` 换成 `MaterialExpressiveTheme(motionScheme = MotionScheme.expressive())`,
-  并为后续 expressive 组件留好入口。属"零三方依赖"约定的例外(仍是 Google 官方构件,但非 stable),
-  **须锁版本**。升级代价实测:APK 34,702,940 → **37,349,550 B**(+2.6 MB)。
+  并为后续 expressive 组件留好入口。仍属 Google 官方构件且显式锁版本。
+  2026-11-08 首次从 `1.4.0` 升级代价实测:APK 34,702,940 → **37,349,550 B**(+2.6 MB)。
 - **升级带来的唯一破坏性变更**:`ExposedDropdownMenu` 从 `ExposedDropdownMenuBoxScope` 的成员函数
   改成**顶层扩展方法**(旧成员带 `Deprecated(level = HIDDEN)`),原来靠 BoxScope 隐式可见的调用点
   必须显式 `import androidx.compose.material3.ExposedDropdownMenu`(已改 `MetadataPage.kt` / `SchemeEditor.kt`)。
@@ -376,10 +376,14 @@ UndoRecord      可撤销操作所需的逆向信息
 - **真机核对通过(2026-11-08)**:PJX110 / Android 16 装包启动正常,首页、设置页整页渲染无错位无崩溃;
   同一页在「Material 3 (2021)」/「Material 3 Expressive (2025)」两态逐像素对比 219,369/219,620 点不同(99.9%)
   ⇒ 色彩标准开关确实接在算法上。
-- **待办(用户 2026-11-08 裁决「那先不管」)**:**「色彩标准」当前形态是 `ChoiceRow`(弹对话框单选),
-  不是按钮切换**。改 `SingleChoiceSegmentedButtonRow` 需把标签缩成 `2021` / `2025`(361dp 减边距后
-  每段仅约 164dp,而「Material 3 Expressive (2025)」文字就超 190dp),全名进 `contentDescription`;
-  并须一并处理该行在 5/9 个色彩风格下整行置灰(`COLOR_SPEC_SENSITIVE_STYLES`)的观感问题。
+- **配色算法与 `SPEC_2026` / `CMF` 联动(2027-01-02)**:纯 Kotlin 算法子库 `com.materialkolor:material-color-utilities`
+  升至 **`6.1.0`**(与 Google 上游 `0f07b68` Kotlin 源码 1:1 对齐,`DynamicScheme` 迁至 `com.materialkolor.dynamiccolor`)。
+  新增 `ColorSpecVersion.V2026`(`SPEC_2026`)与 `ColorStyle.Cmf`(`CMF` 单种子)。设置页「外观」改为
+  **「色彩标准」位于「色彩风格」上方且常驻可点**，按所选标准动态过滤可用风格(`SPEC_2021` 9 种不含 `CMF`、
+  `SPEC_2025` 4 种、`SPEC_2026` 仅 `CMF` 且自动置灰风格行)；切换标准时 `ColorSchemes.fromSeed` 与 UI 共用
+  `supportedColorStyles()`/`effectiveColorStyle()` 自动收敛不兼容风格(防止 `SchemeCmf` 在非 2026 规范下抛异常)。
+  全部标准与风格名统一展示官方原名(`SPEC_2021`/`SPEC_2025`/`SPEC_2026` 与 `TonalSpot`..`CMF`)，不再翻译。
+  （此前 2026-11-08 登记的「5/9 风格下置灰色彩标准行」待办已随之关闭。）
 
 **执行要求**(纳入 D1 各 UI 阶段的验收自检):
 

@@ -96,4 +96,26 @@ class PixFoldSettingsTest {
         assertEquals(AppLanguage.English, changed.language)
         assertTrue(changed.ignoreDisplayCutout)
     }
+
+    @Test
+    fun `cmf color style and spec 2026 enum entries are supported in copy`() {
+        assertEquals(10, ColorStyle.entries.size)
+        assertTrue(ColorStyle.Cmf in ColorStyle.entries)
+        assertEquals(3, ColorSpecVersion.entries.size)
+        assertTrue(ColorSpecVersion.V2026 in ColorSpecVersion.entries)
+
+        val base = PixFoldSettings(
+            themeMode = ThemeMode.Dark,
+            accent = AccentChoice.Blue,
+            pureBlack = true,
+            portraitDefaultColumns = 4,
+        )
+        val updated = base.copy(colorStyle = ColorStyle.Cmf, colorSpec = ColorSpecVersion.V2026)
+        assertEquals(ColorStyle.Cmf, updated.colorStyle)
+        assertEquals(ColorSpecVersion.V2026, updated.colorSpec)
+        assertEquals(ThemeMode.Dark, updated.themeMode)
+        assertEquals(AccentChoice.Blue, updated.accent)
+        assertTrue(updated.pureBlack)
+        assertEquals(4, updated.portraitDefaultColumns)
+    }
 }

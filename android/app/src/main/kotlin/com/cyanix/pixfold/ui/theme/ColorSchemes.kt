@@ -5,8 +5,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.dynamiccolor.DynamicScheme
 import com.materialkolor.hct.Hct
-import com.materialkolor.scheme.DynamicScheme
+import com.materialkolor.scheme.SchemeCmf
 import com.materialkolor.scheme.SchemeContent
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.scheme.SchemeFidelity
@@ -29,10 +30,10 @@ import com.cyanix.pixfold.domain.settings.ColorStyle
  * 违背本项目"只用 stable"的版本策略(见 `docs/notes/d1-toolchain-evidence.md`)。
  *
  * 因此这里只用它的**算法子库** `com.materialkolor:material-color-utilities`
- * (纯 Kotlin,只依赖 kotlin-stdlib),自己把结果映射到 stable material3 的
- * [ColorScheme]。**代价**是多一层映射;**收益**是工具链保持 stable。
+ * (当前 `6.1.0`,纯 Kotlin,只依赖 kotlin-stdlib),自己把结果映射到 `material3 1.5.0`
+ * (正式版)的 [ColorScheme]。**代价**是多一层映射;**收益**是 UI 依赖不受包装库强绑。
  *
- * > 算法本身不自己实现:HCT 色彩空间与两套色彩规范(2021/2025)是相当重的数学,
+ * > 算法本身不自己实现:HCT 色彩空间与三套色彩规范(`2021 / 2025 / 2026`)是相当重的数学,
  * > 自研既无必要也易出错 —— 用官方算法的成熟实现,与"不自造轮子"的一贯取向一致。
  */
 object ColorSchemes {
@@ -54,7 +55,7 @@ object ColorSchemes {
      * @param seedArgb 种子色(ARGB)。可由预设给出,也可来自系统动态取色。
      * @param dark 是否深色。
      * @param style 色彩风格(决定用哪个 `Scheme*` 变体)。
-     * @param spec 色彩标准(2021 / 2025)。
+     * @param spec 色彩标准(2021 / 2025 / 2026)。
      */
     fun fromSeed(
         seedArgb: Int,
@@ -62,7 +63,8 @@ object ColorSchemes {
         style: ColorStyle,
         spec: ColorSpecVersion,
     ): ColorScheme {
-        val key = CacheKey(seedArgb, dark, style, spec)
+        val effectiveStyle = spec.effectiveColorStyle(style)
+        val key = CacheKey(seedArgb, dark, effectiveStyle, spec)
         synchronized(schemeCache) {
             schemeCache[key]?.let { cached ->
                 cacheOrder.remove(key)
@@ -70,7 +72,7 @@ object ColorSchemes {
                 return cached
             }
         }
-        val computed = dynamicSchemeOf(seedArgb, dark, style, spec.toAlgorithm()).toColorScheme()
+        val computed = dynamicSchemeOf(seedArgb, dark, effectiveStyle, spec.toAlgorithm()).toColorScheme()
         synchronized(schemeCache) {
             schemeCache[key]?.let { return it }
             if (cacheOrder.size >= MAX_CACHE_ENTRIES) {
@@ -102,6 +104,7 @@ object ColorSchemes {
             ColorStyle.Content -> SchemeContent(hct, dark, contrast, spec)
             ColorStyle.Rainbow -> SchemeRainbow(hct, dark, contrast, spec)
             ColorStyle.FruitSalad -> SchemeFruitSalad(hct, dark, contrast, spec)
+            ColorStyle.Cmf -> SchemeCmf(hct, dark, contrast, spec)
         }
     }
 
@@ -183,6 +186,7 @@ object ColorSchemes {
     private fun ColorSpecVersion.toAlgorithm(): ColorSpec.SpecVersion = when (this) {
         ColorSpecVersion.V2021 -> ColorSpec.SpecVersion.SPEC_2021
         ColorSpecVersion.V2025 -> ColorSpec.SpecVersion.SPEC_2025
+        ColorSpecVersion.V2026 -> ColorSpec.SpecVersion.SPEC_2026
     }
 }
 
@@ -236,11 +240,13 @@ fun ColorScheme.withPureBlack(): ColorScheme = copy(
  *
  * 即:选中 Monochrome / Fidelity / Content / Rainbow / FruitSalad 时,
  * 设置页的「色彩标准」是**无操作开关**(能点、能存,颜色一点不变)。
- * 故设置页据此**置灰该行**(用户 2026-09-21 裁决),如实反映能力边界。
+ * 故现行设置页已改为「**色彩标准 → 色彩风格**」联动(通过 [supportedColorStyles] 与
+ * [effectiveColorStyle] 驱动):先选标准(`SPEC_2021 / SPEC_2025 / SPEC_2026`),再动态过滤可用
+ * 风格并在单一可用风格(`SPEC_2026 -> CMF`)时置灰风格行,如实反映能力边界。
  *
  * ## 单一事实源
  *
- * 置灰(UI)与"应无差异"断言(测试)共用此常量,避免两处各自维护一份知识而漂移;
+ * 算法边界测试与兼容查询共用此常量,避免多处各自维护一份知识而漂移;
  * 测试会验证该常量与算法实际行为一致,若算法库升级改变覆盖面,测试先失败。
  *
  * > 放在 `ui/theme` 而非 `domain`:这是**算法库的行为事实**,不是产品领域概念;
@@ -253,5 +259,33 @@ val COLOR_SPEC_SENSITIVE_STYLES: Set<ColorStyle> = setOf(
     ColorStyle.Neutral,
 )
 
-/** 「色彩标准」对该风格是否真的有效果。见 [COLOR_SPEC_SENSITIVE_STYLES]。 */
+/** 当前色彩标准在手机端真正支持的色彩风格列表（单一事实源）。 */
+fun ColorSpecVersion.supportedColorStyles(): List<ColorStyle> = when (this) {
+    ColorSpecVersion.V2021 -> listOf(
+        ColorStyle.TonalSpot,
+        ColorStyle.Vibrant,
+        ColorStyle.Expressive,
+        ColorStyle.Neutral,
+        ColorStyle.Monochrome,
+        ColorStyle.Fidelity,
+        ColorStyle.Content,
+        ColorStyle.Rainbow,
+        ColorStyle.FruitSalad,
+    )
+    ColorSpecVersion.V2025 -> listOf(
+        ColorStyle.TonalSpot,
+        ColorStyle.Vibrant,
+        ColorStyle.Expressive,
+        ColorStyle.Neutral,
+    )
+    ColorSpecVersion.V2026 -> listOf(ColorStyle.Cmf)
+}
+
+/** 将用户请求的 [requested] 收敛为当前标准下真正生效的风格。 */
+fun ColorSpecVersion.effectiveColorStyle(requested: ColorStyle): ColorStyle {
+    val supported = supportedColorStyles()
+    return if (requested in supported) requested else supported.first()
+}
+
+/** 保留供兼容测试/调用点查询：在 `SPEC_2021` 与 `SPEC_2025` 之间会产生差异的风格集合。 */
 fun ColorStyle.isAffectedByColorSpec(): Boolean = this in COLOR_SPEC_SENSITIVE_STYLES

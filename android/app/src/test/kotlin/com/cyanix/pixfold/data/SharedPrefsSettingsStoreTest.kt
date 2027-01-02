@@ -317,4 +317,11 @@ class SharedPrefsSettingsStoreTest {
         assertEquals(false, prefs().getBoolean(KEY_IGNORE_DISPLAY_CUTOUT, true))
         assertEquals(false, store().load().ignoreDisplayCutout)
     }
+
+    @Test
+    fun `cmf color style and spec 2026 round trip through shared prefs`() {
+        val target = PixFoldSettings(colorStyle = ColorStyle.Cmf, colorSpec = ColorSpecVersion.V2026)
+        store().save(target)
+        assertEquals(target, store().load(), "CMF 风格与 SPEC_2026 标准应完整持久化并读回")
+    }
 }

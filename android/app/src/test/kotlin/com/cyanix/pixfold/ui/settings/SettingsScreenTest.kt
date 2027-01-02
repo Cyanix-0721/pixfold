@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,7 +32,7 @@ import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
 import com.cyanix.pixfold.ui.theme.PixFoldTheme
 import com.cyanix.pixfold.ui.theme.ThemeTransitionHost
-import com.cyanix.pixfold.ui.theme.isAffectedByColorSpec
+import com.cyanix.pixfold.ui.theme.supportedColorStyles
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -185,9 +186,12 @@ class SettingsScreenTest {
     fun `color style selection reports it upward`() {
         show()
         tap(TAG_SETTINGS_COLOR_STYLE)
-        // ColorStyle 枚举顺序:TonalSpot0 Vibrant1 Expressive2 Neutral3
+        // V2021 支持 9 种风格: TonalSpot0 Vibrant1 Expressive2 Neutral3
         // Monochrome4 Fidelity5 Content6 Rainbow7 FruitSalad8
-        chooseOption(TAG_SETTINGS_COLOR_STYLE, ColorStyle.entries.indexOf(ColorStyle.Rainbow))
+        chooseOption(
+            TAG_SETTINGS_COLOR_STYLE,
+            ColorSpecVersion.V2021.supportedColorStyles().indexOf(ColorStyle.Rainbow),
+        )
         assertEquals(ColorStyle.Rainbow, latest.colorStyle, "选色彩风格应上报新值")
     }
 
@@ -200,35 +204,113 @@ class SettingsScreenTest {
         assertEquals(ColorSpecVersion.V2025, latest.colorSpec, "应能切到 2025 色彩标准")
     }
 
-    /**
-     * 「色彩标准」在不受其影响的色彩风格下**置灰**(2026-09-21 用户裁决)。
-     *
-     * 依据(实测,见 `ColorSchemes.COLOR_SPEC_SENSITIVE_STYLES`):算法库的
-     * `ColorSpec2025` 只重写 4 个变体,选中 Monochrome 等 5 个风格时两套规范产出
-     * **逐字节相同**的配色 —— 该行给了选择却毫无反馈,是"假开关"。
-     */
     @Test
-    fun `color spec row is greyed out for styles the spec does not affect`() {
-        val unaffectedStyle = ColorStyle.entries.first { !it.isAffectedByColorSpec() }
-        show(PixFoldSettings(colorStyle = unaffectedStyle))
+    fun `color spec row sits above color style row and stays enabled for all styles`() {
+        show(PixFoldSettings(colorSpec = ColorSpecVersion.V2021, colorStyle = ColorStyle.Rainbow))
 
-        val row = rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC)
-        row.assertIsNotEnabled()
-        // 行为断言(不只依赖 semantics):点它不该弹出可选的对话框。
-        runCatching { row.performClick() }
-        rule.waitForIdle()
-        rule.onNodeWithTag(TAG_CHOICE_DIALOG).assertDoesNotExist()
-    }
+        val specRow = rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC)
+        val styleRow = rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE)
+        specRow.performScrollTo()
+        styleRow.performScrollTo()
+        assertTrue(
+            specRow.getUnclippedBoundsInRoot().top < styleRow.getUnclippedBoundsInRoot().top,
+            "「色彩标准」行应位于「色彩风格」行上方",
+        )
 
-    /** 反向:受影响的风格下必须可点(否则就是"修反了",把正常功能也关掉)。 */
-    @Test
-    fun `color spec row stays enabled for styles the spec affects`() {
-        val affectedStyle = ColorStyle.entries.first { it.isAffectedByColorSpec() }
-        show(PixFoldSettings(colorStyle = affectedStyle))
-
-        rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC).assertIsEnabled()
+        specRow.assertIsEnabled()
         tap(TAG_SETTINGS_COLOR_SPEC)
         rule.onNodeWithTag(TAG_CHOICE_DIALOG).assertExists()
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_SPEC-0")).assertExists()
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_SPEC-1")).assertExists()
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_SPEC-2")).assertExists()
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_SPEC-3")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `switching color spec filters style options and converges unsupported style`() {
+        show(PixFoldSettings(colorSpec = ColorSpecVersion.V2021, colorStyle = ColorStyle.Rainbow))
+
+        // V2021: 9 种风格（不含 CMF）
+        tap(TAG_SETTINGS_COLOR_STYLE)
+        for (i in 0..8) {
+            rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$i")).assertExists()
+        }
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-9")).assertDoesNotExist()
+        chooseOption(TAG_SETTINGS_COLOR_STYLE, ColorSpecVersion.V2021.supportedColorStyles().indexOf(ColorStyle.Rainbow))
+
+        // V2021 + Rainbow -> V2025: 自动收敛至 TonalSpot
+        tap(TAG_SETTINGS_COLOR_SPEC)
+        chooseOption(TAG_SETTINGS_COLOR_SPEC, ColorSpecVersion.entries.indexOf(ColorSpecVersion.V2025))
+        assertEquals(ColorSpecVersion.V2025, latest.colorSpec)
+        assertEquals(ColorStyle.TonalSpot, latest.colorStyle, "切到 SPEC_2025 时不兼容的 Rainbow 应收敛为 TonalSpot")
+
+        // V2025: 仅 4 种风格
+        tap(TAG_SETTINGS_COLOR_STYLE)
+        for (i in 0..3) {
+            rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$i")).assertExists()
+        }
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-4")).assertDoesNotExist()
+        chooseOption(TAG_SETTINGS_COLOR_STYLE, ColorSpecVersion.V2025.supportedColorStyles().indexOf(ColorStyle.Expressive))
+        assertEquals(ColorStyle.Expressive, latest.colorStyle)
+
+        // V2025 + Expressive -> V2021 -> V2025: 兼容风格保持不变
+        tap(TAG_SETTINGS_COLOR_SPEC)
+        chooseOption(TAG_SETTINGS_COLOR_SPEC, ColorSpecVersion.entries.indexOf(ColorSpecVersion.V2021))
+        assertEquals(ColorStyle.Expressive, latest.colorStyle, "切回 SPEC_2021 应保留兼容的 Expressive")
+        tap(TAG_SETTINGS_COLOR_SPEC)
+        chooseOption(TAG_SETTINGS_COLOR_SPEC, ColorSpecVersion.entries.indexOf(ColorSpecVersion.V2025))
+        assertEquals(ColorStyle.Expressive, latest.colorStyle, "切回 SPEC_2025 应保留兼容的 Expressive")
+    }
+
+    @Test
+    fun `selecting spec 2026 converges style to CMF and disables color style row`() {
+        show(PixFoldSettings(colorSpec = ColorSpecVersion.V2021, colorStyle = ColorStyle.Expressive))
+
+        tap(TAG_SETTINGS_COLOR_SPEC)
+        chooseOption(TAG_SETTINGS_COLOR_SPEC, ColorSpecVersion.entries.indexOf(ColorSpecVersion.V2026))
+        assertEquals(ColorSpecVersion.V2026, latest.colorSpec)
+        assertEquals(ColorStyle.Cmf, latest.colorStyle)
+
+        val styleRow = rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE)
+        styleRow.assertIsNotEnabled()
+        runCatching { styleRow.performClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_CHOICE_DIALOG).assertDoesNotExist()
+
+        assertTrue(
+            rule.onAllNodesWithText(TestText.of(R.string.spec_2026), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+            "应显示 SPEC_2026",
+        )
+        assertTrue(
+            rule.onAllNodesWithText(TestText.of(R.string.style_cmf), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+            "应显示 CMF",
+        )
+
+        // 从 SPEC_2026 + CMF 切回 SPEC_2021: 风格收敛为 TonalSpot 并重新启用
+        tap(TAG_SETTINGS_COLOR_SPEC)
+        chooseOption(TAG_SETTINGS_COLOR_SPEC, ColorSpecVersion.entries.indexOf(ColorSpecVersion.V2021))
+        assertEquals(ColorSpecVersion.V2021, latest.colorSpec)
+        assertEquals(ColorStyle.TonalSpot, latest.colorStyle)
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).assertIsEnabled()
+    }
+
+    @Test
+    fun `color spec and style labels use untranslated official names`() {
+        assertEquals("SPEC_2021", TestText.of(R.string.spec_2021))
+        assertEquals("SPEC_2025", TestText.of(R.string.spec_2025))
+        assertEquals("SPEC_2026", TestText.of(R.string.spec_2026))
+        assertEquals("TonalSpot", TestText.of(R.string.style_tonal_spot))
+        assertEquals("Vibrant", TestText.of(R.string.style_vibrant))
+        assertEquals("Expressive", TestText.of(R.string.style_expressive))
+        assertEquals("Neutral", TestText.of(R.string.style_neutral))
+        assertEquals("Monochrome", TestText.of(R.string.style_monochrome))
+        assertEquals("Fidelity", TestText.of(R.string.style_fidelity))
+        assertEquals("Content", TestText.of(R.string.style_content))
+        assertEquals("Rainbow", TestText.of(R.string.style_rainbow))
+        assertEquals("FruitSalad", TestText.of(R.string.style_fruit_salad))
+        assertEquals("CMF", TestText.of(R.string.style_cmf))
     }
 
     @Test

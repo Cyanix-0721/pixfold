@@ -30,17 +30,20 @@ enum class ColorStyle {
     Content,
     Rainbow,
     FruitSalad,
+    Cmf,
 }
 
 /**
  * 色彩标准 —— Material 3 色彩规范的世代。
  *
- * [V2021] 最初的 M3 规范;[V2025] 更新的规范(色调映射与容器策略不同)。
+ * [V2021] 最初的 M3 规范（`SPEC_2021`）；[V2025] Expressive 规范（`SPEC_2025`）；
+ * [V2026] 仅 [ColorStyle.Cmf] 变体支持的规范（`SPEC_2026`）。
  * 对应 Material Color Utilities 的 `ColorSpec.SpecVersion`。
  */
 enum class ColorSpecVersion {
     V2021,
     V2025,
+    V2026,
 }
 
 /**

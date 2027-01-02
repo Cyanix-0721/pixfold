@@ -100,7 +100,7 @@
     <string name="accent_purple">Purple</string>
     <string name="accent_orange">Orange</string>
     <string name="accent_pink">Pink</string>
-    <string name="style_tonal_spot">Standard</string>
+    <string name="style_tonal_spot">TonalSpot</string>
     <string name="style_vibrant">Vibrant</string>
     <string name="style_expressive">Expressive</string>
     <string name="style_neutral">Neutral</string>
@@ -108,9 +108,11 @@
     <string name="style_fidelity">Fidelity</string>
     <string name="style_content">Content</string>
     <string name="style_rainbow">Rainbow</string>
-    <string name="style_fruit_salad">Fruit salad</string>
-    <string name="spec_2021">Material 3 (2021)</string>
-    <string name="spec_2025">Material 3 Expressive (2025)</string>
+    <string name="style_fruit_salad">FruitSalad</string>
+    <string name="style_cmf">CMF</string>
+    <string name="spec_2021">SPEC_2021</string>
+    <string name="spec_2025">SPEC_2025</string>
+    <string name="spec_2026">SPEC_2026</string>
     <string name="language_chinese">中文</string>
     <string name="language_english">English</string>
     <string name="settings_predictive_back">Predictive back animation</string>

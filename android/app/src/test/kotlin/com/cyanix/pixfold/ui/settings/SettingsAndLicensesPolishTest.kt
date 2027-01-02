@@ -1,6 +1,10 @@
 package com.cyanix.pixfold.ui.settings
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +38,7 @@ import com.cyanix.pixfold.ui.PixFoldNativeTestHost
 import com.cyanix.pixfold.ui.PixFoldUiTestDefaults
 import com.cyanix.pixfold.ui.assertAccessibleTargets
 import com.cyanix.pixfold.ui.assertAllNodesFitViewport
+import com.cyanix.pixfold.ui.theme.supportedColorStyles
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Developer
 import com.mikepenz.aboutlibraries.entity.Library
@@ -416,24 +421,24 @@ class SettingsAndLicensesPolishTest {
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
-        // 切到单色模式再展开，对勾应跟随迁移到 Monochrome（index = 4）
-        val monoIndex = ColorStyle.entries.indexOf(ColorStyle.Monochrome)
-        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$monoIndex")).performClick()
+        // 切到 Expressive 再展开，对勾应跟随迁移到 Expressive（V2025 下 index = 2）
+        val expressiveIndex = ColorSpecVersion.V2025.supportedColorStyles().indexOf(ColorStyle.Expressive)
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$expressiveIndex")).performClick()
         rule.waitForIdle()
-        assertEquals(ColorStyle.Monochrome, latest.colorStyle)
+        assertEquals(ColorStyle.Expressive, latest.colorStyle)
 
         rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performClick()
         rule.waitForIdle()
-        val monoOptionTag = choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$monoIndex")
+        val expressiveOptionTag = choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$expressiveIndex")
         rule.onNode(
-            hasTestTag(TAG_CHOICE_SELECTED_CHECK) and hasAnyAncestor(hasTestTag(monoOptionTag)),
+            hasTestTag(TAG_CHOICE_SELECTED_CHECK) and hasAnyAncestor(hasTestTag(expressiveOptionTag)),
             useUnmergedTree = true,
         ).assertIsDisplayed()
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
 
         // 关闭色彩风格菜单后再测试无前置预览项的语言菜单，同样尾部展示 18dp 对勾
-        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$monoIndex")).performClick()
+        rule.onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-$expressiveIndex")).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_SETTINGS_LANGUAGE).performScrollTo()
         rule.onNodeWithTag(TAG_SETTINGS_LANGUAGE).performClick()
@@ -662,5 +667,121 @@ class SettingsAndLicensesPolishTest {
         rule.onNodeWithText("Material Color Utilities").assertIsDisplayed()
         assertAllNodesFitViewport(rule)
         assertAccessibleTargets(rule)
+    }
+
+    // ================= 5. r21 PaletteDotsPreview 选中描边与禁用态置灰 =================
+
+    @Test
+    fun `selected choice menu option outlines palette dots with 1dp onPrimaryFixed border`() {
+        val settings = PixFoldSettings(
+            themeMode = ThemeMode.Dark,
+            accent = AccentChoice.Pink,
+            colorStyle = ColorStyle.TonalSpot,
+            colorSpec = ColorSpecVersion.V2025,
+            pureBlack = true,
+        )
+        rule.setContent {
+            PixFoldNativeTestHost(settings = settings) {
+                SettingsScreen(
+                    settings = settings,
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performClick()
+        rule.waitForIdle()
+
+        val selectedBitmap = rule
+            .onNodeWithTag(choiceOptionTag("$TAG_SETTINGS_COLOR_STYLE-0"))
+            .captureToImage()
+            .asAndroidBitmap()
+
+        // 仅采样选中胶囊左侧三色圆点所在中心带（避开圆角外背景与右侧文字/对勾）。
+        val xStart = (selectedBitmap.width * 0.04f).toInt()
+        val xEnd = (selectedBitmap.width * 0.30f).toInt()
+        val yStart = (selectedBitmap.height * 0.25f).toInt()
+        val yEnd = (selectedBitmap.height * 0.75f).toInt()
+        var darkRingPixels = 0
+        for (y in yStart until yEnd) {
+            for (x in xStart until xEnd) {
+                if (Color(selectedBitmap.getPixel(x, y)).luminance() < 0.45f) {
+                    darkRingPixels++
+                }
+            }
+        }
+        assertTrue(
+            darkRingPixels >= 100,
+            "选中胶囊内三色圆点应渲染 1dp 深色描边环（luminance < 0.45f），实测仅 $darkRingPixels px",
+        )
+    }
+
+    @Test
+    fun `spec 2026 cmf disabled color style row dims trailing palette dots to 0_38 alpha`() {
+        var current by mutableStateOf(
+            PixFoldSettings(
+                themeMode = ThemeMode.Dark,
+                accent = AccentChoice.Pink,
+                colorStyle = ColorStyle.TonalSpot,
+                colorSpec = ColorSpecVersion.V2025,
+                pureBlack = true,
+            ),
+        )
+        rule.setContent {
+            PixFoldNativeTestHost(settings = current) {
+                SettingsScreen(
+                    settings = current,
+                    onChange = { current = it },
+                    onBack = {},
+                    onOpenLicenses = {},
+                    contentInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performScrollTo()
+        rule.waitForIdle()
+
+        val enabledPeakLum = maxLuminance(
+            rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE_SWATCH, useUnmergedTree = true)
+                .captureToImage()
+                .asAndroidBitmap(),
+        )
+
+        current = current.copy(colorSpec = ColorSpecVersion.V2026, colorStyle = ColorStyle.Cmf)
+        rule.waitForIdle()
+        val disabledPeakLum = maxLuminance(
+            rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE_SWATCH, useUnmergedTree = true)
+                .captureToImage()
+                .asAndroidBitmap(),
+        )
+
+        assertTrue(
+            enabledPeakLum >= 0.55f,
+            "启用态三色圆点应保持高亮（期望 >= 0.55f，实测 $enabledPeakLum）",
+        )
+        assertTrue(
+            disabledPeakLum <= 0.35f,
+            "禁用态（SPEC_2026 + CMF）三色圆点应降至 0.38f 透明度（期望 <= 0.35f，实测 $disabledPeakLum）",
+        )
+        assertTrue(
+            disabledPeakLum < enabledPeakLum * 0.45f,
+            "禁用态亮度应显著低于启用态（enabled=$enabledPeakLum, disabled=$disabledPeakLum）",
+        )
+    }
+
+    private fun maxLuminance(bitmap: android.graphics.Bitmap): Float {
+        var maxLum = 0f
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val lum = Color(bitmap.getPixel(x, y)).luminance()
+                if (lum > maxLum) maxLum = lum
+            }
+        }
+        return maxLum
     }
 }

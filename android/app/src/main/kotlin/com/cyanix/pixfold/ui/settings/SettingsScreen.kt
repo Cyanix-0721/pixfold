@@ -61,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -125,9 +127,10 @@ import com.cyanix.pixfold.ui.theme.LocalThemeSeedArgb
 import com.cyanix.pixfold.ui.theme.LocalThemeTransitionController
 import com.cyanix.pixfold.ui.theme.LocalThemeTransitionSystemDark
 import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
-import com.cyanix.pixfold.ui.theme.isAffectedByColorSpec
+import com.cyanix.pixfold.ui.theme.effectiveColorStyle
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.theme.resolveSeedArgb
+import com.cyanix.pixfold.ui.theme.supportedColorStyles
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -136,9 +139,13 @@ import com.cyanix.pixfold.ui.theme.pixFoldSafeDrawingInsets
 
 /**
  * M3 禁用态内容的不透明度(Material Design 规范值 38%)。
- * 用于「色彩标准」在该风格下无效时的置灰。
+ * 用于禁用态设置行（如单一可选色彩风格或空缓存行）的置灰。
  */
 private const val DISABLED_CONTENT_ALPHA = 0.38f
+internal val PALETTE_DOT_DEFAULT_BORDER: Dp = 0.5.dp
+internal val PALETTE_DOT_SELECTED_BORDER: Dp = 1.dp
+internal const val PALETTE_DOT_DEFAULT_BORDER_ALPHA = 0.18f
+internal const val PALETTE_DOT_SELECTED_BORDER_ALPHA = 0.55f
 private val SETTINGS_ROW_PADDING = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 internal val CHOICE_MENU_MIN_WIDTH = 112.dp
 internal val CHOICE_MENU_MAX_WIDTH = 280.dp
@@ -342,6 +349,8 @@ fun SettingsScreen(
     val resetLabel = stringResource(R.string.settings_reset)
 
     val appearanceSection: @Composable (Boolean) -> Unit = { showHeader ->
+        val supportedStyles = settings.colorSpec.supportedColorStyles()
+        val effectiveStyle = settings.colorSpec.effectiveColorStyle(settings.colorStyle)
         if (showHeader) SectionHeader(stringResource(R.string.settings_section_appearance), first = true)
         ThemeModeToggleGroup(
             current = settings.themeMode,
@@ -377,38 +386,10 @@ fun SettingsScreen(
                         modifier = Modifier.testTag(TAG_SETTINGS_ACCENT_SWATCH),
                     )
                 },
-                optionLeading = { choice ->
+                optionLeading = { choice, _ ->
                     AccentSwatch(
                         choice = choice,
                         modifier = Modifier.testTag(accentSwatchTag(choice)),
-                    )
-                },
-            )
-            ChoiceRow(
-                label = stringResource(R.string.settings_color_style),
-                current = stringResource(colorStyleLabel(settings.colorStyle)),
-                iconRes = R.drawable.ic_tune,
-                iconTone = SettingIconTone.Appearance,
-                tag = TAG_SETTINGS_COLOR_STYLE,
-                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
-                options = ColorStyle.entries.map { it to stringResource(colorStyleLabel(it)) },
-                recordThemeTransitionOrigin = true,
-                onSelect = { onChange(settings.copy(colorStyle = it)) },
-                trailingPreview = {
-                    PaletteDotsPreview(
-                        seedArgb = seedArgb,
-                        dark = isDark,
-                        style = settings.colorStyle,
-                        spec = settings.colorSpec,
-                        modifier = Modifier.testTag(TAG_SETTINGS_COLOR_STYLE_SWATCH),
-                    )
-                },
-                optionLeading = { style ->
-                    PaletteDotsPreview(
-                        seedArgb = seedArgb,
-                        dark = isDark,
-                        style = style,
-                        spec = settings.colorSpec,
                     )
                 },
             )
@@ -418,19 +399,58 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_layers,
                 iconTone = SettingIconTone.Appearance,
                 tag = TAG_SETTINGS_COLOR_SPEC,
-                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
                 options = ColorSpecVersion.entries.map { it to stringResource(colorSpecLabel(it)) },
                 recordThemeTransitionOrigin = true,
-                onSelect = { onChange(settings.copy(colorSpec = it)) },
-                optionLeading = { spec ->
+                onSelect = { nextSpec ->
+                    onChange(
+                        settings.copy(
+                            colorSpec = nextSpec,
+                            colorStyle = nextSpec.effectiveColorStyle(settings.colorStyle),
+                        ),
+                    )
+                },
+                optionLeading = { spec, isSelected ->
                     PaletteDotsPreview(
                         seedArgb = seedArgb,
                         dark = isDark,
-                        style = settings.colorStyle,
+                        style = spec.effectiveColorStyle(settings.colorStyle),
                         spec = spec,
+                        onSelectedPill = isSelected,
                     )
                 },
-                enabled = settings.colorStyle.isAffectedByColorSpec(),
+                enabled = true,
+            )
+            ChoiceRow(
+                label = stringResource(R.string.settings_color_style),
+                current = stringResource(colorStyleLabel(effectiveStyle)),
+                iconRes = R.drawable.ic_tune,
+                iconTone = SettingIconTone.Appearance,
+                tag = TAG_SETTINGS_COLOR_STYLE,
+                shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
+                options = supportedStyles.map { it to stringResource(colorStyleLabel(it)) },
+                recordThemeTransitionOrigin = true,
+                onSelect = { onChange(settings.copy(colorStyle = it)) },
+                trailingPreview = {
+                    PaletteDotsPreview(
+                        seedArgb = seedArgb,
+                        dark = isDark,
+                        style = effectiveStyle,
+                        spec = settings.colorSpec,
+                        enabled = supportedStyles.size > 1,
+                        modifier = Modifier.testTag(TAG_SETTINGS_COLOR_STYLE_SWATCH),
+                    )
+                },
+                optionLeading = { style, isSelected ->
+                    PaletteDotsPreview(
+                        seedArgb = seedArgb,
+                        dark = isDark,
+                        style = style,
+                        spec = settings.colorSpec,
+                        onSelectedPill = isSelected,
+                    )
+                },
+                enabled = supportedStyles.size > 1,
             )
             SwitchRow(
                 label = stringResource(R.string.settings_pure_black),
@@ -1305,7 +1325,7 @@ private fun <T> ChoiceRow(
     enabled: Boolean = true,
     recordThemeTransitionOrigin: Boolean = false,
     trailingPreview: (@Composable () -> Unit)? = null,
-    optionLeading: (@Composable (T) -> Unit)? = null,
+    optionLeading: (@Composable (option: T, isSelected: Boolean) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val transitionController = LocalThemeTransitionController.current
@@ -1421,6 +1441,8 @@ internal fun PaletteDotsPreview(
     style: ColorStyle,
     spec: ColorSpecVersion,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onSelectedPill: Boolean = false,
 ) {
     val dots = remember(seedArgb, dark, style, spec) {
         val scheme = ColorSchemes.fromSeed(
@@ -1431,8 +1453,14 @@ internal fun PaletteDotsPreview(
         )
         listOf(scheme.primary, scheme.secondary, scheme.tertiary)
     }
+    val borderWidth = if (onSelectedPill) PALETTE_DOT_SELECTED_BORDER else PALETTE_DOT_DEFAULT_BORDER
+    val borderColor = if (onSelectedPill) {
+        MaterialTheme.colorScheme.onPrimaryFixed.copy(alpha = PALETTE_DOT_SELECTED_BORDER_ALPHA)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = PALETTE_DOT_DEFAULT_BORDER_ALPHA)
+    }
     Row(
-        modifier = modifier,
+        modifier = modifier.alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1443,8 +1471,8 @@ internal fun PaletteDotsPreview(
                     .clip(CircleShape)
                     .background(dotColor)
                     .border(
-                        width = 0.5.dp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                        width = borderWidth,
+                        color = borderColor,
                         shape = CircleShape,
                     ),
             )
@@ -1458,7 +1486,7 @@ internal fun <T> SettingsChoiceMenuOptions(
     current: String,
     tag: String,
     onSelect: (T) -> Unit,
-    optionLeading: (@Composable (T) -> Unit)? = null,
+    optionLeading: (@Composable (option: T, isSelected: Boolean) -> Unit)? = null,
 ) {
     options.forEachIndexed { index, (value, text) ->
         val isSelected = text == current
@@ -1493,7 +1521,7 @@ internal fun <T> SettingsChoiceMenuOptions(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (optionLeading != null) {
-                    optionLeading(value)
+                    optionLeading(value, isSelected)
                 }
                 Text(
                     text = text,
@@ -1716,11 +1744,13 @@ internal fun colorStyleLabel(style: ColorStyle): Int = when (style) {
     ColorStyle.Content -> R.string.style_content
     ColorStyle.Rainbow -> R.string.style_rainbow
     ColorStyle.FruitSalad -> R.string.style_fruit_salad
+    ColorStyle.Cmf -> R.string.style_cmf
 }
 
 private fun colorSpecLabel(spec: ColorSpecVersion): Int = when (spec) {
     ColorSpecVersion.V2021 -> R.string.spec_2021
     ColorSpecVersion.V2025 -> R.string.spec_2025
+    ColorSpecVersion.V2026 -> R.string.spec_2026
 }
 
 private fun languageLabel(language: AppLanguage): Int = when (language) {

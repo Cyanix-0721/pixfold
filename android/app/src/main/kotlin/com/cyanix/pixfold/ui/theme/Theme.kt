@@ -81,7 +81,7 @@ private const val DISABLED_BORDER_ALPHA = 0.4f
  * PixFold M3E 强调排版体系：为全部 15 个 `*Emphasized` 语义角色建立相对基线的真实字重层级，
  * 并为强调标题启用 [LineBreak.Heading] 均衡断行（弹窗与顶栏标题免孤字折行）。
  *
- * `material3 1.5.0-rc01` 默认 `Typography()` 中各 `*Emphasized` 槽位与基线同字重；
+ * `material3 1.5.0` 默认 `Typography()` 中各 `*Emphasized` 槽位与基线同字重；
  * 此处统一派生，确保所有已使用 `*Emphasized` 的界面立刻获得 M3E 视觉层级。
  */
 internal val PixFoldTypography: Typography = Typography().let { base ->
@@ -298,7 +298,7 @@ fun pixFoldCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContai
 /**
  * M3E [androidx.compose.material3.SegmentedListItem] 统一配色。
  *
- * `material3 1.5.0-rc01` 的 `ListItemDefaults.segmentedColors()` 默认将 `containerColor`
+ * `material3 1.5.0` 的 `ListItemDefaults.segmentedColors()` 默认将 `containerColor`
  * 设为 `surface`，会与 PixFold 的 `background`/`surface` 画布融为一体；此处统一抬升至
  * `surfaceContainerLow`，并在禁用态保持同底色，避免分段列表出现视觉空洞。
  */

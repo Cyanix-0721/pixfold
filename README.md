@@ -31,7 +31,7 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 
 ## 架构
 
-- **平台与栈**：**Kotlin + Jetpack Compose（Android 原生）**，material3 1.5.0-rc01（非 stable，版本锁死）。**GUI 只做 Android**；Windows / Linux 仅作手机空间不足时的命令行退路，不提供 GUI。
+- **平台与栈**：**Kotlin + Jetpack Compose（Android 原生）**，material3 1.5.0（显式覆盖 BOM 启用 M3E）、`material-color-utilities 6.1.0`（支持 `SPEC_2021`/`SPEC_2025`/`SPEC_2026` 与 `CMF`）。**GUI 只做 Android**；Windows / Linux 仅作手机空间不足时的命令行退路，不提供 GUI。
 - **`android/`**：Android 工程（包名 `com.cyanix.pixfold`）。`domain/` 为纯 Kotlin JVM（排序 / 命名 / 打包 / 计划等领域逻辑，可 JVM 单测）；`app/` 为 Compose UI 与平台层（SAF 目录授权、缩略图、写入）。
 - **`scripts/`**：两个 Python 脚本（`batch_rename_images.py`、`batch_pack_cbz.py`），作为既有行为参考、回归样例与命令行备用，**不是最终规范**（GUI 需补全交互、避免静默危险操作）。
 - **`docs/`**：见文末「文档」。

@@ -13,12 +13,16 @@ import androidx.compose.ui.test.performScrollTo
 import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.BackupPreviewSummary
+import com.cyanix.pixfold.domain.settings.ColorSpecVersion
+import com.cyanix.pixfold.domain.settings.ColorStyle
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
 import com.cyanix.pixfold.ui.LivePreviewConfig
 import com.cyanix.pixfold.ui.PixFoldNativeTestHost
 import com.cyanix.pixfold.ui.PixFoldUiTestDefaults
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assume
 import org.junit.Before
 import org.junit.Rule
@@ -168,6 +172,190 @@ class R16SettingsBackupRenderTest {
         rule.waitForIdle()
         rule.onRoot().captureRoboImage(
             filePath = LivePreviewConfig.snapshotPath("r16_settings_appearance_cutout_pureBlack"),
+        )
+    }
+
+    @Test
+    fun render_r20_settings_spec2025_pureBlack() {
+        val target = pureBlackSettings.copy(
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r20_settings_spec2025_pureBlack"),
+        )
+    }
+
+    @Test
+    fun render_r20_settings_spec2026_cmf_pureBlack() {
+        val target = pureBlackSettings.copy(
+            colorSpec = ColorSpecVersion.V2026,
+            colorStyle = ColorStyle.Cmf,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r20_settings_spec2026_cmf_pureBlack"),
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun render_r20_settings_spec_menu_light() {
+        val target = lightSettings.copy(
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r20_settings_spec_menu_light"),
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun render_r20_settings_style_menu_spec2025_light() {
+        val target = lightSettings.copy(
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r20_settings_style_menu_spec2025_light"),
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun render_r21_pink_spec_menu_pureBlack() {
+        val target = pureBlackSettings.copy(
+            accent = AccentChoice.Pink,
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_SPEC).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r21_pink_spec_menu_pureBlack"),
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun render_r21_pink_style_menu_pureBlack() {
+        val target = pureBlackSettings.copy(
+            accent = AccentChoice.Pink,
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r21_pink_style_menu_pureBlack"),
+        )
+    }
+
+    @Test
+    fun render_r21_pink_spec2026_cmf_pureBlack() {
+        val target = pureBlackSettings.copy(
+            accent = AccentChoice.Pink,
+            colorSpec = ColorSpecVersion.V2026,
+            colorStyle = ColorStyle.Cmf,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onRoot().captureRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r21_pink_spec2026_cmf_pureBlack"),
+        )
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun render_r21_pink_style_menu_light() {
+        val target = lightSettings.copy(
+            accent = AccentChoice.Pink,
+            colorSpec = ColorSpecVersion.V2025,
+            colorStyle = ColorStyle.TonalSpot,
+        )
+        renderSingle(target) {
+            SettingsScreen(
+                settings = target,
+                onChange = {},
+                onBack = {},
+                onOpenLicenses = {},
+                contentInsets = WindowInsets(0, 0, 0, 0),
+            )
+        }
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performScrollTo()
+        rule.onNodeWithTag(TAG_SETTINGS_COLOR_STYLE).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage(
+            filePath = LivePreviewConfig.snapshotPath("r21_pink_style_menu_light"),
         )
     }
 

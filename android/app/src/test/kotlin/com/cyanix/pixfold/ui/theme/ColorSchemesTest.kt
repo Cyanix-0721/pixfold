@@ -218,8 +218,11 @@ class ColorSchemesTest {
      */
     @Test
     fun `color spec version really re-tones the scheme`() {
-        // 只测**声称受影响**的风格 —— 该名单是单一事实源(设置页据此置灰),
-        // 若把某个不受影响的风格错列进来,这里必然失败(实测 0 < 下界 10)。
+        assertEquals(
+            COLOR_SPEC_SENSITIVE_STYLES,
+            ColorSpecVersion.V2025.supportedColorStyles().toSet(),
+            "V2025 可选风格列表须与 COLOR_SPEC_SENSITIVE_STYLES 单一事实源一致",
+        )
         val affected = ColorStyle.entries.filter { it.isAffectedByColorSpec() }
         assertTrue(affected.isNotEmpty(), "敏感风格名单不得为空,否则本用例空转")
         for (style in affected) {
@@ -238,47 +241,79 @@ class ColorSchemesTest {
             }
         }
 
-        // 方向钉死:这两个色值在 materialkolor 5.0.1 上实测得到。
-        // 用十六进制字符串比较而不用 Int —— 失败信息里 `#FF515B92 vs #FF545C8C` 一眼可读,
-        // 而十进制 `-11445358 vs -11248500` 需要心算才能看出接反。
-        // 库升级后若本断言失败,先重新测量色值 —— 并顺便看一眼设置页的观感是否需要复核。
+        // 方向钉死:这两个色值在 material-color-utilities 6.1.0 上实测仍与 5.0.1 一致。
         val light2021 = ColorSchemes.fromSeed(seed, false, ColorStyle.TonalSpot, ColorSpecVersion.V2021)
         val light2025 = ColorSchemes.fromSeed(seed, false, ColorStyle.TonalSpot, ColorSpecVersion.V2025)
         assertEquals("FF515B92", hex(light2021.primary), "2021 的主色实测值变了(可能是 V2021/V2025 接反)")
         assertEquals("FF545C8C", hex(light2025.primary), "2025 的主色实测值变了(可能是 V2021/V2025 接反)")
     }
 
-    /**
-     * 「色彩标准」的**覆盖面边界**(实测记录 + 越界预警 + 置灰依据)。
-     *
-     * 实测事实(materialkolor 5.0.1,6 种子 × 深浅,48 个角色):SPEC_2025 只重写了
-     * Neutral / TonalSpot / Expressive / Vibrant 四个变体的调色板与若干角色定义
-     * (`ColorSpec2025 : ColorSpec2021()`,其余分支 `else -> super`),
-     * 所以 **Monochrome / Fidelity / Content / Rainbow / FruitSalad 五个风格下,
-     * 切换 2021↔2025 完全不改变任何颜色**。
-     *
-     * 这条断言的三个用处:
-     *  1. **验证置灰依据** —— 设置页据 [COLOR_SPEC_SENSITIVE_STYLES] 置灰该行;
-     *     本用例证明该名单与算法实际行为一致(名单错列 → 两处断言之一必失败)。
-     *  2. **升级预警** —— 若算法库改变覆盖面,这里先失败,提醒复核置灰逻辑。
-     *  3. **事实记录** —— 该开关对这 5 个风格确为无操作。
-     */
     @Test
-    fun `color spec version is a no-op for the styles it does not re-tone`() {
-        val unaffected = ColorStyle.entries.filterNot { it.isAffectedByColorSpec() }
-        assertTrue(unaffected.isNotEmpty(), "不受影响的风格名单不得为空,否则本用例空转")
-        for (style in unaffected) {
-            for (seedArgb in seeds) {
+    fun `supportedColorStyles and effectiveColorStyle enforce spec boundaries and normalize mismatched pairs`() {
+        assertEquals(
+            ColorStyle.entries.filter { it != ColorStyle.Cmf },
+            ColorSpecVersion.V2021.supportedColorStyles(),
+            "SPEC_2021 应支持除 CMF 外的全部 9 种风格",
+        )
+        assertEquals(
+            listOf(ColorStyle.TonalSpot, ColorStyle.Vibrant, ColorStyle.Expressive, ColorStyle.Neutral),
+            ColorSpecVersion.V2025.supportedColorStyles(),
+            "SPEC_2025 仅支持 4 种重调色风格",
+        )
+        assertEquals(
+            listOf(ColorStyle.Cmf),
+            ColorSpecVersion.V2026.supportedColorStyles(),
+            "SPEC_2026 仅支持 CMF 单种子风格",
+        )
+
+        // 支持的风格原样保留；不支持的风格收敛至 supported.first()
+        assertEquals(ColorStyle.Rainbow, ColorSpecVersion.V2021.effectiveColorStyle(ColorStyle.Rainbow))
+        assertEquals(ColorStyle.Expressive, ColorSpecVersion.V2025.effectiveColorStyle(ColorStyle.Expressive))
+        assertEquals(ColorStyle.Cmf, ColorSpecVersion.V2026.effectiveColorStyle(ColorStyle.Cmf))
+        assertEquals(ColorStyle.TonalSpot, ColorSpecVersion.V2021.effectiveColorStyle(ColorStyle.Cmf))
+        assertEquals(ColorStyle.TonalSpot, ColorSpecVersion.V2025.effectiveColorStyle(ColorStyle.Rainbow))
+        assertEquals(ColorStyle.TonalSpot, ColorSpecVersion.V2025.effectiveColorStyle(ColorStyle.Cmf))
+        assertEquals(ColorStyle.Cmf, ColorSpecVersion.V2026.effectiveColorStyle(ColorStyle.TonalSpot))
+
+        // 引擎必须以归一化后的 effectiveStyle 生成配色，防止 SchemeCmf 在非 2026 下抛异常或 UI/引擎分叉
+        for (spec in ColorSpecVersion.entries) {
+            for (style in ColorStyle.entries) {
                 for (dark in listOf(false, true)) {
+                    val actual = ColorSchemes.fromSeed(seed, dark, style, spec)
+                    val normalized = ColorSchemes.fromSeed(seed, dark, spec.effectiveColorStyle(style), spec)
                     assertEquals(
-                        0,
-                        diffCount(seedArgb, dark, style),
-                        "$style 实测两套规范应无差异;若失败说明算法库覆盖面变了," +
-                            "需复核设置页「色彩标准」行的置灰逻辑",
+                        argbRoles(normalized),
+                        argbRoles(actual),
+                        "fromSeed($spec, $style, dark=$dark) 须与归一化后的 ${spec.effectiveColorStyle(style)} 完全一致",
                     )
                 }
             }
         }
+    }
+
+    @Test
+    fun `spec 2026 with CMF produces a distinct scheme from 2021 and 2025`() {
+        for (seedArgb in seeds) {
+            for (dark in listOf(false, true)) {
+                val cmf = argbRoles(ColorSchemes.fromSeed(seedArgb, dark, ColorStyle.Cmf, ColorSpecVersion.V2026))
+                val s21 = argbRoles(ColorSchemes.fromSeed(seedArgb, dark, ColorStyle.TonalSpot, ColorSpecVersion.V2021))
+                val s25 = argbRoles(ColorSchemes.fromSeed(seedArgb, dark, ColorStyle.TonalSpot, ColorSpecVersion.V2025))
+                val d21 = cmf.indices.count { cmf[it] != s21[it] }
+                val d25 = cmf.indices.count { cmf[it] != s25[it] }
+                assertTrue(
+                    d21 >= 10,
+                    "SPEC_2026 + CMF 应实质区别于 SPEC_2021 + TonalSpot (%08X/dark=%s 实测仅 %d/48)".format(seedArgb, dark, d21),
+                )
+                assertTrue(
+                    d25 >= 10,
+                    "SPEC_2026 + CMF 应实质区别于 SPEC_2025 + TonalSpot (%08X/dark=%s 实测仅 %d/48)".format(seedArgb, dark, d25),
+                )
+            }
+        }
+        // 在 material-color-utilities 6.1.0 上实测：6 种子 × 深浅差值均为 36–43 / 48 个角色。
+        val light2026Cmf = ColorSchemes.fromSeed(seed, false, ColorStyle.Cmf, ColorSpecVersion.V2026)
+        assertEquals("FF3244A8", hex(light2026Cmf.primary), "SPEC_2026 + CMF 主色实测值变化")
+        assertEquals("FF565D85", hex(light2026Cmf.secondary), "SPEC_2026 + CMF 次色实测值变化")
     }
 
     /**
@@ -343,7 +378,9 @@ class ColorSchemesTest {
         assertTrue(isThemeVisualChange(base, base.withMonet(false)))
         assertTrue(isThemeVisualChange(base, base.withAccent(AccentChoice.Purple)))
         assertTrue(isThemeVisualChange(base, base.copy(colorStyle = ColorStyle.Expressive)))
+        assertTrue(isThemeVisualChange(base, base.copy(colorStyle = ColorStyle.Cmf)))
         assertTrue(isThemeVisualChange(base, base.copy(colorSpec = ColorSpecVersion.V2025)))
+        assertTrue(isThemeVisualChange(base, base.copy(colorSpec = ColorSpecVersion.V2026)))
 
         assertFalse(isThemeVisualChange(base, base.copy(portraitDefaultColumns = 3)))
         assertFalse(isThemeVisualChange(base, base.copy(landscapeDefaultColumns = 5)))

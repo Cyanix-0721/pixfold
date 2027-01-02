@@ -250,4 +250,28 @@ class ConfigBackupCodecTest {
             assertTrue(rules.contains("class $fqcn\$\$serializer {"), "Missing serializer keep rule for $fqcn")
         }
     }
+
+    @Test
+    fun `encode and decode round-trips CMF color style and SPEC_2026`() {
+        val target = PixFoldSettings(
+            colorStyle = ColorStyle.Cmf,
+            colorSpec = ColorSpecVersion.V2026,
+        )
+        val original = PixFoldBackupBundle(
+            schemaVersion = CONFIG_BACKUP_SCHEMA_VERSION,
+            exportedAtEpochMs = 1_798_000_000_000L,
+            appVersionName = "0.1.0",
+            settings = target,
+            userTemplates = emptyList(),
+            tagLibrary = TagLibraryState(savedTags = emptyList(), recentTags = emptyList()),
+        )
+
+        val encoded = encodeBackupJson(original)
+        assertTrue(encoded.contains("\"Cmf\""), "导出 JSON 应包含 Cmf 枚举名")
+        assertTrue(encoded.contains("\"V2026\""), "导出 JSON 应包含 V2026 枚举名")
+
+        val decoded = assertIs<BackupDecodeResult.Success>(decodeBackupJson(encoded)).bundle
+        assertEquals(ColorStyle.Cmf, decoded.settings.colorStyle)
+        assertEquals(ColorSpecVersion.V2026, decoded.settings.colorSpec)
+    }
 }
