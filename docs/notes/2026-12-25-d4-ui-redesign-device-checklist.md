@@ -208,7 +208,7 @@
 
 ## r18 / r19 发版前收口三切片与 `#r18-1` / 忽略挖孔真机验收台账（2027-01-02 · PJX110 Release R8）
 
-> 堆叠分支：`d4/shelf-search-and-filter`（`5646a82`/`5a0e0a3`）← `d4/json-backup-restore`（`79558d6`/`6f0ddc9`/`706441d`）← `d4/final-edge-and-docs`（`eae5935` + `#r18-1` & `ignoreDisplayCutout` 修复与收口）；安装包：`app-release-debugsigned.apk`（r18 `6,488,401 B`、r19 `6,508,937 B`，`mapping.txt` `88,849,765 B`，`18/18` `StoredBackup*` DTO 及 `getIgnoreDisplayCutout` 保持未混淆）。
+> 堆叠分支：`d4/shelf-search-and-filter`（`5646a82`/`5a0e0a3`）← `d4/json-backup-restore`（`79558d6`/`6f0ddc9`/`706441d`）← `d4/final-edge-and-docs`（`eae5935`/`d301c9a`/`015617f`），已合回 `dev`（`8acda46`）并删除 3 个功能分支；安装包：`app-release-debugsigned.apk`（r18 `6,488,401 B`、r19 `6,508,937 B`，`mapping.txt` `88,849,765 B`，`18/18` `StoredBackup*` DTO 及 `getIgnoreDisplayCutout` 保持未混淆）。
 
 1. [x] **Slice 1 书架折叠检索与多维筛选（r18 实测）**：`🔍` `48.0×48.0dp`、`仅 CBZ` `4/19`、收起摘要条 `58.0×48.0dp`、过滤后多选 `全选` = `已选 4 项`、`仅文件夹` `15/19`、无命中空态 `Siansianaiab` `0/19`、关键词 `Sian` `1/19` 且跨旋转保态。
 2. [x] **`#r18-1` 横屏挖孔 `PixFold` 截断修复与 v6 铺满筛选（r18 检出 → r19 复核通过）**：r18 在 `56dp` 挖孔 + 3 枚顶栏图标下 `PixFold` 被挤至 `92.6dp` 显示 `PixF...`；收口为横屏顶栏固定 2 枚图标（`活动`+`设置`）、左栏单一搜索框、右栏无外框铺满胶囊面板 + 固定底栏（`命中 N / M 项` + 无描边 `TextButton`「清空」+ `FilledTonalButton`「收起筛选」），并修正 `cd` 仅随 `filterState.isActive` 切换。r19 实测 `PixFold` `[196,175][688,301]`（`140.6×36.0dp` 零截断）、5 枚 `状态` 胶囊单行全显、`清空` `58.0×48.0dp`（`DIS`→`clk`）、收起态显示 `筛选中 · 4 / 19` + `清空筛选条件`。
