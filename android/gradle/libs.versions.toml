@@ -1,6 +1,6 @@
 [versions]
 agp = "9.4.1"
-kotlin = "2.4.20"
+kotlin = "2.5.0"
 composeBom = "2026.09.00"
 # BOM 2026.09.00 把 material3 钉在 1.4.0;expressive 组件只在 1.5.0 起才有,
 # 故单独覆盖 BOM 的版本为 1.5.0 正式版(aar-metadata 要求 minCompileSdk=37 / AGP 9.1.0,本项目已满足)。
