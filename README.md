@@ -12,7 +12,9 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 - **建议不等于事实**：自动识别的排序、名称、卷号、语言都必须可见、可改。
 - **图片排序**：缩略图预览、自然排序、拖拽调整、逐项固定位置。
 - **命名结构可编排**：前缀、目录片段、序号、原名、自定义文本自由组合与调整。
-- **CBZ 元数据逐卷确认**：title / series / writer / volume / language / 输出名逐项编辑，生成与更新 `ComicInfo.xml`，打包 CBZ（含 Zip64）。
+- **CBZ 元数据逐卷确认**：title / series / writer / volume / language / tags / 输出名逐项编辑，生成与更新 `ComicInfo.xml`（含 `<PageCount>` 与第三方未知标签无损保真），打包 CBZ（含 Zip64）。
+- **书架检索与多维筛选**：关键词、来源状态、系列与标签 AND 交集筛选，按需探测 CBZ 元数据并与多选操作联动；横屏双栏铺满筛选面板避让挖孔。
+- **配置备份与外观定制**：支持通过 JSON 导出/导入应用设置、自定义命名模板与常用标签库（合并保留 / 完全覆盖），统一恢复默认设置，并提供全局「忽略屏幕挖孔留白」开关。
 - **UI 符合 Material Design**：material3 语义角色（不硬编码）、深色模式、Android 12+ 动态取色、触控 ≥48dp。
 
 ## 路线（ROADMAP）
@@ -61,7 +63,7 @@ PixFold 把「图片排序、命名结构、漫画分组、CBZ 元数据、输�
 - [`docs/INDEX.md`](docs/INDEX.md)：**文档地图**，先看这里再决定读哪份。
 - [`docs/product/HANDBOOK.md`](docs/product/HANDBOOK.md)：**产品决策唯一权威**——定位、工作流、领域模型、平台策略、路线（§8–§9）、验收标准。
 - [`docs/notes/environment.md`](docs/notes/environment.md)：开发环境实况与 Android 验证（原 §12）。
-- [`docs/notes/decisions-archive.md`](docs/notes/decisions-archive.md)：已裁决问题台账（§11 第 9–18 条）。
+- [`docs/notes/decisions-archive.md`](docs/notes/decisions-archive.md)：已裁决问题台账（§11 第 1–18 条）。
 - [`docs/phases/`](docs/phases/)：各阶段实现留痕，只查不常读。
 - [`docs/notes/`](docs/notes/)：调研与实证笔记。
 - [`docs/superpowers/`](docs/superpowers/)：设计规格与实施计划（均为已完成阶段的产物，溯源时读）。

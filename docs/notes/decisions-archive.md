@@ -1,6 +1,15 @@
-# PixFold 已裁决问题台账（§11 第 9–18 条）
+# PixFold 已裁决问题台账（§11 第 1–18 条）
 
-> 自 `HANGOFF.md` §11 迁出（2026-11-16）。仅存已裁决 / 已关闭问题的历史与论证；仍开放的第 1–8 条见 [`docs/product/HANDBOOK.md`](../product/HANDBOOK.md) 的 §11。
+> 第 1–8 条于 2027-01-02 发版前权威文档收口时自 [`docs/product/HANDBOOK.md`](../product/HANDBOOK.md) §11 归档；第 9–18 条于 2026-11-16 自 `HANGOFF.md` §11 迁出。[`HANDBOOK.md`](../product/HANDBOOK.md) §11 现已实现 MVP 发版前零开放阻塞项。
+
+1. ~~**图片排序是否需要“每组一套排序规则”，还是一个批次统一规则？**~~ —— **已定（D1 / S5）**：批量场景统一一套规则，单本工作台支持按卷独立覆盖。代码依据：`BatchRenameScreen.kt`（批次统一规则）+ `OrganizeState` / `PixFoldSessionViewModel`（单本独立排序状态）。
+2. ~~**手工拖拽后的顺序是否要自动写入文件名序号？**~~ —— **已定（2026-09-25）**：命名序号默认跟随最终页序，并在命名摘要中被动披露手工调整处数（不弹窗、不加第二入口），与下方第 10 条联动。代码依据：`namingSummaryLine` / `PageOrderState.manualIds`。
+3. ~~**命名模板是否需要保存为可复用配置？**~~ —— **已定（2026-12-19 S5 + 2027-01-02 Slice 2）**：需要。落地 `默认 / 收藏 / 最近 / 自定义` 四组跨工作区持久化模板，并纳入 `设置 → 存储` JSON 配置备份与恢复。代码依据：`SharedPrefsNamingTemplateStore.kt`、`NamingTemplateSheet.kt`、`ConfigBackupCodec.kt`。
+4. ~~**CBZ 语言除 `zh`、`ja` 外，是否需要完整 ISO 639-1 列表？**~~ —— **已定（D1 / D4）**：保持高频 `LangChoice` 三档（`Unset` / `Zh` / `Ja`），不引入冗长下拉列表以降低逐卷确认摩擦。代码依据：`ComicVolume.kt` / `ComicInfoXml.kt`。
+5. ~~**是否需要支持封面页、双页、彩页、广告页等 Page 类型？**~~ —— **已定（2026-12-30 r14 用户裁决）**：不做逐页 `<Pages>` 表单编辑（逐页填写流程过于繁琐）；打包/更新时自动写入 `<PageCount>`，并无损透传原包内既有的第三方 `<Pages>` 等扩展节点。代码依据：`ComicInfoReader.kt` / `ComicInfoXml.kt`。
+6. ~~**删除是否只允许移动到回收站/系统废纸篓，而不是直接删除？**~~ —— **已定（D2 / D4）**：Android SAF 无统一回收站契约；采用「默认保留源文件 + 独立二次确认并列出影响范围 + 书架批量操作条不提供批量删除源目录」。依据：`HANDBOOK.md §2` 第 5 条、`ShelfBatchPanels.kt`。
+7. ~~**是否需要把一次完整工作流保存为项目文件，以便稍后继续？**~~ —— **已定（D4 + 2027-01-02 Slice 2）**：不引入重型工程文件；运行态经 `PixFoldSessionViewModel` 与 `rememberSaveable` 跨旋转保活，执行结果入 `ActivityHistory`（支持撤销与仅重试失败项），跨机复用走 `设置 → 存储` 轻量 JSON 配置备份。代码依据：`PixFoldSessionViewModel.kt`、`ActivityHistory.kt`、`ConfigBackupCodec.kt`。
+8. ~~**Android 首版是否先限制为单一授权目录，暂不支持跨目录批处理？**~~ —— **已定（2026-10-25 工作区列表 v4 + S4/S6）**：单次工作台与批处理聚焦当前激活工作区；应用侧支持最多 8 个持久授权工作区切换、置顶与长按拖拽排序，并在活动中心内置跨工作区重试守卫防误操作。代码依据：`WorkspaceListDialog.kt`、`ActivityHistory.kt`。
 
 9. ~~**拖拽落地方式**：是否需要"拖动中实时让位"的观感？~~ —— **⚖️ 已改判(2026-10-14):改为「实时让位」,
    推翻下方 2026-09-25 的"维持松手落地"裁决**。用户逐字(m01154):「拖拽应该在拖拽后的位置挤压旁边的,
