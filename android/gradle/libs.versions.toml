@@ -1,7 +1,7 @@
 [versions]
 agp = "9.4.1"
 kotlin = "2.4.20"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 # BOM 2026.09.00 把 material3 钉在 1.4.0;expressive 组件只在 1.5.0 起才有,
 # 故单独覆盖 BOM 的版本为 1.5.0 正式版(aar-metadata 要求 minCompileSdk=37 / AGP 9.1.0,本项目已满足)。
 material3 = "1.5.0"
@@ -18,7 +18,7 @@ kotlinxSerializationCore = "1.11.0"
 kotlinxSerializationJson = "1.11.0"
 kotlinxCoroutines = "1.11.0"
 lifecycle = "2.11.0"
-coreKtx = "1.19.0"
+coreKtx = "1.20.0"
 # Coil 3(图片加载);core artifact 不绑网络栈,本项目图片全走 SAF 的 content://,无需 coil-network-okhttp。
 coil = "3.6.3"
 # Roborazzi(无 ADB Phase 2 视觉回归截图):>= 1.78.0 修复 Gradle 9 + Configuration Cache(#969/#976)。
