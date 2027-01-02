@@ -253,6 +253,7 @@ fun SettingsScreen(
     contentInsets: WindowInsets = pixFoldSafeDrawingInsets(),
     versionName: String = BuildConfig.VERSION_NAME,
     versionCode: Int = BuildConfig.VERSION_CODE,
+    isDevBuild: Boolean = BuildConfig.DEBUG,
     supportedRefreshRates: List<Int> = rememberSupportedRefreshRates(),
     shareCacheStats: SharedImportsCacheStats = SharedImportsCacheStats(0, 0L),
     onClearShareCache: (suspend () -> SharedImportsCacheStats)? = null,
@@ -668,9 +669,14 @@ fun SettingsScreen(
     val aboutSection: @Composable (Boolean) -> Unit = { showHeader ->
         if (showHeader) SectionHeader(stringResource(R.string.settings_section_about))
         SegmentedGroup {
+            val versionValue = if (isDevBuild) {
+                "$versionName ($versionCode) · ${stringResource(R.string.settings_dev_suffix)}"
+            } else {
+                "$versionName ($versionCode)"
+            }
             InfoRow(
                 label = stringResource(R.string.settings_version),
-                value = "$versionName ($versionCode) · ${stringResource(R.string.settings_dev_suffix)}",
+                value = versionValue,
                 iconRes = R.drawable.ic_info,
                 iconTone = SettingIconTone.About,
                 tag = TAG_SETTINGS_VERSION,

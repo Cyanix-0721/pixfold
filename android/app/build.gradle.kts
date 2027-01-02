@@ -29,6 +29,50 @@ val previewOutDir = providers.systemProperty("pixfold.preview.outDir")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
 
+val releaseVersionName: String? = providers.gradleProperty("pixfold.versionName")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
+val releaseVersionCode: Int? = providers.gradleProperty("pixfold.versionCode")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { raw ->
+        raw.toIntOrNull()?.takeIf { it > 0 }
+            ?: throw GradleException("pixfold.versionCode 必须是正整数，收到：$raw")
+    }
+
+val enableAbiSplits: Boolean = providers.gradleProperty("pixfold.enableAbiSplits")
+    .orNull
+    ?.trim()
+    ?.equals("true", ignoreCase = true)
+    ?: false
+
+val releaseKeystorePath: String? = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
+// 密码保留首尾字符不做 trim，避免合法密码被静默截断。
+val releaseKeystorePassword: String? = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
+    .orNull
+    ?.takeIf { it.isNotEmpty() }
+
+val releaseKeyAlias: String? = providers.environmentVariable("ANDROID_KEY_ALIAS")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
+val signingVars = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias)
+val hasAnyReleaseSigning = signingVars.any { it != null }
+val hasCompleteReleaseSigning = signingVars.all { it != null }
+if (hasAnyReleaseSigning && !hasCompleteReleaseSigning) {
+    throw GradleException(
+        "Release 签名环境变量不完整：ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS 必须同时设置或同时留空。",
+    )
+}
+
 android {
     namespace = "com.cyanix.pixfold"
     compileSdk = 37
@@ -42,18 +86,48 @@ android {
         // 历史取舍见 docs/notes/environment.md §12.6 与 docs/notes/d1-toolchain-evidence.md §9。
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = releaseVersionCode ?: 1
+        versionName = releaseVersionName ?: "0.1.0-dev"
+    }
+
+    if (hasCompleteReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeystorePassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Rust 仅编译 64 位 ABI；统一排除依赖带入的无用 32 位 .so。
+            excludes += setOf("**/armeabi-v7a/**", "**/x86/**")
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = enableAbiSplits
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
         }
     }
 
@@ -237,6 +311,8 @@ abstract class CargoNdkBuildTask : DefaultTask() {
 
         val profileDir = if (release.get()) "release" else "debug"
         val extraArgs = if (release.get()) listOf("--release") else emptyList()
+        val isWin = System.getProperty("os.name").lowercase().contains("win")
+        val llvmAr = File(clangDir, if (isWin) "llvm-ar.exe" else "llvm-ar")
 
         targets.get().forEach { (triple, abi) ->
             val clang = clangWrapperFor(clangDir, triple)
@@ -259,11 +335,14 @@ abstract class CargoNdkBuildTask : DefaultTask() {
                     add("jni-bridge")
                 }
                 // .mise.toml 声明 rust 之后，run-gradle.bat 的 `mise exec` 会注入 RUSTUP_TOOLCHAIN，
-                // 这里显式锁定工具链（默认 stable-x86_64-pc-windows-msvc，可用 -Ppixfold.rustToolchain 覆盖）以防漂移。
-                environment("RUSTUP_TOOLCHAIN", toolchain.get())
+                // Windows 下显式锁定工具链（可用 -Ppixfold.rustToolchain 覆盖）以防漂移；Linux/CI 留空沿用默认。
+                val tc = toolchain.orNull?.trim().orEmpty()
+                if (tc.isNotEmpty()) {
+                    environment("RUSTUP_TOOLCHAIN", tc)
+                }
                 environment("CARGO_TARGET_${envTriple.uppercase()}_LINKER", clang.absolutePath)
                 environment("CC_$envTriple", clang.absolutePath)
-                environment("AR_$envTriple", File(clangDir, "llvm-ar.exe").absolutePath)
+                environment("AR_$envTriple", llvmAr.absolutePath)
             }
 
             val built = File(
@@ -312,16 +391,26 @@ abstract class CargoNdkBuildTask : DefaultTask() {
 // 路径推导：**不写死用户名**。以前这两条是 `C:/Users/Administrator/...`，换机就被用户名卡住。
 //   Android SDK 根 → `ANDROID_HOME`（README 已约定）；没有就回退 `%LOCALAPPDATA%\Android\Sdk`
 //   mise 数据目录 → `MISE_DATA_DIR`；没有就回退 `%LOCALAPPDATA%\mise`
+val isWindowsHost: Boolean = providers.systemProperty("os.name").orNull
+    ?.lowercase()
+    ?.contains("win")
+    ?: false
 val androidSdkRoot: String = providers.environmentVariable("ANDROID_HOME").orNull
     ?: providers.environmentVariable("LOCALAPPDATA").orNull?.let { "$it/Android/Sdk" }
     ?: ""
-val defaultNdkDir: String =
-    if (androidSdkRoot.isEmpty()) "" else "$androidSdkRoot/ndk/30.0.16248370"
+val defaultNdkDir: String = if (androidSdkRoot.isNotEmpty()) {
+    "$androidSdkRoot/ndk/30.0.16248370"
+} else {
+    providers.environmentVariable("ANDROID_NDK_HOME").orNull?.trim().orEmpty()
+}
 val miseDataDir: String = providers.environmentVariable("MISE_DATA_DIR").orNull
     ?: providers.environmentVariable("LOCALAPPDATA").orNull?.let { "$it/mise" }
     ?: ""
-// 兜底 `cargo` 交给 PATH 解析（写不上绝对路径时）。
-val defaultCargo: String = if (miseDataDir.isEmpty()) "cargo" else "$miseDataDir/installs/rust/stable/cargo.exe"
+// 兜底 `cargo` 交给 PATH 解析（非 Windows 或未设 mise 目录时直接用 `cargo`）。
+val defaultCargo: String =
+    if (isWindowsHost && miseDataDir.isNotEmpty()) "$miseDataDir/installs/rust/stable/cargo.exe" else "cargo"
+val defaultRustToolchain: String =
+    if (isWindowsHost) "stable-x86_64-pc-windows-msvc" else ""
 
 val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     group = "rust"
@@ -347,8 +436,7 @@ val cargoBuildAndroid = tasks.register<CargoNdkBuildTask>("cargoBuildAndroid") {
     )
     cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
-        providers.gradleProperty("pixfold.rustToolchain").orNull
-            ?: "stable-x86_64-pc-windows-msvc",
+        providers.gradleProperty("pixfold.rustToolchain").orNull ?: defaultRustToolchain,
     )
     // 即使 debug 构建也用 release profile：Rust 的 debug 产物有 9 MB、且慢一个量级，
     // 而这一层是纯 IO（没有要单步进去的 Rust 逻辑）。
@@ -457,6 +545,7 @@ abstract class CargoHostBuildTask : DefaultTask() {
 
     /** rustup toolchain 名。与 Android 任务同理：压住 mise exec 注入的 RUSTUP_TOOLCHAIN。 */
     @get:Input
+    @get:Optional
     abstract val toolchain: org.gradle.api.provider.Property<String>
 
     @get:OutputDirectory
@@ -467,18 +556,29 @@ abstract class CargoHostBuildTask : DefaultTask() {
 
     @TaskAction
     fun build() {
-        // host 三元组默认 windows-msvc：Windows 宿主装有 Visual Studio Build Tools（VCTools）提供 link.exe 与 Windows SDK。
-        val triple = "x86_64-pc-windows-msvc"
+        val os = System.getProperty("os.name").lowercase()
+        val arch = System.getProperty("os.arch").lowercase()
+        val isArm64 = arch.contains("aarch64") || arch.contains("arm64")
+        val (triple, libFileName) = when {
+            os.contains("win") -> "x86_64-pc-windows-msvc" to "pixfold_core.dll"
+            os.contains("mac") ->
+                (if (isArm64) "aarch64-apple-darwin" else "x86_64-apple-darwin") to "libpixfold_core.dylib"
+            else ->
+                (if (isArm64) "aarch64-unknown-linux-gnu" else "x86_64-unknown-linux-gnu") to "libpixfold_core.so"
+        }
         execOps.exec {
             workingDir = rustDir.get().asFile
             executable = cargoExecutable.get()
             args = listOf("build", "--release", "--target", triple, "--features", "jni-bridge")
-            environment("RUSTUP_TOOLCHAIN", toolchain.get())
+            val tc = toolchain.orNull?.trim().orEmpty()
+            if (tc.isNotEmpty()) {
+                environment("RUSTUP_TOOLCHAIN", tc)
+            }
         }
-        val built = File(rustDir.get().asFile, "target/$triple/release/pixfold_core.dll")
+        val built = File(rustDir.get().asFile, "target/$triple/release/$libFileName")
         if (!built.exists()) throw GradleException("cargo 没有产出 $built")
         outputDir.get().asFile.mkdirs()
-        built.copyTo(File(outputDir.get().asFile, "pixfold_core.dll"), overwrite = true)
+        built.copyTo(File(outputDir.get().asFile, libFileName), overwrite = true)
     }
 }
 
@@ -499,8 +599,7 @@ val cargoBuildHost = tasks.register<CargoHostBuildTask>("cargoBuildHost") {
     )
     cargoExecutable.set(providers.gradleProperty("pixfold.cargo").orNull ?: defaultCargo)
     toolchain.set(
-        providers.gradleProperty("pixfold.rustToolchain").orNull
-            ?: "stable-x86_64-pc-windows-msvc",
+        providers.gradleProperty("pixfold.rustToolchain").orNull ?: defaultRustToolchain,
     )
     outputDir.set(layout.buildDirectory.dir("rustHostLib"))
 }

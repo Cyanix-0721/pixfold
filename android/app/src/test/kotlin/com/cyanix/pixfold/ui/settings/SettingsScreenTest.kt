@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -827,5 +829,61 @@ class SettingsScreenTest {
         rule.waitForIdle()
 
         rule.onNodeWithTag(TAG_SETTINGS_CLEAR_SHARE_CACHE).assertIsEnabled()
+    }
+
+    @Test
+    fun `about version row appends dev suffix when isDevBuild is true`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val devSuffix = appContext.getString(R.string.settings_dev_suffix)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    versionName = "0.1.0",
+                    versionCode = 100999,
+                    isDevBuild = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+        val versionNode = rule.onNodeWithTag(TAG_SETTINGS_VERSION)
+        versionNode.performScrollTo()
+        val mergedText = versionNode.fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.Text)
+            .orEmpty()
+            .joinToString(" ") { it.text }
+        assertTrue(mergedText.contains("0.1.0 (100999)"), "版本号文本应包含 0.1.0 (100999)，实际：$mergedText")
+        assertTrue(mergedText.contains(devSuffix), "开发版应包含 $devSuffix，实际：$mergedText")
+    }
+
+    @Test
+    fun `about version row omits dev suffix when isDevBuild is false`() {
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        val devSuffix = appContext.getString(R.string.settings_dev_suffix)
+        rule.setContent {
+            PixFoldTheme(settings = PixFoldSettings()) {
+                SettingsScreen(
+                    settings = PixFoldSettings(),
+                    onChange = {},
+                    onBack = {},
+                    onOpenLicenses = {},
+                    versionName = "0.1.0",
+                    versionCode = 100999,
+                    isDevBuild = false,
+                )
+            }
+        }
+        rule.waitForIdle()
+        val versionNode = rule.onNodeWithTag(TAG_SETTINGS_VERSION)
+        versionNode.performScrollTo()
+        val mergedText = versionNode.fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.Text)
+            .orEmpty()
+            .joinToString(" ") { it.text }
+        assertTrue(mergedText.contains("0.1.0 (100999)"), "版本号文本应包含 0.1.0 (100999)，实际：$mergedText")
+        assertFalse(mergedText.contains(devSuffix), "正式版不应包含 $devSuffix，实际：$mergedText")
     }
 }
