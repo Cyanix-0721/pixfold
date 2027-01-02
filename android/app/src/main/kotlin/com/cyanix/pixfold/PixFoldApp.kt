@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +43,8 @@ import com.cyanix.pixfold.domain.comic.OutputExistsProbe
 import com.cyanix.pixfold.domain.comic.comicVolumesFrom
 import com.cyanix.pixfold.domain.source.ArchiveIndexProbe
 import com.cyanix.pixfold.domain.source.nestedDirWarnings
+import com.cyanix.pixfold.data.BackupDecodeError
+import com.cyanix.pixfold.data.BackupDecodeResult
 import com.cyanix.pixfold.data.RawShareRequest
 import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.data.SharedPrefsActivityHistoryStore
@@ -50,7 +53,11 @@ import com.cyanix.pixfold.data.SharedPrefsSettingsStore
 import com.cyanix.pixfold.data.SharedPrefsTagLibraryStore
 import com.cyanix.pixfold.data.applyDiskCachePolicy
 import com.cyanix.pixfold.data.clearDiskCache
+import com.cyanix.pixfold.data.currentLocalDateCompact
+import com.cyanix.pixfold.data.defaultBackupFileName
 import com.cyanix.pixfold.data.measureDiskCache
+import com.cyanix.pixfold.data.readBackupFromUri
+import com.cyanix.pixfold.data.writeBackupToUri
 import com.cyanix.pixfold.data.task.PackTaskBus
 import com.cyanix.pixfold.data.task.PackTaskService
 import com.cyanix.pixfold.domain.bench.ActivityHistoryStore
@@ -78,8 +85,11 @@ import com.cyanix.pixfold.ui.components.DialogBlurController
 import com.cyanix.pixfold.ui.components.DialogBlurHost
 import com.cyanix.pixfold.ui.bench.WorkbenchTabSaver
 import com.cyanix.pixfold.domain.settings.AppLanguage
+import com.cyanix.pixfold.domain.settings.PixFoldBackupBundle
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.SettingsStore
+import com.cyanix.pixfold.domain.settings.applyBackupRestore
+import com.cyanix.pixfold.domain.settings.summarizeBackupBundle
 import com.cyanix.pixfold.nav.ActivityRoute
 import com.cyanix.pixfold.nav.BatchPackRoute
 import com.cyanix.pixfold.nav.BatchRenameRoute
@@ -1102,6 +1112,12 @@ fun PixFoldApp(
 
                 composable<SettingsRoute> {
                     var shareCacheStats by remember { mutableStateOf(SharedImportsCacheStats(0, 0L)) }
+                    var customTemplateCount by remember { mutableIntStateOf(0) }
+                    var pendingImportBundle by remember { mutableStateOf<PixFoldBackupBundle?>(null) }
+                    var importError by remember { mutableStateOf<BackupDecodeError?>(null) }
+                    val exportDoneMsg = stringResource(R.string.settings_export_backup_done)
+                    val exportFailedMsg = stringResource(R.string.settings_export_backup_failed)
+                    val importDoneMsg = stringResource(R.string.settings_import_backup_done)
                     val activeProtectedIds = {
                         resolveProtectedShareBatchIds(
                             staging = activeSession.shareImportController.staging,
@@ -1112,10 +1128,54 @@ fun PixFoldApp(
                             },
                         )
                     }
-                    LaunchedEffect(Unit) {
-                        shareCacheStats = withContext(Dispatchers.IO) {
-                            measureDiskCache(context.cacheDir)
+                    val exportBackupLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.CreateDocument("application/json"),
+                    ) { uri ->
+                        if (uri != null) {
+                            appScope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    val bundle = PixFoldBackupBundle(
+                                        exportedAtEpochMs = System.currentTimeMillis(),
+                                        appVersionName = BuildConfig.VERSION_NAME,
+                                        settings = settings,
+                                        userTemplates = resolvedTemplateStore.loadUserTemplates(),
+                                        tagLibrary = tagLibraryState,
+                                    )
+                                    writeBackupToUri(context, uri, bundle)
+                                }
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (ok) exportDoneMsg else exportFailedMsg,
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                         }
+                    }
+                    val importBackupLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocument(),
+                    ) { uri ->
+                        if (uri != null) {
+                            appScope.launch {
+                                when (val result = withContext(Dispatchers.IO) { readBackupFromUri(context, uri) }) {
+                                    is BackupDecodeResult.Success -> {
+                                        importError = null
+                                        pendingImportBundle = result.bundle
+                                    }
+                                    is BackupDecodeResult.Failure -> {
+                                        pendingImportBundle = null
+                                        importError = result.error
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        val (stats, tplCount) = withContext(Dispatchers.IO) {
+                            measureDiskCache(context.cacheDir) to
+                                resolvedTemplateStore.loadUserTemplates().count { !it.isBuiltIn }
+                        }
+                        shareCacheStats = stats
+                        customTemplateCount = tplCount
                     }
                     DestinationSurface {
                         SettingsScreen(
@@ -1156,6 +1216,70 @@ fun PixFoldApp(
                                 }
                                 shareCacheStats = updatedStats
                                 freed
+                            },
+                            customTemplateCount = customTemplateCount,
+                            savedTagCount = tagLibraryState.savedTags.size,
+                            recentTagCount = tagLibraryState.recentTags.size,
+                            onExportBackup = {
+                                exportBackupLauncher.launch(defaultBackupFileName(currentLocalDateCompact()))
+                            },
+                            onImportBackup = {
+                                importBackupLauncher.launch(
+                                    arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"),
+                                )
+                            },
+                            importPreview = pendingImportBundle?.let(::summarizeBackupBundle),
+                            importError = importError,
+                            onConfirmImportBackup = { mode ->
+                                val bundle = pendingImportBundle
+                                if (bundle != null) {
+                                    pendingImportBundle = null
+                                    val prevLimit = settings.diskCacheLimitMb
+                                    val currentTemplates = resolvedTemplateStore.loadUserTemplates()
+                                    val restored = applyBackupRestore(
+                                        currentSettings = settings,
+                                        currentTemplates = currentTemplates,
+                                        currentTagLibrary = tagLibraryState,
+                                        bundle = bundle,
+                                        mode = mode,
+                                    )
+                                    updateSettings(restored.settings)
+                                    resolvedTemplateStore.saveUserTemplates(restored.userTemplates)
+                                    updateTagLibrary(restored.tagLibrary)
+                                    customTemplateCount = restored.userTemplates.count { !it.isBuiltIn }
+                                    if (restored.settings.diskCacheLimitMb != prevLimit) {
+                                        val protectedIds = activeProtectedIds()
+                                        appScope.launch {
+                                            shareCacheStats = withContext(Dispatchers.IO) {
+                                                applyDiskCachePolicy(
+                                                    cacheDir = context.cacheDir,
+                                                    cleanOnLaunch = restored.settings.cleanCacheOnLaunch,
+                                                    limitMb = restored.settings.diskCacheLimitMb,
+                                                    isAppLaunch = false,
+                                                    protectedShareBatchIds = protectedIds,
+                                                    skipRepackStage = PackTaskBus.isRunning(),
+                                                )
+                                                measureDiskCache(context.cacheDir)
+                                            }
+                                        }
+                                    }
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        importDoneMsg,
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onDismissImportPreview = { pendingImportBundle = null },
+                            onDismissImportError = { importError = null },
+                            onResetWithOptions = { opts ->
+                                if (opts.clearCustomTemplates) {
+                                    resolvedTemplateStore.saveUserTemplates(emptyList())
+                                    customTemplateCount = 0
+                                }
+                                if (opts.clearTagLibrary) {
+                                    updateTagLibrary(TagLibraryState())
+                                }
                             },
                         )
                     }

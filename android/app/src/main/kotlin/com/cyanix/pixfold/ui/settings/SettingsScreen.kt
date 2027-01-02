@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,8 +31,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalToggleButton
@@ -41,11 +44,11 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,19 +89,26 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cyanix.pixfold.BuildConfig
 import com.cyanix.pixfold.R
+import com.cyanix.pixfold.data.BackupDecodeError
 import com.cyanix.pixfold.data.SharedImportsCacheStats
 import com.cyanix.pixfold.domain.settings.AccentChoice
 import com.cyanix.pixfold.domain.settings.AppLanguage
+import com.cyanix.pixfold.domain.settings.BackupPreviewSummary
+import com.cyanix.pixfold.domain.settings.BackupRestoreMode
 import com.cyanix.pixfold.domain.settings.ColorSpecVersion
 import com.cyanix.pixfold.domain.settings.ColorStyle
+import com.cyanix.pixfold.domain.settings.ConfigResetOptions
 import com.cyanix.pixfold.domain.settings.DiskCacheLimitPresets
 import com.cyanix.pixfold.domain.settings.PixFoldSettings
 import com.cyanix.pixfold.domain.settings.ThemeMode
 import com.cyanix.pixfold.domain.settings.dontKillMyAppUrlFor
 import com.cyanix.pixfold.domain.settings.dontKillMyAppVendorLabel
+import com.cyanix.pixfold.ui.bench.BookplateSegmentedSwitch
+import com.cyanix.pixfold.ui.components.DialogBody
 import com.cyanix.pixfold.ui.components.LANDSCAPE_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PORTRAIT_MAX_COLUMNS
 import com.cyanix.pixfold.ui.components.PixFoldConfirmDialog
+import com.cyanix.pixfold.ui.components.PixFoldDialog
 import com.cyanix.pixfold.ui.components.PixFoldPaneNavItem
 import com.cyanix.pixfold.ui.components.PixFoldResponsiveContainer
 import com.cyanix.pixfold.ui.components.PixFoldSegmentedItem
@@ -115,12 +125,13 @@ import com.cyanix.pixfold.ui.theme.LocalIsPureBlack
 import com.cyanix.pixfold.ui.theme.LocalThemeSeedArgb
 import com.cyanix.pixfold.ui.theme.LocalThemeTransitionController
 import com.cyanix.pixfold.ui.theme.LocalThemeTransitionSystemDark
-import com.cyanix.pixfold.ui.theme.dangerOutlineBorder
-import com.cyanix.pixfold.ui.theme.dangerOutlineButtonColors
+import com.cyanix.pixfold.ui.theme.dangerActionButtonColors
 import com.cyanix.pixfold.ui.theme.isAffectedByColorSpec
 import com.cyanix.pixfold.ui.theme.pixFoldSurfaceBorder
 import com.cyanix.pixfold.ui.theme.resolveSeedArgb
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -182,6 +193,13 @@ const val TAG_SETTINGS_DISK_CACHE_LIMIT = "settings-disk-cache-limit"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE = "settings-clear-share-cache"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE_DIALOG = "settings-clear-share-cache-dialog"
 const val TAG_SETTINGS_CLEAR_SHARE_CACHE_CONFIRM = "settings-clear-share-cache-confirm"
+const val TAG_SETTINGS_EXPORT_BACKUP = "settings-export-backup"
+const val TAG_SETTINGS_IMPORT_BACKUP = "settings-import-backup"
+const val TAG_SETTINGS_IMPORT_PREVIEW_DIALOG = "settings-import-preview-dialog"
+const val TAG_SETTINGS_IMPORT_MODE_MERGE = "settings-import-mode-merge"
+const val TAG_SETTINGS_IMPORT_MODE_OVERWRITE = "settings-import-mode-overwrite"
+const val TAG_SETTINGS_IMPORT_CONFIRM = "settings-import-confirm"
+const val TAG_SETTINGS_IMPORT_ERROR_DIALOG = "settings-import-error-dialog"
 const val TAG_SETTINGS_VERSION = "settings-version"
 const val TAG_SETTINGS_REPO = "settings-repo"
 const val TAG_SETTINGS_RELEASE = "settings-release"
@@ -189,6 +207,8 @@ const val TAG_SETTINGS_AUTHOR = "settings-author"
 const val TAG_SETTINGS_LICENSES = "settings-licenses"
 const val TAG_SETTINGS_RESET = "settings-reset"
 const val TAG_SETTINGS_RESET_DIALOG = "settings-reset-dialog"
+const val TAG_SETTINGS_RESET_CLEAR_TEMPLATES = "settings-reset-clear-templates"
+const val TAG_SETTINGS_RESET_CLEAR_TAGS = "settings-reset-clear-tags"
 const val TAG_SETTINGS_RESET_CONFIRM = "settings-reset-confirm"
 
 /** 通用选择对话框(选项行 i 用 [choiceOptionTag])。 */
@@ -231,6 +251,17 @@ fun SettingsScreen(
     isBatteryOptimizationIgnored: Boolean? = null,
     onRequestBatteryOptimization: (() -> Unit)? = null,
     deviceManufacturer: String = Build.MANUFACTURER.orEmpty(),
+    customTemplateCount: Int = 0,
+    savedTagCount: Int = 0,
+    recentTagCount: Int = 0,
+    onExportBackup: (() -> Unit)? = null,
+    onImportBackup: (() -> Unit)? = null,
+    importPreview: BackupPreviewSummary? = null,
+    importError: BackupDecodeError? = null,
+    onConfirmImportBackup: ((BackupRestoreMode) -> Unit)? = null,
+    onDismissImportPreview: () -> Unit = {},
+    onDismissImportError: () -> Unit = {},
+    onResetWithOptions: ((ConfigResetOptions) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -269,6 +300,9 @@ fun SettingsScreen(
     var clearedFeedback by remember { mutableStateOf<SharedImportsCacheStats?>(null) }
     var showClearShareCacheDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var resetClearTemplates by remember(showResetDialog) { mutableStateOf(false) }
+    var resetClearTags by remember(showResetDialog) { mutableStateOf(false) }
+    var selectedImportMode by remember(importPreview) { mutableStateOf(BackupRestoreMode.MergeKeep) }
     LaunchedEffect(shareCacheStats) {
         if (!shareCacheStats.isEmpty) {
             clearedFeedback = null
@@ -562,6 +596,42 @@ fun SettingsScreen(
                 onClick = { showClearShareCacheDialog = true },
             )
         }
+        Spacer(Modifier.height(16.dp))
+        SegmentedGroup {
+            ActionRow(
+                label = stringResource(R.string.settings_export_backup),
+                description = stringResource(
+                    R.string.settings_export_backup_desc,
+                    customTemplateCount,
+                    savedTagCount,
+                ),
+                iconRes = R.drawable.ic_upload,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_EXPORT_BACKUP,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                enabled = onExportBackup != null,
+                onClick = { onExportBackup?.invoke() },
+            )
+            ActionRow(
+                label = stringResource(R.string.settings_import_backup),
+                description = stringResource(R.string.settings_import_backup_desc),
+                iconRes = R.drawable.ic_download,
+                iconTone = SettingIconTone.Behavior,
+                tag = TAG_SETTINGS_IMPORT_BACKUP,
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                enabled = onImportBackup != null,
+                onClick = { onImportBackup?.invoke() },
+            )
+            ActionRow(
+                label = resetLabel,
+                description = stringResource(R.string.settings_reset_desc),
+                iconRes = R.drawable.ic_restart_alt,
+                iconTone = SettingIconTone.Danger,
+                tag = TAG_SETTINGS_RESET,
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                onClick = { showResetDialog = true },
+            )
+        }
     }
 
     val aboutSection: @Composable (Boolean) -> Unit = { showHeader ->
@@ -610,29 +680,6 @@ fun SettingsScreen(
                 tag = TAG_SETTINGS_LICENSES,
                 shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
                 onClick = onOpenLicenses,
-            )
-        }
-        OutlinedButton(
-            onClick = { showResetDialog = true },
-            shapes = ButtonDefaults.shapes(),
-            colors = dangerOutlineButtonColors(),
-            border = dangerOutlineBorder(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp)
-                .heightIn(min = 48.dp)
-                .testTag(TAG_SETTINGS_RESET)
-                .semantics { contentDescription = resetLabel },
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_restart_alt),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = resetLabel,
-                style = MaterialTheme.typography.labelLargeEmphasized,
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -761,22 +808,199 @@ fun SettingsScreen(
     }
 
     if (showResetDialog) {
-        PixFoldConfirmDialog(
+        val canClearTemplates = customTemplateCount > 0
+        val canClearTags = savedTagCount > 0 || recentTagCount > 0
+        PixFoldDialog(
             onDismissRequest = { showResetDialog = false },
             title = stringResource(R.string.settings_reset_title),
-            body = stringResource(R.string.settings_reset_body),
-            confirmText = stringResource(R.string.settings_reset_confirm),
-            onConfirm = {
-                showResetDialog = false
-                // 全部重置(含语言与网格默认列数)—— 用户裁决(2026-09-20)。
-                onChange(PixFoldSettings())
-            },
-            dismissText = stringResource(R.string.settings_reset_cancel),
-            isDangerous = true,
-            confirmTag = TAG_SETTINGS_RESET_CONFIRM,
             modifier = Modifier.testTag(TAG_SETTINGS_RESET_DIALOG),
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetDialog = false
+                        // 默认全部重置应用设置（含语言与两向默认列数），仅在显式勾选时清空模板或标签库。
+                        onChange(PixFoldSettings())
+                        onResetWithOptions?.invoke(
+                            ConfigResetOptions(
+                                clearCustomTemplates = resetClearTemplates && canClearTemplates,
+                                clearTagLibrary = resetClearTags && canClearTags,
+                            ),
+                        )
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = dangerActionButtonColors(),
+                    modifier = Modifier.testTag(TAG_SETTINGS_RESET_CONFIRM),
+                ) {
+                    Text(text = stringResource(R.string.settings_reset_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetDialog = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.settings_reset_cancel))
+                }
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DialogBody(stringResource(R.string.settings_reset_body))
+                ResetOptionCheckboxRow(
+                    label = stringResource(R.string.settings_reset_clear_templates, customTemplateCount),
+                    checked = resetClearTemplates && canClearTemplates,
+                    enabled = canClearTemplates,
+                    tag = TAG_SETTINGS_RESET_CLEAR_TEMPLATES,
+                    onCheckedChange = { resetClearTemplates = it },
+                )
+                ResetOptionCheckboxRow(
+                    label = stringResource(R.string.settings_reset_clear_tags, savedTagCount),
+                    checked = resetClearTags && canClearTags,
+                    enabled = canClearTags,
+                    tag = TAG_SETTINGS_RESET_CLEAR_TAGS,
+                    onCheckedChange = { resetClearTags = it },
+                )
+            }
+        }
+    }
+
+    if (importPreview != null) {
+        val formattedDate = remember(importPreview.exportedAtEpochMs) {
+            if (importPreview.exportedAtEpochMs > 0L) {
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    .format(Date(importPreview.exportedAtEpochMs))
+            } else {
+                "—"
+            }
+        }
+        PixFoldDialog(
+            onDismissRequest = onDismissImportPreview,
+            title = stringResource(R.string.settings_import_preview_title),
+            modifier = Modifier.testTag(TAG_SETTINGS_IMPORT_PREVIEW_DIALOG),
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmImportBackup?.invoke(selectedImportMode) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.testTag(TAG_SETTINGS_IMPORT_CONFIRM),
+                ) {
+                    Text(text = stringResource(R.string.settings_import_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissImportPreview,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.settings_reset_cancel))
+                }
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_import_preview_meta, formattedDate),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (importPreview.appVersionName.isNotBlank()) {
+                    Text(
+                        text = stringResource(R.string.settings_import_preview_version, importPreview.appVersionName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.settings_import_preview_counts,
+                        importPreview.templateCount,
+                        importPreview.savedTagCount,
+                        importPreview.recentTagCount,
+                    ),
+                    style = MaterialTheme.typography.bodyMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                BookplateSegmentedSwitch(
+                    options = listOf(
+                        stringResource(R.string.settings_import_mode_merge),
+                        stringResource(R.string.settings_import_mode_overwrite),
+                    ),
+                    selectedIndex = if (selectedImportMode == BackupRestoreMode.MergeKeep) 0 else 1,
+                    onSelect = { idx ->
+                        selectedImportMode = if (idx == 0) {
+                            BackupRestoreMode.MergeKeep
+                        } else {
+                            BackupRestoreMode.OverwriteAll
+                        }
+                    },
+                    optionTags = listOf(TAG_SETTINGS_IMPORT_MODE_MERGE, TAG_SETTINGS_IMPORT_MODE_OVERWRITE),
+                )
+                Text(
+                    text = stringResource(R.string.settings_import_preview_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (importError != null) {
+        PixFoldConfirmDialog(
+            onDismissRequest = onDismissImportError,
+            title = stringResource(R.string.settings_import_error_title),
+            body = stringResource(importErrorMessageRes(importError)),
+            confirmText = stringResource(android.R.string.ok),
+            onConfirm = onDismissImportError,
+            modifier = Modifier.testTag(TAG_SETTINGS_IMPORT_ERROR_DIALOG),
         )
     }
+}
+
+@Composable
+private fun ResetOptionCheckboxRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Checkbox,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .semantics(mergeDescendants = true) {
+                toggleableState = ToggleableState(checked)
+            }
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA)
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun importErrorMessageRes(error: BackupDecodeError): Int = when (error) {
+    BackupDecodeError.TooLarge -> R.string.settings_import_error_too_large
+    BackupDecodeError.InvalidJson -> R.string.settings_import_error_invalid_json
+    BackupDecodeError.UnsupportedSchema -> R.string.settings_import_error_unsupported_schema
+    BackupDecodeError.InvalidStructure -> R.string.settings_import_error_invalid_structure
+    BackupDecodeError.ReadFailed -> R.string.settings_import_error_read_failed
 }
 
 private fun settingsCategoryLabel(category: SettingsCategory): Int = when (category) {
@@ -803,6 +1027,7 @@ private enum class SettingIconTone {
     Language,
     Behavior,
     About,
+    Danger,
 }
 
 @Composable
@@ -824,6 +1049,7 @@ private fun SettingLeadingIcon(
             }
             container to scheme.onSurfaceVariant
         }
+        SettingIconTone.Danger -> scheme.errorContainer to scheme.onErrorContainer
     }
     val containerColor = if (enabled) baseContainer else baseContainer.copy(alpha = DISABLED_CONTENT_ALPHA)
     val contentColor = if (enabled) baseContent else baseContent.copy(alpha = DISABLED_CONTENT_ALPHA)

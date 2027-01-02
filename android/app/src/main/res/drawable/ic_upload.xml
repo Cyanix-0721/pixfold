@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Material Symbols "upload" (rounded, outlined) — 官方几何数据，未自行改动。
+  Source : https://github.com/google/material-design-icons
+           symbols/android/upload/materialsymbolsrounded/upload_24px.xml
+  License: Apache License 2.0
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M440,600Q440,617 451.5,628.5Q463,640 480,640Q497,640 508.5,628.5Q520,617 520,600L520,314L612,406Q623,417 640,417Q657,417 668,406Q679,395 679,378Q679,361 668,350L508,190Q496,178 480,178Q464,178 452,190L292,350Q281,361 281,378Q281,395 292,406Q303,417 320,417Q337,417 348,406L440,314L440,600ZM240,800Q207,800 183.5,776.5Q160,753 160,720L160,640Q160,623 171.5,611.5Q183,600 200,600Q217,600 228.5,611.5Q240,623 240,640L240,720L720,720L720,640Q720,623 731.5,611.5Q743,600 760,600Q777,600 788.5,611.5Q800,623 800,640L800,720Q800,753 776.5,776.5Q753,800 720,800L240,800Z" />
+</vector>
